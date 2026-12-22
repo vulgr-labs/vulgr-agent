@@ -1,0 +1,60 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "group",
+    "role": "owner",
+    "name": "Vulgr",
+    "email": "aulkerhm@gmail.com",
+    "description": "Vulgr is built by a small independent team based in Türkiye. We make an open source desktop app that lets developers and AI coding agents from different vendors work together in one session.",
+    "webpageUrl": {
+      "url": "https://github.com/vulgr-labs/vulgr-agent"
+    }
+  },
+  "projects": [
+    {
+      "guid": "vulgr",
+      "name": "Vulgr",
+      "description": "Vulgr is an open source desktop app for macOS, Windows and Linux that runs AI coding agents (Claude Code, Codex, Cursor, Antigravity and OpenCode) side by side. One agent writes code, another reviews it, and the project's own tests decide whether it passes. It includes terminals, diff review, isolated git worktrees and tool approvals. The desktop app is AGPL-3.0-only. Optional paid sync and team features, including the hosted server for shared sessions, are a separate closed-source component and are not part of this funding request.",
+      "webpageUrl": {
+        "url": "https://github.com/vulgr-labs/vulgr-agent"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/vulgr-labs/vulgr-agent"
+      },
+      "licenses": [
+        "spdx:AGPL-3.0-only"
+      ],
+      "tags": [
+        "ai",
+        "developer-tools",
+        "terminal",
+        "desktop-app",
+        "security"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank",
+        "type": "bank",
+        "description": "Bank transfer. Please contact us by email for account details."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "security-maintenance",
+        "status": "active",
+        "name": "Security and maintenance",
+        "description": "Publish a threat model, test for prompt injection, harden tool approvals and credential storage, and maintain the open source desktop app.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "bank"
+        ]
+      }
+    ]
+  }
+}
