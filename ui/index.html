@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' http://localhost:5173 ws://localhost:5173;"
+    />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <title>Vulgr</title>
+    <!-- Painted before anything loads, so the window never opens empty. React replaces it. -->
+    <style>
+      html, body { margin: 0; background: #0a0a0a; }
+      #splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0a0a0a; }
+    </style>
+  </head>
+  <body class="bg-background text-foreground antialiased select-none overflow-hidden">
+    <div id="root">
+      <div id="splash" aria-hidden="true">
+        <svg viewBox="0 0 512 512" width="64" height="64" fill="#d72323" stroke="#d72323" stroke-linejoin="round">
+          <path d="M70 95H203L137 211Z" stroke-width="88" />
+          <path d="M310 95H443L375 210Z" stroke-width="88" />
+          <path d="M200 312H314L257 411Z" stroke-width="100" />
+        </svg>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

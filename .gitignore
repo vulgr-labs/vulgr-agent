@@ -1,0 +1,28 @@
+node_modules/
+dist/
+.env
+.env.local
+.ai-bridge/runs/
+.ai-bridge/bus/
+.test-mesh-workspace/
+*.log
+.DS_Store
+.warp-worktrees/
+.warp-memory.json
+.vulgaris-memory.json
+.warp-config.json
+release/
+*.tgz
+/docs-site/assets/
+
+# Claude Code
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# Project Memory
+PROJECT_MEMORY.md
+start-vulgr.bat
+
+# vulgr-bench
+bench/.cache/

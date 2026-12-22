@@ -1,0 +1,730 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource-variable/fira-code/wght.css";
+@import "@xterm/xterm/css/xterm.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", "Geist", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Fira Code Variable", "Cascadia Code", Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-base-app: var(--base-app);
+  /* The window behind the floating panel: the sidebars sit directly on it. */
+  --color-shell: var(--shell);
+  /* The one lit color: selection, focus, what is live. */
+  --color-signal: var(--signal);
+  /* The theme's text color, for see-through tints (bg-fg/[0.06]) that work on dark and light themes alike. */
+  --color-fg: var(--fg-overlay);
+  --color-base-surface: var(--base-surface);
+  --color-base-elevated: var(--base-elevated);
+  --color-base-overlay: var(--base-overlay);
+  /* Raised cards (composer, transcript cards) and inset chips. */
+  --color-base-raised: var(--base-raised);
+  --color-base-inset: var(--base-inset);
+  /* The one color for lines between regions: columns, header rows, sections. */
+  --color-line: var(--line);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-modal: 0 20px 48px -12px rgba(0, 0, 0, 0.7);
+}
+
+:root {
+  --base-app: #08080a;
+  /* Derived, so every theme (and every user theme) gets a window darker than its panel. */
+  --shell: color-mix(in srgb, var(--base-app) 42%, #000000);
+  --signal: #e8352e;
+  --panel-edge: rgb(255 255 255 / 0.07);
+  --panel-light: rgb(255 255 255 / 0.05);
+  --line: rgb(255 255 255 / 0.08);
+  /* Code editor syntax: a few muted tones, not a rainbow */
+  --syn-keyword: #c4a7e7;
+  --syn-string: #a6c9a0;
+  --syn-number: #e0b483;
+  --syn-type: #8fbcd4;
+  --syn-fn: #d6d6dc;
+  --syn-comment: #6b6b74;
+  --syn-tag: #e09c9c;
+  --base-surface: #0c0c0f;
+  --base-elevated: #131316;
+  --base-overlay: #0a0a0c;
+  --base-raised: #151517;
+  --base-inset: #111113;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --fg-overlay: #000000;
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: #08080a;
+  --foreground: #f4f4f5;
+  --fg-overlay: #ffffff;
+  --card: #131316;
+  --card-foreground: #f4f4f5;
+  --popover: #131316;
+  --popover-foreground: #f4f4f5;
+  /* The app is monochrome: the main action is near-white on the dark theme, no blue. */
+  --primary: #f4f4f5;
+  --primary-foreground: #09090b;
+  --secondary: #1c1c21;
+  --secondary-foreground: #f4f4f5;
+  --muted: #16161a;
+  --muted-foreground: #a1a1aa;
+  --accent: #1a1a22;
+  --accent-foreground: #f4f4f5;
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: rgba(255, 255, 255, 0.28);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: #0c0c0f;
+  --sidebar-foreground: #f4f4f5;
+  --sidebar-primary: #f4f4f5;
+  --sidebar-primary-foreground: #09090b;
+  --sidebar-accent: #1a1a22;
+  --sidebar-accent-foreground: #f4f4f5;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: rgba(255, 255, 255, 0.28);
+}
+
+/*
+ * Vulgr Dark, the app's own theme: a graphite panel floating on a near-black
+ * window, lit by the logo's red. It keeps Tailwind's cool zinc scale, so
+ * every surface, line and text step follows without touching components.
+ */
+.vulgr {
+  --shell: #060709;
+  --base-app: #17181c;
+  --base-surface: #1a1b20;
+  --base-elevated: #222329;
+  --base-overlay: #121317;
+  --base-raised: #1f2025;
+  --base-inset: #1c1d21;
+  --line: rgb(255 255 255 / 0.07);
+  --syn-keyword: #c8a8e9;
+  --syn-string: #a9cf9f;
+  --syn-number: #eab27c;
+  --syn-type: #8fc3d6;
+  --syn-fn: #e3e5ea;
+  --syn-comment: #6f727c;
+  --syn-tag: #e8a091;
+  --background: #17181c;
+  --foreground: #eceef2;
+  --fg-overlay: #ffffff;
+  --card: #222329;
+  --card-foreground: #eceef2;
+  --popover: #222329;
+  --popover-foreground: #eceef2;
+  --primary: #eceef2;
+  --primary-foreground: #17181c;
+  --secondary: #2a2b31;
+  --secondary-foreground: #eceef2;
+  --muted: #24252a;
+  --muted-foreground: #a0a3ad;
+  --accent: #2c2d33;
+  --accent-foreground: #eceef2;
+  --border: rgb(255 255 255 / 0.09);
+  --input: rgb(255 255 255 / 0.13);
+  --ring: rgb(255 255 255 / 0.26);
+  --sidebar: #060709;
+  --sidebar-foreground: #eceef2;
+  --sidebar-primary: #eceef2;
+  --sidebar-primary-foreground: #17181c;
+  --sidebar-accent: #222329;
+  --sidebar-accent-foreground: #eceef2;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-ring: rgb(255 255 255 / 0.26);
+}
+
+/*
+ * Light theme. Components are written for the dark palette, so instead of
+ * restyling each one this mirrors the zinc scale (950 <-> 50, 900 <-> 100, ...):
+ * dark surfaces become light ones and light text becomes dark, keeping the same
+ * contrast steps. Shadcn tokens fall back to the :root (light) values above.
+ */
+.light {
+  --fg-overlay: #000000;
+  --base-app: #ffffff;
+  --shell: color-mix(in srgb, var(--base-app) 93%, #000000);
+  --signal: #d92626;
+  --panel-edge: rgb(0 0 0 / 0.08);
+  --panel-light: rgb(255 255 255 / 0);
+  --line: rgb(0 0 0 / 0.09);
+  --syn-keyword: #7c4dbd;
+  --syn-string: #3f7a3a;
+  --syn-number: #a35f14;
+  --syn-type: #2a6a8f;
+  --syn-fn: #26262b;
+  --syn-comment: #8a8a93;
+  --syn-tag: #b23b3b;
+  --base-surface: #fafafa;
+  --base-elevated: #f4f4f5;
+  --base-overlay: #ffffff;
+  --base-raised: #ffffff;
+  --base-inset: #f4f4f5;
+  --color-zinc-50: oklch(14.1% 0.005 285.823);
+  --color-zinc-100: oklch(21% 0.006 285.885);
+  --color-zinc-200: oklch(27.4% 0.006 286.033);
+  --color-zinc-300: oklch(37% 0.013 285.805);
+  --color-zinc-400: oklch(44.2% 0.017 285.786);
+  --color-zinc-500: oklch(55.2% 0.016 285.938);
+  --color-zinc-600: oklch(70.5% 0.015 286.067);
+  --color-zinc-700: oklch(87.1% 0.006 286.286);
+  --color-zinc-800: oklch(92% 0.004 286.32);
+  --color-zinc-900: oklch(96.7% 0.001 286.375);
+  --color-zinc-950: oklch(98.5% 0 0);
+  /* Inset panels (bg-black/40 …) and dark chips read as light gray. */
+  --color-black: #e4e4e7;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --ring: rgba(0, 0, 0, 0.25);
+}
+
+/* Composer surfaces and effort glow follow the selected theme, including inline gradients. */
+.chat-composer {
+  --composer-bg: var(--base-raised);
+  --composer-border: rgb(255 255 255 / 0.1);
+  --composer-focus-border: rgb(255 255 255 / 0.2);
+  --composer-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.7);
+  --composer-ultra-tint: var(--composer-ultra-dark);
+}
+
+.light .chat-composer {
+  --composer-bg: #ffffff;
+  --composer-border: rgb(0 0 0 / 0.14);
+  --composer-focus-border: rgb(0 0 0 / 0.28);
+  --composer-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.18);
+  --composer-ultra-tint: color-mix(in srgb, var(--composer-accent) 9%, #ffffff);
+}
+
+/* Thin scrollbars that blend into either theme (xterm keeps its own). */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-zinc-800);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-zinc-700);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.session-history-scroll {
+  scrollbar-gutter: stable;
+}
+
+.session-history-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.session-history-scroll::-webkit-scrollbar-thumb {
+  border: 0;
+  background: color-mix(in srgb, var(--fg-overlay) 22%, transparent);
+}
+
+.session-history-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--fg-overlay) 42%, transparent);
+}
+
+.light .modal-overlay {
+  background: rgba(24, 24, 27, 0.25);
+}
+
+.light .dx-block-header {
+  border-top-color: #e4e4e7;
+  color: #a1a1aa;
+}
+
+.light .dx-block-header.has-cmd {
+  background: #f4f4f5;
+}
+
+.light .dx-block-header .dx-cmd {
+  color: #18181b;
+}
+
+.light .dx-block-header .dx-actions button:hover {
+  color: #18181b;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  body {
+    overflow: hidden;
+    user-select: none;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-modal-in {
+  animation: modal-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-overlay-in {
+  animation: overlay-in 0.14s ease-out;
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-slide-in-up {
+  animation: slide-in-up 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes map-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.animate-map-flow {
+  animation: map-flow 0.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-map-flow {
+    animation: none;
+  }
+}
+
+.animate-slide-in-left {
+  animation: slide-in-left 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ambient-background {
+  background-color: var(--shell);
+}
+
+.surface-panel {
+  background: var(--color-base-surface);
+  border-color: var(--border);
+}
+
+.surface-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.surface-card:hover {
+  background: var(--accent);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.modal-overlay {
+  background: rgba(4, 4, 6, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.modal-surface {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+}
+
+.modal-header {
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-close-btn {
+  color: var(--muted-foreground);
+  border-radius: var(--radius-md);
+}
+
+.modal-close-btn:hover {
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+.glass-input {
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+}
+
+.glass-input:focus {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent);
+  outline: none;
+}
+
+.btn-accent {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: var(--radius-md);
+}
+
+.btn-accent:hover {
+  background: color-mix(in srgb, var(--primary) 86%, var(--background));
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+  border-radius: var(--radius-md);
+}
+
+.btn-ghost:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.active-terminal-border {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.dx-block-header {
+  box-sizing: border-box;
+  border-top: 1px solid #232326;
+  color: #52525b;
+  font-family: "Fira Code Variable", "Cascadia Code", "JetBrains Mono Variable", Consolas, monospace;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.dx-block-header.has-cmd {
+  background: #000;
+}
+
+.dx-block-header.is-failed {
+  border-top-color: rgba(239, 68, 68, 0.4);
+}
+
+.dx-block-header .dx-label {
+  height: var(--dx-row, 50%);
+  display: flex;
+  align-items: center;
+}
+
+.dx-block-header .dx-cmd {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--dx-row, 50%);
+  line-height: var(--dx-row, 17px);
+  color: #f2efe0;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.dx-block-header .dx-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--dx-row, 50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 12px;
+  pointer-events: auto;
+}
+
+.dx-block-header .dx-actions button {
+  display: flex;
+  align-items: center;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: #71717a;
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dx-block-header .dx-actions button:hover {
+  color: #f4f4f5;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Window frame: the floating panel. A static lit top edge, drawn over its contents without repainting them. */
+.app-panel {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--base-app);
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--panel-edge);
+}
+.app-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 var(--panel-light);
+  pointer-events: none;
+}
+/* With the sidebar hidden the panel takes the whole window. */
+.app-panel[data-flush="true"] {
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-panel[data-flush="true"]::after {
+  display: none;
+}
+
+/* The gap between the chat and the terminal: a small grip shows on hover and brightens while dragged. */
+.split-grip {
+  width: 4px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--color-fg, #fff);
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition: opacity 120ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.split-handle:hover .split-grip {
+  opacity: 0.22;
+  transform: scaleY(1);
+}
+body.split-dragging .split-grip {
+  opacity: 0.45;
+  transform: scaleY(1.4);
+}
+/* While dragging, the whole window shows the resize cursor and nothing gets selected or hovered. */
+body.split-dragging,
+body.split-dragging * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+body.split-dragging .app-panel {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .split-grip { transition: none; }
+}
+
+/* Command dock's left edge: lit, without animating, while the dock has focus. */
+.dock-edge {
+  background: var(--dock-edge);
+  box-shadow: 0 0 8px -1px var(--dock-edge);
+}
+
+/* Over a wallpaper the quiet text has nothing to rest on: the logo lightens, the chips get a backing. */
+.has-chat-backdrop [data-backdrop="chat"] .vulgr-brand {
+  color: #ffffff;
+  opacity: 0.6;
+}
+.has-chat-backdrop .chat-empty-chips {
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.5);
+}
+.has-chat-backdrop .chat-empty-chips,
+.has-chat-backdrop .chat-empty-chips * {
+  color: #e4e4e7;
+}
+
+/* The top effort's label and tag: heat moving through the letters. */
+.effort-hot-label {
+  background: linear-gradient(90deg, #e8361f, #ff7a2e, #ffc061, #fff1c2, #ffc061, #ff7a2e, #e8361f);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: effort-heat 2.6s linear infinite;
+}
+.light .effort-hot-label {
+  background-image: linear-gradient(90deg, #b3211c, #e0531d, #b3211c);
+}
+@keyframes effort-heat {
+  to { background-position: -300% 0; }
+}
+@keyframes vulgr-ultra-pulse {
+  0%, 100% { box-shadow: 0 0 24px var(--ultra-glow-low), var(--composer-shadow); }
+  50% { box-shadow: 0 0 46px var(--ultra-glow-high), var(--composer-shadow); }
+}
+
+/* Profile activity graph: each week's column fades in a little after the one before. */
+@keyframes activity-cell-in {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*="activity-cell-in"] { animation: none !important; }
+}
+
+/* Backdrops (WallpaperLayer): marked surfaces and their base-colored children paint the same viewport-fixed picture under the theme's veil. */
+.has-chat-backdrop [data-backdrop="chat"],
+.has-chat-backdrop [data-backdrop="chat"] .bg-base-app {
+  background: linear-gradient(var(--wp-veil), var(--wp-veil)), var(--wp-image);
+  background-attachment: fixed;
+}
+.has-sidebar-backdrop [data-backdrop="sidebar"],
+.has-sidebar-backdrop [data-backdrop="sidebar"] .bg-base-app {
+  background: linear-gradient(var(--sb-veil), var(--sb-veil)), var(--sb-image);
+  background-attachment: fixed;
+}

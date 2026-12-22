@@ -1,0 +1,689 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Zap,
+  Brain,
+  Layers,
+  Sparkles,
+  TrendingDown,
+  RefreshCw,
+  Plus,
+  Trash2,
+  Check,
+  Copy,
+  Terminal,
+  ShieldCheck,
+  Play,
+  Cpu,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
+import type { ContextTelemetry, MemoryData } from '../types/warp.js';
+import { useI18n } from '../i18n/index.js';
+
+interface TokenOptimizerHUDProps {
+  isOpen: boolean;
+  onClose: () => void;
+  telemetry: ContextTelemetry | null;
+  onRefreshTelemetry: () => void;
+}
+
+export const TokenOptimizerHUD: React.FC<TokenOptimizerHUDProps> = ({
+  isOpen,
+  onClose,
+  telemetry,
+  onRefreshTelemetry,
+}) => {
+  const { t } = useI18n();
+  const h = t.hud;
+  const [activeTab, setActiveTab] = useState<'savings' | 'memory' | 'subscriptions' | 'skills'>('savings');
+  const [memory, setMemory] = useState<MemoryData | null>(null);
+  const [memorySnippet, setMemoryPromptSnippet] = useState<string>('');
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+  // New Fact / Rule state
+  const [factKey, setFactKey] = useState('');
+  const [factVal, setFactVal] = useState('');
+  const [newRule, setNewRule] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Sandbox Test
+  const [testInput, setTestInput] = useState(
+    'npm \u001b[32m[==  ]\u001b[0m Installing packages...\nnpm \u001b[32m[====]\u001b[0m Installing packages...\nWarning: repetitive deprecation warning\nWarning: repetitive deprecation warning\nWarning: repetitive deprecation warning\nTS2322: Type "string" is not assignable to type "number".\n    at src/index.ts:42:15\nBuild finished with exit code 1.'
+  );
+  const [testOutput, setTestOutput] = useState<string | null>(null);
+  const [testSavings, setTestSavings] = useState<{ rawTokens: number; optTokens: number; percent: number } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    loadMemoryData();
+    onRefreshTelemetry();
+  }, [isOpen]);
+
+  const loadMemoryData = async () => {
+    try {
+      if (window.warpApi?.getMemory) {
+        const data = await window.warpApi.getMemory();
+        setMemory(data);
+      }
+      if (window.warpApi?.getMemorySnippet) {
+        const snip = await window.warpApi.getMemorySnippet();
+        setMemoryPromptSnippet(snip);
+      }
+    } catch (err) {
+      console.error('[HUD] Failed to load memory:', err);
+    }
+  };
+
+  const handleAddFact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!factKey.trim() || !factVal.trim()) return;
+    setIsSubmitting(true);
+    try {
+      if (window.warpApi?.setMemoryFact) {
+        await window.warpApi.setMemoryFact(factKey.trim(), factVal.trim(), 'user');
+        setFactKey('');
+        setFactVal('');
+        await loadMemoryData();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteFact = async (key: string) => {
+    if (window.warpApi?.deleteMemoryFact) {
+      await window.warpApi.deleteMemoryFact(key);
+      await loadMemoryData();
+    }
+  };
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRule.trim()) return;
+    setIsSubmitting(true);
+    try {
+      if (window.warpApi?.addMemoryRule) {
+        await window.warpApi.addMemoryRule(newRule.trim());
+        setNewRule('');
+        await loadMemoryData();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleRemoveRule = async (ruleText: string) => {
+    if (window.warpApi?.removeMemoryRule) {
+      await window.warpApi.removeMemoryRule(ruleText);
+      await loadMemoryData();
+    }
+  };
+
+  const handleRunTestOptimize = async () => {
+    if (!testInput.trim()) return;
+    if (window.warpApi?.optimizeContext) {
+      const optimized = await window.warpApi.optimizeContext(testInput, { maxLines: 50 });
+      setTestOutput(optimized);
+      const rawTk = Math.ceil(testInput.length / 4);
+      const optTk = Math.ceil(optimized.length / 4);
+      const saved = Math.max(0, rawTk - optTk);
+      const pct = rawTk > 0 ? Math.round((saved / rawTk) * 100) : 0;
+      setTestSavings({ rawTokens: rawTk, optTokens: optTk, percent: pct });
+      onRefreshTelemetry();
+    }
+  };
+
+  const handleCopySnippet = () => {
+    if (!memorySnippet) return;
+    navigator.clipboard.writeText(memorySnippet);
+    setCopiedSnippet(true);
+    setTimeout(() => setCopiedSnippet(false), 2000);
+  };
+
+  const handleResetStats = async () => {
+    if (window.warpApi?.resetContextStats) {
+      await window.warpApi.resetContextStats();
+      onRefreshTelemetry();
+    }
+  };
+
+  const rawTotal = telemetry?.rawTokensTotal || 0;
+  const optTotal = telemetry?.optimizedTokensTotal || 0;
+  const savedTotal = telemetry?.savedTokensTotal || 0;
+  const savingsPct = telemetry?.savingsPercentage || 0;
+  const optCount = telemetry?.optimizationsCount || 0;
+  // Estimated cost saved based on Claude 3.7 Sonnet ($3.00 / 1M input tokens)
+  const estCostSaved = ((savedTotal / 1_000_000) * 3.0).toFixed(3);
+
+  const factsList = memory ? Object.values(memory.facts || {}) : [];
+  const rulesList = memory?.rules || [];
+  const skillsUsage = memory?.skillsUsage || {};
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex h-[680px] max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+        <div className="flex items-center justify-between border-b bg-muted/40 px-6 py-4 pr-14">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shadow-sm">
+              <Zap className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <DialogTitle>{h.title}</DialogTitle>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-950/60 border border-emerald-800/50 text-emerald-300">
+                  {h.badge}
+                </span>
+              </div>
+              <DialogDescription>
+                {h.description}
+              </DialogDescription>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="icon-sm" onClick={onRefreshTelemetry}>
+              <RefreshCw />
+              <span className="sr-only">{h.refresh}</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Top Metric Cards */}
+        <div className="grid grid-cols-4 gap-3 px-6 py-3.5 bg-zinc-950/70 border-b border-zinc-800/60">
+          <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/70">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>{h.tokenSavings}</span>
+              <TrendingDown className="w-3.5 h-3.5 text-emerald-400" />
+            </div>
+            <div className="text-lg font-bold font-mono text-emerald-400">
+              {savingsPct}% <span className="text-xs font-normal text-zinc-400 font-sans">{h.saved}</span>
+            </div>
+            <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
+              {h.tokensRemoved(savedTotal.toLocaleString())}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/70">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>{h.compression}</span>
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+            </div>
+            <div className="text-lg font-bold font-mono text-zinc-100">
+              {optTotal.toLocaleString()} <span className="text-xs font-normal text-zinc-400 font-sans">{h.tkFed}</span>
+            </div>
+            <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
+              {h.fromRaw(rawTotal.toLocaleString())}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/70">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>{h.memoryRecall}</span>
+              <Brain className="w-3.5 h-3.5 text-zinc-400" />
+            </div>
+            <div className="text-lg font-bold font-mono text-zinc-100">
+              {h.facts(factsList.length)} <span className="text-xs font-normal text-zinc-400 font-sans">{h.rules(rulesList.length)}</span>
+            </div>
+            <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
+              {h.zeroDuplicates}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/70">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>{h.quotaSavings}</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-zinc-400" />
+            </div>
+            <div className="text-lg font-bold font-mono text-zinc-100">
+              ${estCostSaved} <span className="text-xs font-normal text-zinc-400 font-sans">{h.prevented}</span>
+            </div>
+            <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
+              {h.compressionsDone(optCount)}
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-2 px-6 pt-3 border-b border-zinc-800 bg-base-elevated">
+          <button
+            onClick={() => setActiveTab('savings')}
+            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-medium border-b-2 transition-colors ${
+ activeTab === 'savings'
+ ? 'border-emerald-400 text-emerald-300'
+ : 'border-transparent text-zinc-400 hover:text-zinc-200'
+ }`}
+          >
+            <TrendingDown className="w-3.5 h-3.5" />
+            {h.tabSavings}
+          </button>
+          <button
+            onClick={() => setActiveTab('memory')}
+            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-medium border-b-2 transition-colors ${
+ activeTab === 'memory'
+ ? 'border-zinc-400 text-zinc-300'
+ : 'border-transparent text-zinc-400 hover:text-zinc-200'
+ }`}
+          >
+            <Brain className="w-3.5 h-3.5" />
+            {h.tabMemory(factsList.length + rulesList.length)}
+          </button>
+          <button
+            onClick={() => setActiveTab('subscriptions')}
+            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-medium border-b-2 transition-colors ${
+ activeTab === 'subscriptions'
+ ? 'border-zinc-400 text-zinc-300'
+ : 'border-transparent text-zinc-400 hover:text-zinc-200'
+ }`}
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            {h.tabLocal}
+          </button>
+          <button
+            onClick={() => setActiveTab('skills')}
+            className={`flex items-center gap-2 px-3.5 py-2 text-xs font-medium border-b-2 transition-colors ${
+ activeTab === 'skills'
+ ? 'border-amber-400 text-amber-300'
+ : 'border-transparent text-zinc-400 hover:text-zinc-200'
+ }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {h.tabSkills}
+          </button>
+        </div>
+
+        {/* Tab Content Body */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* TAB 1: SAVINGS */}
+          {activeTab === 'savings' && (
+            <div className="space-y-6">
+              {/* Savings Meter Bar */}
+              <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800">
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="text-zinc-300 font-medium">{h.efficiency}</span>
+                  <span className="font-mono text-emerald-400 font-semibold">{h.compressed(savingsPct)}</span>
+                </div>
+                <div className="w-full h-3 bg-zinc-950 rounded-full overflow-hidden flex border border-zinc-800">
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-600 to-teal-400 transition-all duration-500"
+                    style={{ width: `${Math.max(4, savingsPct)}%` }}
+                  />
+                  <div
+                    className="h-full bg-zinc-800 transition-all duration-500"
+                    style={{ width: `${100 - Math.max(4, savingsPct)}%` }}
+                  />
+                </div>
+                <div className="flex justify-between items-center text-[11px] text-zinc-500 mt-2 font-mono">
+                  <span>{h.preserved(optTotal.toLocaleString())}</span>
+                  <span>{h.stripped(savedTotal.toLocaleString())}</span>
+                </div>
+              </div>
+
+              {/* Compaction Test Sandbox */}
+              <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Terminal className="w-4 h-4 text-emerald-400" />
+                    <h3 className="text-xs font-semibold text-zinc-200">{h.simulator}</h3>
+                  </div>
+                  <button
+                    onClick={handleRunTestOptimize}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    {h.testOptimize}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] text-zinc-400 block mb-1">{h.rawInput}</label>
+                    <textarea
+                      value={testInput}
+                      onChange={(e) => setTestInput(e.target.value)}
+                      rows={5}
+                      className="w-full bg-black/60 border border-zinc-800 rounded-lg p-2 text-xs font-mono text-zinc-300 focus:outline-none focus:border-zinc-700 resize-none"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] text-zinc-400">{h.optimizedOutput}</label>
+                      {testSavings && (
+                        <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/50 px-1.5 py-0.5 rounded border border-emerald-800/40">
+                          {h.smaller(testSavings.percent, testSavings.rawTokens, testSavings.optTokens)}
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      readOnly
+                      value={testOutput ?? h.clickTest}
+                      rows={5}
+                      className="w-full bg-black/40 border border-zinc-800/80 rounded-lg p-2 text-xs font-mono text-emerald-300/90 focus:outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Recent Optimizations Log */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">{h.recentEvents}</h3>
+                  <button
+                    onClick={handleResetStats}
+                    className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors"
+                  >
+                    {h.resetStats}
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {telemetry?.recentEvents && telemetry.recentEvents.length > 0 ? (
+                    telemetry.recentEvents.slice(0, 6).map((ev, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between p-2.5 rounded-lg bg-zinc-900/30 border border-zinc-800/60 text-xs font-mono"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-bold ${
+ ev.type === 'git_diff'
+ ? 'bg-zinc-950/60 text-zinc-300 border border-zinc-800/40'
+ : 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/40'
+ }`}
+                          >
+                            {ev.type.replace('_', ' ')}
+                          </span>
+                          <span className="text-zinc-400 font-sans">
+                            {h.chars(ev.rawChars.toLocaleString(), ev.optimizedChars.toLocaleString())}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-emerald-400 font-bold">-{ev.savingsPercentage}%</span>
+                          <span className="text-zinc-500 text-[10px] font-sans">
+                            {new Date(ev.timestamp).toLocaleTimeString()}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-zinc-500 p-4 text-center border border-dashed border-zinc-800 rounded-lg">
+                      {h.noEvents}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: MEMORYSTORE */}
+          {activeTab === 'memory' && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between p-3.5 rounded-xl bg-zinc-950/20 border border-zinc-900/40">
+                <div className="flex items-center gap-2.5">
+                  <Brain className="w-4 h-4 text-zinc-400" />
+                  <div>
+                    <h3 className="text-xs font-semibold text-zinc-200">{h.memoryTitle}</h3>
+                    <p className="text-[11px] text-zinc-300/80">
+                      {h.memoryStoresIn} <code className="text-white">~/.vulgr/memory/</code> {h.memoryWhy}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleCopySnippet}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-zinc-500/20 border border-zinc-500/40 hover:bg-zinc-500/30 text-zinc-200 text-xs font-medium transition-colors"
+                >
+                  {copiedSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedSnippet ? h.copied : h.copySnippet}
+                </button>
+              </div>
+
+              {/* Add Fact Form */}
+              <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-3">
+                <h3 className="text-xs font-semibold text-zinc-300">{h.addFactTitle}</h3>
+                <form onSubmit={handleAddFact} className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder={h.factKey}
+                    value={factKey}
+                    onChange={(e) => setFactKey(e.target.value)}
+                    className="flex-1 bg-black/60 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
+                  />
+                  <input
+                    type="text"
+                    placeholder={h.factValue}
+                    value={factVal}
+                    onChange={(e) => setFactVal(e.target.value)}
+                    className="flex-[2] bg-black/60 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-700"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || !factKey || !factVal}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {h.save}
+                  </button>
+                </form>
+
+                <div className="space-y-1.5 mt-3">
+                  <label className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block">
+                    {h.storedFacts(factsList.length)}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {factsList.map((fact) => (
+                      <div
+                        key={fact.key}
+                        className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800/80 text-xs"
+                      >
+                        <div className="truncate pr-2">
+                          <span className="font-mono text-zinc-400 font-semibold">{fact.key}: </span>
+                          <span className="text-zinc-300 font-mono">{fact.value}</span>
+                        </div>
+                        <button
+                          onClick={() => handleDeleteFact(fact.key)}
+                          className="text-zinc-500 hover:text-red-400 transition-colors p-1"
+                          title={h.deleteFact}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Add Rule Form */}
+              <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-3">
+                <h3 className="text-xs font-semibold text-zinc-300">{h.rulesTitle}</h3>
+                <form onSubmit={handleAddRule} className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder={h.rulePlaceholder}
+                    value={newRule}
+                    onChange={(e) => setNewRule(e.target.value)}
+                    className="flex-1 bg-black/60 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-700"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || !newRule}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {h.addRule}
+                  </button>
+                </form>
+
+                <div className="space-y-1.5 mt-2">
+                  {rulesList.map((rule, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/50 border border-zinc-800/70 text-xs text-zinc-300"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        <span>{rule}</span>
+                      </div>
+                      <button
+                        onClick={() => handleRemoveRule(rule)}
+                        className="text-zinc-500 hover:text-red-400 transition-colors p-1"
+                        title={h.removeRule}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: SUBSCRIPTIONS & QUOTA GUARD */}
+          {activeTab === 'subscriptions' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-zinc-950/20 border border-zinc-900/40">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-zinc-400" />
+                  <div>
+                    <h3 className="text-xs font-semibold text-zinc-200">{h.localTitle}</h3>
+                    <p className="text-[11px] text-zinc-300/80">
+                      {h.localIntro}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3">
+                {/* Claude CLI Profile */}
+                <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400 font-bold text-xs">
+                        C
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold text-zinc-100">{h.claudeTitle}</h4>
+                        <span className="text-[11px] text-zinc-400">{h.binary} <code className="text-zinc-300">claude</code> • {h.pipeMode} <code className="text-zinc-300">-p</code> • {h.localSubprocess}</span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950/60 border border-emerald-800/50 text-emerald-400">
+                      {h.pureLocal}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
+                    <div className="h-full bg-orange-400 w-[12%]" />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <span>{h.activePrompt(optTotal)}</span>
+                    <span>{h.directPipe}</span>
+                  </div>
+                </div>
+
+                {/* Gemini / AGY CLI Profile */}
+                <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg bg-zinc-500/10 border border-zinc-500/30 flex items-center justify-center text-zinc-400 font-bold text-xs">
+                        G
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold text-zinc-100">{h.geminiTitle}</h4>
+                        <span className="text-[11px] text-zinc-400">{h.binary} <code className="text-zinc-300">gemini</code> / <code className="text-zinc-300">agy</code> • {h.selfHealingLoop}</span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950/60 border border-emerald-800/50 text-emerald-400">
+                      {h.pureLocal}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
+                    <div className="h-full bg-zinc-400 w-[8%]" />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <span>{h.activePrompt(optTotal)}</span>
+                    <span>{h.selfHealing}</span>
+                  </div>
+                </div>
+
+                {/* Native PTY Shell Profile */}
+                <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold text-xs">
+                        $
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold text-zinc-100">{h.ptyTitle}</h4>
+                        <span className="text-[11px] text-zinc-400">{h.ptySubtitle}</span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950/60 border border-emerald-800/50 text-emerald-400">
+                      {h.activePty}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
+                    <div className="h-full bg-emerald-400 w-[100%]" />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <span>{h.ptyStream}</span>
+                    <span>{h.ptyLocal}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: SKILLS */}
+          {activeTab === 'skills' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-amber-950/20 border border-amber-900/40">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <div>
+                    <h3 className="text-xs font-semibold text-amber-200">{h.skillsTitle}</h3>
+                    <p className="text-[11px] text-amber-300/80">
+                      {h.skillsIntro}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-2">
+                <h4 className="text-xs font-semibold text-zinc-300">{h.skillUsage}</h4>
+                {Object.keys(skillsUsage).length > 0 ? (
+                  <div className="space-y-2">
+                    {Object.entries(skillsUsage).map(([skillId, count]) => (
+                      <div
+                        key={skillId}
+                        className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/60 border border-zinc-800 text-xs font-mono"
+                      >
+                        <span className="text-zinc-200">{skillId}</span>
+                        <span className="text-amber-400">{h.timesInvoked(Number(count))}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-zinc-500 py-3 text-center border border-dashed border-zinc-800 rounded-lg">
+                    {h.noSkills}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between px-6 py-3 border-t border-zinc-800 bg-zinc-950 text-xs text-zinc-500">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>{h.guardian}</span>
+          </div>
+          <Button variant="outline" onClick={onClose}>
+            {h.close}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};

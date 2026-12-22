@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vulgr — terminal for AI coding agents</title>
+  <meta name="description" content="Vulgr is a desktop terminal for working with AI coding agents. Run Claude Code, Codex and AGY side by side, keep sessions organized and let agents check each other's work. For macOS, Windows and Linux." />
+  <meta name="theme-color" content="#0a0a0a" />
+  <link rel="canonical" href="https://vulgr.tech/" />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Vulgr" />
+  <meta property="og:url" content="https://vulgr.tech/" />
+  <meta property="og:title" content="Vulgr — terminal for AI coding agents" />
+  <meta property="og:description" content="Run Claude Code, Codex and AGY side by side, keep your sessions organized, and let agents check each other's work." />
+  <meta property="og:image" content="https://vulgr.tech/assets/screenshot.png" />
+  <meta property="og:image:alt" content="Vulgr with a split tab, groups and per-pane command boxes" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="tr_TR" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Vulgr — terminal for AI coding agents" />
+  <meta name="twitter:description" content="Run Claude Code, Codex and AGY side by side, keep your sessions organized, and let agents check each other's work." />
+  <meta name="twitter:image" content="https://vulgr.tech/assets/screenshot.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="#top" aria-label="Vulgr">
+      <img src="assets/logo.png" alt="" width="28" height="28" />
+      <span>Vulgr</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features" data-i18n="navFeatures">Features</a>
+      <a href="#download" data-i18n="navDownload">Download</a>
+      <a href="https://github.com/vulgr-labs/vulgr-agent">GitHub</a>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="tr" aria-pressed="false">TR</button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow" data-i18n="eyebrow">Free to use · see license notices</p>
+      <h1 data-i18n="heroTitle">A terminal for working with AI coding agents.</h1>
+      <p class="lead" data-i18n="heroLead">Run Claude Code, Codex and AGY side by side, keep your sessions organized, and let agents check each other's work.</p>
+      <div class="cta">
+        <a class="btn primary" id="primary-download" href="https://github.com/vulgr-labs/vulgr-release/releases/latest">
+          <span data-i18n="downloadFor">Download for</span> <span id="primary-os">your OS</span>
+        </a>
+        <a class="btn ghost" href="https://github.com/vulgr-labs/vulgr-agent" data-i18n="viewSource">View source</a>
+      </div>
+      <p class="meta"><span id="release-version"></span> <a href="#download" data-i18n="otherPlatforms">Other platforms</a></p>
+    </section>
+
+    <figure class="shot">
+      <img src="assets/screenshot.png" alt="Vulgr starting a Duo Loop: one agent writes the code, another checks it" width="2720" height="1760" />
+    </figure>
+
+    <section id="features" class="section">
+      <h2 data-i18n="featuresTitle">Features</h2>
+      <div class="grid">
+        <article class="card">
+          <h3 data-i18n="f1Title">Real terminals</h3>
+          <p data-i18n="f1Body">xterm.js + node-pty, so agent TUIs, colors and prompts work as in your normal terminal. Find text in a pane and save its output to a file.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f2Title">Panes, sessions and groups</h3>
+          <p data-i18n="f2Body">Split terminals side by side or stacked, each with its own command box. Tabs name themselves, sort into groups and come back on the next launch.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f3Title">Command box</h3>
+          <p data-i18n-html="f3Body">Run commands as blocks with duration and output, describe a command in plain words with <code>#</code>, or ask Claude with <code>?</code>.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f4Title">Agents working together</h3>
+          <p data-i18n="f4Body">Duo Loop: one agent writes, another tests. Agent Swarm: writer, checker and auditor on one goal. Orchestrator: a goal split into tasks that agents do in parallel. Pause, stop or restart one agent at any time.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f5Title">History, tokens and cost</h3>
+          <p data-i18n="f5Body">Every run is saved with a map you can replay, the real tokens and cost the agents reported, and a cost limit that stops a run. Run any of them again in one click.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f6Title">Git built in</h3>
+          <p data-i18n="f6Body">AI-written commit messages, commit &amp; push, a branch switcher, and pull requests whose description an agent writes. Review every change before it lands.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f7Title">Updates itself</h3>
+          <p data-i18n="f7Body">A gift icon appears when a new version is ready; one click restarts into it, on macOS, Windows and Linux.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="f8Title">Made to fit in</h3>
+          <p data-i18n="f8Body">Eight interface languages, dark and light themes, your own keyboard shortcuts, saved templates for goals and teams, and system notifications when a run ends.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="download" class="section">
+      <h2 data-i18n="downloadTitle">Download</h2>
+      <p class="muted" data-i18n="downloadLead">Pick the build for your computer. Every file is on the GitHub Releases page.</p>
+      <div class="downloads">
+        <a class="dl" data-os="mac-arm64" href="https://github.com/vulgr-labs/vulgr-release/releases/latest">
+          <strong>macOS</strong><span data-i18n="macArm">Apple Silicon (M1 or later)</span><code>.dmg</code>
+        </a>
+        <a class="dl" data-os="mac-x64" href="https://github.com/vulgr-labs/vulgr-release/releases/latest">
+          <strong>macOS</strong><span data-i18n="macIntel">Intel</span><code>.dmg</code>
+        </a>
+        <a class="dl" data-os="win" href="https://github.com/vulgr-labs/vulgr-release/releases/latest">
+          <strong>Windows</strong><span>10 / 11, x64</span><code>.exe</code>
+        </a>
+        <a class="dl" data-os="linux" href="https://github.com/vulgr-labs/vulgr-release/releases/latest">
+          <strong>Linux</strong><span>x64</span><code>.AppImage</code>
+        </a>
+      </div>
+
+      <div class="notice">
+        <h3 data-i18n="unsignedTitle">These beta builds are not code-signed yet</h3>
+        <p data-i18n="unsignedLead">Your system will warn you the first time you open Vulgr. This is expected; here is how to open it:</p>
+        <ul>
+          <li data-i18n-html="unsignedMac"><strong>macOS:</strong> right-click Vulgr in Applications and choose <em>Open</em>, then <em>Open</em> again. If macOS still refuses, go to <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em>.</li>
+          <li data-i18n-html="unsignedWin"><strong>Windows:</strong> when SmartScreen appears, click <em>More info → Run anyway</em>.</li>
+          <li data-i18n-html="unsignedLinux"><strong>Linux:</strong> make the file executable with <code>chmod +x Vulgr-*.AppImage</code>, then run it.</li>
+        </ul>
+      </div>
+
+      <div class="npm">
+        <p data-i18n-html="npmLead">Or install it with npm and start it with <code>vulgr</code>:</p>
+        <pre><code>npm install -g vulgr@beta
+vulgr</code></pre>
+      </div>
+
+      <p class="muted" style="margin-top: 1.25rem; font-size: 0.875rem;" data-i18n-html="signpathNote">
+        Free code signing on Windows is provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>.
+      </p>
+    </section>
+
+    <section id="privacy" class="section">
+      <h2 data-i18n="privacyTitle">Privacy Policy</h2>
+      <p class="muted" data-i18n="privacyBody">This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. Vulgr runs locally on your machine; network requests occur only when checking GitHub Releases for updates or when you explicitly sign in with GitHub or run AI coding agent CLIs that you have configured.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>© 2026 Vulgr contributors</span>
+    <a href="https://github.com/vulgr-labs/vulgr-agent/blob/main/THIRD_PARTY_NOTICES.md" data-i18n="licenseLink">License notices</a>
+    <a href="https://github.com/vulgr-labs/vulgr-agent">GitHub</a>
+    <a href="#privacy" data-i18n="privacyLink">Privacy</a>
+    <a href="https://github.com/vulgr-labs/vulgr-agent/issues" data-i18n="issues">Issues</a>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
