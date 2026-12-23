@@ -56,6 +56,7 @@
  *   - PullRequestModal     -> ui/src/components/PullRequestModal.tsx
  *   - RunHistoryModal      -> ui/src/components/RunHistoryModal.tsx
  *   - PackageManagerModal  -> ui/src/components/PackageManagerModal.tsx
+ *   - PracticePanel        -> ui/src/components/PracticePanel.tsx (docked at the right; mounted only while open)
  * Non-lazy Modals:
  *   - AgentSetupModal      -> ui/src/components/AgentSetupModal.tsx
  *   - CommandPalette       -> ui/src/components/CommandPalette.tsx
@@ -83,6 +84,7 @@ import { ReviewView } from './components/ReviewView.js';
 import { WhatsNewSheet } from './components/WhatsNewSheet.js';
 import { hasUnseenNotes, markNotesSeen, OPEN_WHATS_NEW_EVENT, type WhatsNewAction } from './whatsNew.js';
 import { ClaudeChatView } from './components/ClaudeChatView.js';
+import type { ChatAgentStatus } from './components/PracticePanel.js';
 import { BotCustomizeDialog, botRunning, botWaiting, untouchedBot, useBots } from './components/BotChat.js';
 import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE } from '../../src/engine/bot.js';
 import { AutomationHub, useAutomationActivity, type HubSection } from './components/AutomationHub.js';
@@ -145,6 +147,10 @@ const ExportReportModal = lazy(() => import('./components/ExportReportModal.js')
 const PullRequestModal = lazy(() => import('./components/PullRequestModal.js').then((m) => ({ default: m.PullRequestModal })));
 const RunHistoryModal = lazy(() => import('./components/RunHistoryModal.js').then((m) => ({ default: m.RunHistoryModal })));
 const PackageManagerModal = lazy(() => import('./components/PackageManagerModal.js').then((m) => ({ default: m.PackageManagerModal })));
+const PracticePanel = lazy(() => import('./components/PracticePanel.js').then((m) => ({ default: m.PracticePanel })));
+
+/** Practice takes this much of the window's right side; everything else moves over for it. */
+const PRACTICE_WIDTH = 'clamp(360px, 38vw, 560px)';
 
 /** True from the first time `flag` is true on. */
 /** Terminal commands at least this long notify when they end in the background. */
@@ -307,6 +313,8 @@ export const App: React.FC = () => {
   const [guideOpen, setGuideOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [packageManagerOpen, setPackageManagerOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
+  const [chatActivity, setChatActivity] = useState<ChatAgentStatus>({ running: false, waiting: false, failed: false });
   const [prOpen, setPrOpen] = useState(false);
   // "Run again" from the history: the dialog of that kind opens filled in.
   const [rerun, setRerun] = useState<{ kind: string; goal: string; settings: TemplateSettings; at: number } | null>(null);
@@ -1554,6 +1562,13 @@ export const App: React.FC = () => {
         run: () => setHistoryOpen(true),
       },
       {
+        id: 'open-practice',
+        label: t.practice.open,
+        group: t.app.groups.skills,
+        keywords: 'practice pratik leetcode problem soru quiz learn öğren algorithm algoritma architecture mimari',
+        run: () => setPracticeOpen(true),
+      },
+      {
         id: 'open-sandbox',
         label: t.app.actions.openSandbox,
         group: t.app.groups.git,
@@ -1996,6 +2011,8 @@ export const App: React.FC = () => {
     onOpenGuide: () => setGuideOpen(true),
     onOpenWhatsNew: () => setWhatsNewOpen(true),
     whatsNewUnseen,
+    onOpenPractice: () => setPracticeOpen(true),
+    hideWindowControls: practiceOpen,
   };
 
   // A release note's button takes you to the feature it describes.
@@ -2014,7 +2031,10 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen ambient-background overflow-hidden select-none font-sans text-zinc-200">
+    <div
+      className="flex flex-col h-screen w-screen ambient-background overflow-hidden select-none font-sans text-zinc-200"
+      style={practiceOpen ? { paddingRight: PRACTICE_WIDTH } : undefined}
+    >
       {/*
         The strip above the floating panel moves the window, as a title bar would. It comes first
         in the DOM: Electron applies drag regions in order, so the controls over it stay clickable.
@@ -2341,6 +2361,8 @@ export const App: React.FC = () => {
           collab={collab}
           teamOpen={teamOpen}
           onTeamOpenChange={setTeamOpen}
+          onActivityChange={setChatActivity}
+          onOpenPractice={practiceOpen ? undefined : () => setPracticeOpen(true)}
         />
         {splitView && (
           <div
@@ -2515,6 +2537,22 @@ export const App: React.FC = () => {
             onAskAgent={(prompt) => {
               if (chatModeOpen) setChatInitialPrompt(prompt);
               else void handleAskAgent(prompt, 'claude');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Short exercises beside the workspace, for while the agents work */}
+      {practiceOpen && (
+        <Suspense fallback={null}>
+          <PracticePanel
+            width={PRACTICE_WIDTH}
+            cwd={activeProjectCwd || undefined}
+            activity={chatActivity}
+            onClose={() => setPracticeOpen(false)}
+            onGoToChat={() => {
+              setPracticeOpen(false);
+              handleSetWorkspaceMode('chat');
             }}
           />
         </Suspense>

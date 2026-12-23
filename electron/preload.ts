@@ -397,6 +397,14 @@ interface WarpApi {
   touchTemplate: (id: string) => Promise<void>;
   deleteTemplate: (id: string) => Promise<boolean>;
 
+  // Practice: short exercises while the agents work
+  nextPractice: (options: { cwd?: string; lang?: string; skip?: string[] }) => Promise<import('../src/engine/practice.js').PracticeNext>;
+  runPractice: (options: { id: string; lang: string; code: string; helped?: boolean }) => Promise<import('../src/engine/practice.js').PracticeChecked | null>;
+  getPracticeSolution: (options: { id: string; lang: string }) => Promise<ReturnType<typeof import('../src/engine/practice.js').answerOf> | null>;
+  getPracticeQuestions: (options: { cwd?: string }) => Promise<import('../src/engine/practice.js').PracticeQuestions>;
+  askPracticeQuestions: (options: { cwd?: string; lang?: string }) => Promise<import('../src/engine/practice.js').AskResult>;
+  answerPracticeQuestion: (options: { cwd?: string; id: string; choice: number }) => Promise<import('../src/engine/practice.js').PracticeAnswered | null>;
+
   // Session Timeline & Technical Report Export
   generateReport: (data: any, format: 'markdown' | 'html' | 'json', options?: any) => Promise<string>;
   saveReportToFile: (content: string, defaultName?: string, format?: 'markdown' | 'html' | 'json') => Promise<{ success: boolean; filePath?: string; canceled?: boolean; error?: string }>;
@@ -780,6 +788,14 @@ const api: WarpApi = {
   saveTemplate: (template) => ipcRenderer.invoke('templates:save', template),
   touchTemplate: (id) => ipcRenderer.invoke('templates:touch', id),
   deleteTemplate: (id) => ipcRenderer.invoke('templates:delete', id),
+
+  // Practice
+  nextPractice: (options) => ipcRenderer.invoke('practice:next', options),
+  runPractice: (options) => ipcRenderer.invoke('practice:run', options),
+  getPracticeSolution: (options) => ipcRenderer.invoke('practice:solution', options),
+  getPracticeQuestions: (options) => ipcRenderer.invoke('practice:questions', options),
+  askPracticeQuestions: (options) => ipcRenderer.invoke('practice:ask', options),
+  answerPracticeQuestion: (options) => ipcRenderer.invoke('practice:answer', options),
 
   // Session Timeline & Technical Report Export
   generateReport: (data, format, options) => ipcRenderer.invoke('export:generate', { data, format, options }),

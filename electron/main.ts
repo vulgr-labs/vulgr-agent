@@ -45,6 +45,8 @@ import { RunHistoryStore } from '../src/engine/runHistory.js';
 import { ChatHistoryStore } from '../src/engine/chatHistory.js';
 import { UsageLedger } from '../src/engine/usageLedger.js';
 import { TemplateStore, type TemplateKind } from '../src/engine/templateStore.js';
+import { PracticeStore } from '../src/engine/practice.js';
+import { registerPractice } from './practice.js';
 import { onAgentUsage } from '../src/adapters/usageEvents.js';
 import { AdapterFactory } from '../src/adapters/factory.js';
 import { generateShellCommand } from '../src/engine/commandGenerator.js';
@@ -1432,6 +1434,9 @@ function setupIpcHandlers() {
   ipcMain.handle('templates:save', (_, template) => templates.save(template));
   ipcMain.handle('templates:touch', (_, id: string) => templates.touch(id));
   ipcMain.handle('templates:delete', (_, id: string) => templates.remove(id));
+
+  // Practice: short exercises while the agents work
+  registerPractice(new PracticeStore(join(os.homedir(), '.vulgr', 'practice.json')), () => currentCwd);
 
   // Session Timeline & Technical Report Export Handlers
   ipcMain.handle('export:generate', (_, { data, format, options }) => {
