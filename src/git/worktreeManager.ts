@@ -68,8 +68,6 @@ export class WorktreeManager {
       mkdirSync(this.worktreesDir, { recursive: true });
     }
 
-    const currentBranch = (await this.git.getBranchAsync()) || 'master';
-    const base = baseBranch || currentBranch;
     const rawId = runId || `sandbox-${Date.now()}-${randomBytes(3).toString('hex')}`;
     const id = rawId.replace(/[^a-zA-Z0-9._-]/g, '-');
     const branchName = `vulgr-agent/${id}`;
@@ -80,7 +78,9 @@ export class WorktreeManager {
     }
 
     try {
-      // 1. Create worktree on a new branch branched from HEAD
+      // 1. Create worktree on a new branch branched from HEAD. Off any branch (a detached HEAD) the base is
+      // the commit itself: 'HEAD' would mean the sandbox's own HEAD once a diff is taken inside it.
+      const base = baseBranch || (await this.git.getBranchAsync()) || (await this.run(['rev-parse', 'HEAD'])).trim();
       await this.run(['worktree', 'add', '-b', branchName, worktreePath, base]);
       const baseCommit = (await this.run(['rev-parse', 'HEAD'], worktreePath)).trim();
       await this.run(['config', '--local', 'branch.' + branchName + '.vulgr-base', baseCommit]).catch(() => {});
