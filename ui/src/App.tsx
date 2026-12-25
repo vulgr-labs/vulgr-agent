@@ -44,7 +44,6 @@
  * Lazy Modal Registry (loaded on first access via useOpenedOnce and kept mounted):
  *   - SettingsView         -> ui/src/components/SettingsView.tsx
  *   - TokenOptimizerHUD    -> ui/src/components/TokenOptimizerHUD.tsx
- *   - SandboxDrawer        -> ui/src/components/SandboxDrawer.tsx
  *   - AgentMeshModal       -> ui/src/components/AgentMeshModal.tsx
  *   - OrchestraModal       -> ui/src/components/OrchestraModal.tsx
  *   - LiveSquadModal       -> ui/src/components/LiveSquadModal.tsx
@@ -53,7 +52,6 @@
  *   - ExportReportModal    -> ui/src/components/ExportReportModal.tsx
  *   - PullRequestModal     -> ui/src/components/PullRequestModal.tsx
  *   - RunHistoryModal      -> ui/src/components/RunHistoryModal.tsx
- *   - PackageManagerModal  -> ui/src/components/PackageManagerModal.tsx
  * Non-lazy Modals:
  *   - AgentSetupModal      -> ui/src/components/AgentSetupModal.tsx
  *   - CommandPalette       -> ui/src/components/CommandPalette.tsx
@@ -73,10 +71,9 @@ import { TerminalTabStrip } from './components/TerminalTabStrip.js';
 import { leaf, movePane, treeOf, withoutPane, withPanes, type DropZone, type Side } from './paneTree.js';
 import { ChatGlyph, ChromeLead, ChromeTools, DRAG, iconBtn, NO_DRAG } from './components/WindowChrome.js';
 import { ipcErrorText } from './utils/ipcError.js';
-import { GitFork, Package, Workflow } from 'lucide-react';
+import { Workflow } from 'lucide-react';
 import { createWorktree } from './utils/createWorktree.js';
 import { useTrail } from './hooks/useTrail.js';
-import type { RowMenuItem } from './components/SidebarParts.js';
 import { isInside, projectOf } from './utils/worktree.js';
 import { PaneGrid } from './components/PaneGrid.js';
 import { PaneToolbar } from './components/PaneToolbar.js';
@@ -91,6 +88,7 @@ import { BotCustomizeDialog, botRunning, botWaiting, untouchedBot, useBots } fro
 import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE } from '../../src/engine/bot.js';
 import { BotsHub, useApprovals, type HubSection } from './components/BotsHub.js';
 import { SubchatWorkspace } from './components/SubchatWorkspace.js';
+import type { RepositoryTarget } from './components/RepositoryPanel.js';
 import type { SubchatEvent, SubchatProfile } from '../../src/types/subchat.js';
 import { SIDEBAR_WIDTH } from './components/SidebarParts.js';
 import { AgentsView } from './components/AgentsView.js';
@@ -137,7 +135,6 @@ declare global {
 // and then stay mounted (a running Agent Swarm keeps listening while its dialog is closed).
 const SettingsView = lazy(() => import('./components/SettingsView.js').then((m) => ({ default: m.SettingsView })));
 const TokenOptimizerHUD = lazy(() => import('./components/TokenOptimizerHUD.js').then((m) => ({ default: m.TokenOptimizerHUD })));
-const SandboxDrawer = lazy(() => import('./components/SandboxDrawer.js').then((m) => ({ default: m.SandboxDrawer })));
 const AgentMeshModal = lazy(() => import('./components/AgentMeshModal.js').then((m) => ({ default: m.AgentMeshModal })));
 const OrchestraModal = lazy(() => import('./components/OrchestraModal.js').then((m) => ({ default: m.OrchestraModal })));
 const LiveSquadModal = lazy(() => import('./components/LiveSquadModal.js').then((m) => ({ default: m.LiveSquadModal })));
@@ -146,7 +143,6 @@ const GuideModal = lazy(() => import('./components/GuideModal.js').then((m) => (
 const ExportReportModal = lazy(() => import('./components/ExportReportModal.js').then((m) => ({ default: m.ExportReportModal })));
 const PullRequestModal = lazy(() => import('./components/PullRequestModal.js').then((m) => ({ default: m.PullRequestModal })));
 const RunHistoryModal = lazy(() => import('./components/RunHistoryModal.js').then((m) => ({ default: m.RunHistoryModal })));
-const PackageManagerModal = lazy(() => import('./components/PackageManagerModal.js').then((m) => ({ default: m.PackageManagerModal })));
 
 /** True from the first time `flag` is true on. */
 /** Terminal commands at least this long notify when they end in the background. */
@@ -221,6 +217,8 @@ export const App: React.FC = () => {
   const collab = useCollab();
   const [teamOpen, setTeamOpen] = useState(false);
   const [repositoryOpen, setRepositoryOpen] = useState(false);
+  /** The part of the Repository page that was asked for; none shows it as it opens. */
+  const [repositoryTarget, setRepositoryTarget] = useState<RepositoryTarget>();
   const [repositoryHost, setRepositoryHost] = useState<HTMLElement | null>(null);
   const closeRepository = useCallback(() => setRepositoryOpen(false), []);
   const [botsHubOpen, setBotsHubOpen] = useState(false);
@@ -298,7 +296,6 @@ export const App: React.FC = () => {
   const [orchestraOpen, setOrchestraOpen] = useState(false);
   const [squadModalOpen, setSquadModalOpen] = useState(false);
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
-  const [sandboxDrawerOpen, setSandboxDrawerOpen] = useState(false);
   const [sandboxList, setSandboxList] = useState<{ cwd: string; items: SandboxSession[] }>({ cwd: '', items: [] });
   const [unreadSandboxes, setUnreadSandboxes] = useState<string[]>([]);
   const [sandboxRevision, setSandboxRevision] = useState(0);
@@ -309,7 +306,6 @@ export const App: React.FC = () => {
   const [onboardingOpen, setOnboardingOpen] = useState(shouldShowOnboarding);
   const [guideOpen, setGuideOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [packageManagerOpen, setPackageManagerOpen] = useState(false);
   const [prOpen, setPrOpen] = useState(false);
   // "Run again" from the history: the dialog of that kind opens filled in.
   const [rerun, setRerun] = useState<{ kind: string; goal: string; settings: TemplateSettings; at: number } | null>(null);
@@ -343,14 +339,12 @@ export const App: React.FC = () => {
   const [sessionCommands, setSessionCommands] = useState<ReportCommandBlock[]>([]);
   const settingsViewLoaded = useOpenedOnce(settingsModalOpen);
   const tokenOptimizerHUDLoaded = useOpenedOnce(hudOpen);
-  const sandboxDrawerLoaded = useOpenedOnce(sandboxDrawerOpen);
   const agentMeshModalLoaded = useOpenedOnce(meshModalOpen);
   const orchestraModalLoaded = useOpenedOnce(orchestraOpen);
   const liveSquadModalLoaded = useOpenedOnce(squadModalOpen);
   const skillsModalLoaded = useOpenedOnce(skillsModalOpen);
   const guideModalLoaded = useOpenedOnce(guideOpen);
   const runHistoryModalLoaded = useOpenedOnce(historyOpen);
-  const packageManagerModalLoaded = useOpenedOnce(packageManagerOpen);
   const pullRequestModalLoaded = useOpenedOnce(prOpen);
   const exportReportModalLoaded = useOpenedOnce(exportModalOpen);
 
@@ -625,9 +619,11 @@ export const App: React.FC = () => {
     if (event.type === 'workspace' || event.type === 'workspace-ready') void refreshSandboxes();
   }), []);
   const hasUnreadSandbox = activeSandboxes.some((item) => unreadSandboxes.includes(item.id));
+  /** The Repository page at its worktrees, with the card of the one the chat works in open. */
   const openWorktrees = () => {
-    setUnreadSandboxes((ids) => ids.filter((id) => !activeSandboxes.some((item) => item.id === id)));
-    setSandboxDrawerOpen(true);
+    setAgentsOpen(false);
+    setRepositoryTarget({ section: 'worktrees', worktree: activeSandboxes.find((item) => isInside(activeProjectCwd, item.worktreePath))?.worktreePath, at: Date.now() });
+    setRepositoryOpen(true);
   };
 
   // The dock's changes chip: files from the cheap status poll, line counts from the last full diff.
@@ -727,36 +723,6 @@ export const App: React.FC = () => {
     filesChanged: gitFiles,
     doctor: doctor,
   }), [currentTab, cwd, gitBranch, sessionCommands, gitDiff, gitFiles, doctor]);
-
-  const handleOpenTerminalInSandbox = (worktreePath: string) => {
-    const id = `sess-sb-${Date.now()}`;
-    const newSession: TerminalSession = {
-      id,
-      title: 'Sandbox Shell',
-      type: 'shell',
-      command: '',
-      cwd: worktreePath,
-      createdAt: new Date().toISOString(),
-    };
-
-    setTabs((prev) =>
-      prev.map((t) => {
-        if (t.id === activeTabId) {
-          const sessions = [...t.sessions, newSession];
-          const layout = sessions.length > 1 ? 'split-h' : 'single';
-          return {
-            ...t,
-            sessions,
-            layout,
-            activeSessionId: id,
-            paneSizes: undefined,
-          };
-        }
-        return t;
-      })
-    );
-    setSandboxDrawerOpen(false);
-  };
 
   // Agents (Claude / AGY / Codex) run inside a shell session, exactly like typing
   // the command into the terminal: their own chat UI opens right where the shell
@@ -1515,7 +1481,7 @@ export const App: React.FC = () => {
         group: t.app.groups.git,
         shortcut: 'Ctrl+Shift+U',
         keywords: 'sandbox worktree branch merge isolate test',
-        run: () => setSandboxDrawerOpen(true),
+        run: openWorktrees,
       },
       {
         id: 'toggle-sidebar',
@@ -1694,7 +1660,7 @@ export const App: React.FC = () => {
       setReviewOpen((v) => !v);
     },
     skills: () => setSkillsModalOpen((v) => !v),
-    sandbox: () => setSandboxDrawerOpen((v) => !v),
+    sandbox: () => (repositoryOpen && repositoryTarget?.section === 'worktrees' ? setRepositoryOpen(false) : openWorktrees()),
     duoLoop: () => setSquadModalOpen((v) => !v),
     history: () => setHistoryOpen((v) => !v),
     exportReport: () => handleOpenExportModal(),
@@ -1883,6 +1849,7 @@ export const App: React.FC = () => {
   };
   /** Folders of the chats an agent is working in now; kept by the chat view. */
   const runningFolders = useRef<string[]>([]);
+  const isWorktreeBusy = useCallback((path: string) => runningFolders.current.some((dir) => isInside(dir, path)), []);
   /** Moves the chats of a worktree that is gone back to the project; set by the chat view. */
   const leaveWorktree = useRef<((path: string) => void) | null>(null);
   const handleWorktreeRemoved = (path: string) => {
@@ -1934,7 +1901,11 @@ export const App: React.FC = () => {
     writeLocal(CHAT_SHARE_KEY, '0.55');
   };
   const openAgents = () => { setRepositoryOpen(false); setAgentsOpen(true); };
-  const openRepository = () => { setAgentsOpen(false); setRepositoryOpen(true); };
+  const openRepository = () => {
+    setAgentsOpen(false);
+    if (!repositoryOpen) setRepositoryTarget(undefined);
+    setRepositoryOpen(true);
+  };
   const openProfileSettings = () => {
     setSettingsSection({ section: 'profile', at: Date.now() });
     setSettingsModalOpen(true);
@@ -2020,18 +1991,12 @@ export const App: React.FC = () => {
     else setChatOpen(true);
     return true;
   });
-  const moreItems: RowMenuItem[] = [
-    ...(activeProjectCwd ? [{ icon: <GitFork size={13} />, label: lang === 'tr' ? 'Worktree’ler' : 'Worktrees', hint: t.workspace.sandboxesHint, run: openWorktrees, mark: hasUnreadSandbox }] : []),
-    ...(activeProjectCwd ? [{ icon: <Package size={13} />, label: lang === 'tr' ? 'Paketler' : 'Packages', hint: lang === 'tr' ? 'Proje paketlerini yönet' : 'Manage project packages', run: () => setPackageManagerOpen(true) }] : []),
-  ];
   const chromeToolsProps = {
     onOpenPalette: () => setPaletteOpen(true),
     onOpenSkills: () => setSkillsModalOpen(true),
-    onOpenPackages: activeProjectCwd ? () => setPackageManagerOpen(true) : undefined,
     onOpenRepository: openRepository,
     onOpenBots: openBotsHub,
     onOpenBot: () => openBot(),
-    onOpenWorktrees: activeProjectCwd ? openWorktrees : undefined,
     hasUnreadSandbox,
     onOpenReport: handleOpenExportModal,
     onOpenGuide: () => setGuideOpen(true),
@@ -2267,15 +2232,15 @@ export const App: React.FC = () => {
           initialPrompt={chatInitialPrompt}
           onClearInitialPrompt={() => setChatInitialPrompt('')}
           onWorkspaceChange={handleWorkspaceChange}
-          chromeTools={splitView ? undefined : { ...chromeToolsProps, onOpenWorktrees: undefined }}
+          chromeTools={splitView ? undefined : chromeToolsProps}
           terminalInset={splitView ? 'calc((1 - var(--chat-share)) * 100%)' : undefined}
           openChatId={openChatId}
           runningFolders={runningFolders}
           leaveWorktree={leaveWorktree}
           trail={trail}
-          moreItems={moreItems}
           onOpenRepository={openRepository}
           repositoryOpen={repositoryOpen}
+          hasUnreadSandbox={hasUnreadSandbox}
           onChatShown={setShownChatId}
           showChat={showChat}
           onOpenWorktrees={openWorktrees}
@@ -2377,29 +2342,6 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Safe Git Worktree Sandbox Review Drawer */}
-      {sandboxDrawerLoaded && (
-        <Suspense fallback={null}>
-          <SandboxDrawer
-            // The project's worktrees, also while a chat works in one of them.
-            key={projectOf(activeProjectCwd)}
-            cwd={projectOf(activeProjectCwd)}
-            current={activeSandboxes.find((item) => isInside(activeProjectCwd, item.worktreePath))?.worktreePath}
-            isBusy={(path) => runningFolders.current.some((dir) => isInside(dir, path))}
-            onRemoved={handleWorktreeRemoved}
-            revision={sandboxRevision}
-            isOpen={sandboxDrawerOpen}
-            onClose={() => setSandboxDrawerOpen(false)}
-            onOpenTerminalInSandbox={handleOpenTerminalInSandbox}
-            onRefreshDiff={() => {
-              setSandboxRevision((revision) => revision + 1);
-              void refreshGitDiff();
-              void refreshSandboxes();
-            }}
-          />
-        </Suspense>
-      )}
-
       {/* Command Palette */}
       <CommandPalette
         isOpen={paletteOpen}
@@ -2419,7 +2361,7 @@ export const App: React.FC = () => {
               refreshGitDiff();
               setReviewOpen(true);
             }}
-            onOpenSandboxes={() => setSandboxDrawerOpen(true)}
+            onOpenSandboxes={openWorktrees}
             onInstallAgents={() => setAgentSetupOpen(true)}
           />
         </Suspense>
@@ -2437,7 +2379,7 @@ export const App: React.FC = () => {
               refreshGitDiff();
               setReviewOpen(true);
             }}
-            onOpenSandboxes={() => setSandboxDrawerOpen(true)}
+            onOpenSandboxes={openWorktrees}
             onInstallAgents={() => setAgentSetupOpen(true)}
           />
         </Suspense>
@@ -2506,30 +2448,6 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Project Package Manager (UniGetUI style) */}
-      {packageManagerModalLoaded && activeProjectCwd && (
-        <Suspense fallback={null}>
-          <PackageManagerModal
-            key={activeProjectCwd}
-            isOpen={packageManagerOpen}
-            onClose={() => setPackageManagerOpen(false)}
-            cwd={activeProjectCwd}
-            onRunInTerminal={(command) => {
-              if (activeSession?.type === 'shell' && activePaneCwd === activeProjectCwd) {
-                handleSendInputToActive(command);
-                openPanel('terminal');
-              } else {
-                createShellTab('Packages', command, activeProjectCwd);
-              }
-            }}
-            onAskAgent={(prompt) => {
-              if (chatOpen) setChatInitialPrompt(prompt);
-              else void handleAskAgent(prompt, 'claude');
-            }}
-          />
-        </Suspense>
-      )}
-
       {/* First-run / F1 feature guide */}
       {guideModalLoaded && (
         <Suspense fallback={null}>
@@ -2555,6 +2473,24 @@ export const App: React.FC = () => {
 
       {/* Last in the DOM so the headers' drag regions can't swallow its clicks. */}
       <SubchatWorkspace cwd={activeProjectCwd} profiles={subchatProfiles} repositoryHost={repositoryHost} repositoryLead={sidebarOpen ? undefined : chromeLead} onRepositoryClose={closeRepository}
+        repositoryTarget={repositoryTarget}
+        worktrees={{
+          unread: unreadSandboxes, revision: sandboxRevision, isBusy: isWorktreeBusy,
+          onSeen: () => setUnreadSandboxes((ids) => ids.filter((id) => !activeSandboxes.some((item) => item.id === id))),
+          onTerminal: (path) => { createShellTab('', undefined, path); },
+          onOpenChat: (id) => {
+            if (id !== shownChatId && !showChat.current?.(id)) return;
+            setRepositoryOpen(false);
+            setBotOpenId(null);
+            setChatOpen(true);
+          },
+          onRemoved: handleWorktreeRemoved,
+          onChanged: () => {
+            setSandboxRevision((revision) => revision + 1);
+            void refreshGitDiff();
+            void refreshSandboxes();
+          },
+        }}
         onCreatePull={() => setPrOpen(true)}
         canDelegate={canRunSubchats} canStartManual={canRunSubchats} />
       {/* The first, untouched bot is set up in place; after that, the dialog makes a new one. */}

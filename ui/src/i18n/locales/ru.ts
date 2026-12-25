@@ -285,7 +285,6 @@ export const ru: Messages = {
     // StatusBar
     branchDirty: (branch: string) => `Ветка Git «${branch}» — есть незакоммиченные изменения`,
     branchClean: (branch: string) => `Ветка Git «${branch}» — всё закоммичено`,
-    sandboxesHint: 'Песочницы: запуски агентов в изолированных копиях проекта. Нажмите, чтобы просмотреть и слить.',
     panesHint: 'Терминалы, показанные рядом в текущей вкладке',
     paneCount: (n: number) => `${terminals(n)} в этой вкладке`,
     activeHint: 'Терминал, который получает ваш ввод',
@@ -564,21 +563,12 @@ export const ru: Messages = {
   modals: {
     sandbox: {
       title: 'Worktrees',
-      description: 'Просмотрите изолированные правки агентов перед слиянием с рабочей копией',
       emptyTitle: 'Нет активных песочниц',
       emptyHint: 'Автономные агенты автоматически работают в песочницах.',
-      mergedCleanly: 'Слито без конфликтов',
       mergeFailed: 'Не удалось слить',
-      branchUpdated: (commit: string) => `Рабочая ветка обновлена (${commit})`,
       conflict: (files: string) => `Конфликт слияния в: ${files}`,
-      files: (n: number) => files(n),
-      noChanges: 'Нет незакоммиченных изменений',
-      noChangesHint: 'В этой песочнице пока нечего просматривать.',
       openTerminal: 'Открыть терминал здесь',
-      discarding: 'Отмена...',
       discard: 'Отменить',
-      merging: 'Слияние...',
-      merge: 'Слить в активную ветку',
     },
     report: {
       title: 'Технический отчёт сессии Vulgr',

@@ -1,24 +1,25 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { CircleDot, GitPullRequest, Workflow } from 'lucide-react';
+import { CircleDot, GitFork, GitPullRequest, Workflow } from 'lucide-react';
 import type { PullChecks, RepositoryIssue, RepositoryPull, WorkflowRun } from '../../../src/types/subchat.js';
 import { laneStyle, Person } from './GitParts.js';
 import { barScale, cutBar, RUN_COLORS, runState, took, TRUNK, useWidth } from './RepositoryParts.js';
 import { LinearMark, type Linear, linearGroups, StateRing } from './LinearTimeline.js';
 import { runTime, stateWord } from './RunTimeline.js';
+import type { Worktree } from './WorktreeTimeline.js';
 
 /*
- * The parts of the Repository page as four live pictures of themselves: the pull requests leaving the
- * base branch, the last runs as bars, the issues on a line of time, the Linear work by state. The one
+ * The parts of the Repository page as five live pictures of themselves: the pull requests leaving the
+ * base branch, the worktrees running beside it, the last runs as bars, the issues on a line of time, the Linear work by state. The one
  * that is shown is joined by a line to the list under it.
  */
 
-export type Section = 'pulls' | 'workflows' | 'issues' | 'linear';
-export const SECTIONS: Section[] = ['pulls', 'workflows', 'issues', 'linear'];
-const ACCENT: Record<Section, string> = { pulls: '#5b8def', workflows: '#b660cf', issues: '#3fa37a', linear: '#7467ee' };
-const ICON: Record<Section, React.ReactNode> = { pulls: <GitPullRequest />, workflows: <Workflow />, issues: <CircleDot />, linear: <LinearMark /> };
+export type Section = 'pulls' | 'worktrees' | 'workflows' | 'issues' | 'linear';
+export const SECTIONS: Section[] = ['pulls', 'worktrees', 'workflows', 'issues', 'linear'];
+const ACCENT: Record<Section, string> = { pulls: '#5b8def', worktrees: '#c97f22', workflows: '#b660cf', issues: '#3fa37a', linear: '#7467ee' };
+const ICON: Record<Section, React.ReactNode> = { pulls: <GitPullRequest />, worktrees: <GitFork />, workflows: <Workflow />, issues: <CircleDot />, linear: <LinearMark /> };
 export const sectionName = (section: Section, tr: boolean) =>
-  ({ pulls: tr ? 'Pull request’ler' : 'Pull requests', workflows: 'CI/CD', issues: tr ? 'Issue’lar' : 'Issues', linear: 'Linear' })[section];
+  ({ pulls: tr ? 'Pull request’ler' : 'Pull requests', worktrees: tr ? 'Worktree’ler' : 'Worktrees', workflows: 'CI/CD', issues: tr ? 'Issue’lar' : 'Issues', linear: 'Linear' })[section];
 
 /** What the pointer is over in a picture: it says so, and opens it. */
 interface Peek { text: string }
@@ -54,6 +55,36 @@ function PullsArt({ pulls, checks, colorOf, look, onPick }: { pulls: RepositoryP
           </span>
         );
       })}
+    </div>
+  );
+}
+
+const MOST_TRACKS = 4;
+/** Each worktree as a track that leaves the main line and runs beside it up to now. */
+function WorktreesArt({ trees, colorOf, tr, look, onPick }: { trees: Worktree[]; colorOf: (tree: Worktree) => string; tr: boolean; look: Look; onPick: (tree: Worktree) => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const width = useWidth(host);
+  // The oldest leaves first and lies the furthest out.
+  const shown = trees.slice(0, MOST_TRACKS).reverse();
+  const floor = ART - 6;
+  const track = (i: number) => floor - (shown.length - i) * 11;
+  const leaves = (i: number) => 4 + i * Math.min(22, Math.max(0, (width - 60) / MOST_TRACKS));
+  return (
+    <div ref={host} className="relative h-full">
+      <svg width="100%" height={ART} className="absolute inset-0" fill="none" strokeWidth={2} strokeLinecap="round">
+        <path d={`M1 ${floor} H${Math.max(width - 6, 0)}`} className="stroke-fg/25" />
+        <circle cx={width - 5} cy={floor} r={3.5} className="fill-fg/45" />
+        {width > 0 && shown.map((tree, i) => (
+          <g key={tree.path} stroke={colorOf(tree)}>
+            <path d={`M${leaves(i)} ${floor} C${leaves(i) + 13} ${floor} ${leaves(i) + 9} ${track(i)} ${leaves(i) + 22} ${track(i)} H${width - 9}`} strokeDasharray={tree.running ? '5 6' : undefined} className={tree.running ? 'git-lane-flows' : ''} />
+            <circle cx={width - 5} cy={track(i)} r={3} fill={tree.fresh ? colorOf(tree) : 'var(--popover)'} />
+          </g>
+        ))}
+      </svg>
+      {shown.map((tree, i) => (
+        <span key={tree.path} className="absolute right-0 h-[11px]" style={{ left: leaves(i) + 12, top: track(i) - 5.5 }}
+          onPointerEnter={() => look({ text: tree.name + (tree.changes.length ? ` +${tree.additions} −${tree.deletions}` : tr ? ', değişiklik yok' : ', no changes') })} onPointerLeave={() => look(null)} onClick={() => onPick(tree)} />
+      ))}
     </div>
   );
 }
@@ -114,7 +145,7 @@ function LinearArt({ linear, look }: { linear: Linear; look: Look }) {
   const groups = linear.status?.connected ? linearGroups(linear.issues ?? []) : [];
   if (!groups.length) {
     return (
-      <div className="flex h-full items-center gap-1.5 opacity-60 @3xl:gap-3">
+      <div className="flex h-full items-center gap-1 overflow-hidden opacity-60 @3xl:gap-3 [&>svg]:size-[17px] @3xl:[&>svg]:size-[21px]">
         {[{ type: 'backlog', done: 0 }, { type: 'unstarted', done: 0 }, { type: 'started', done: 0.4 }, { type: 'started', done: 0.75 }].map((group, i) => <StateRing key={i} group={{ ...group, color: ACCENT.linear }} size={21} />)}
       </div>
     );
@@ -122,8 +153,8 @@ function LinearArt({ linear, look }: { linear: Linear; look: Look }) {
   return (
     <div className="flex h-full items-center gap-2 overflow-hidden @3xl:gap-4">
       {groups.slice(0, 4).reverse().map((group) => (
-        <span key={group.type + group.state} className="flex items-center gap-1.5 text-zinc-300" onPointerEnter={() => look({ text: `${group.state}: ${group.issues.length}` })} onPointerLeave={() => look(null)}>
-          <StateRing group={group} size={21} /><span className="tabular-nums">{group.issues.length}</span>
+        <span key={group.type + group.state} className="flex items-center gap-1.5 text-zinc-300 [&>svg]:size-[17px] @3xl:[&>svg]:size-[21px]" onPointerEnter={() => look({ text: `${group.state}: ${group.issues.length}` })} onPointerLeave={() => look(null)}>
+          <StateRing group={group} size={21} /><span className="hidden tabular-nums @3xl:inline">{group.issues.length}</span>
         </span>
       ))}
     </div>
@@ -145,7 +176,7 @@ function DeckTile({ tile, active, tr, art, onSelect, tileRef, delay }: { tile: T
     <div
       ref={tileRef}
       style={{ ...laneStyle(ACCENT[tile.id]), animationDelay: delay + 'ms' }}
-      className={`git-enter group/tile relative flex min-w-0 flex-1 flex-col rounded-[16px] border px-3.5 pb-3 pt-3 transition-[border-color,background-color,box-shadow] duration-300 ${
+      className={`git-enter group/tile relative flex min-w-0 flex-1 flex-col rounded-[16px] border px-2.5 pb-3 pt-3 @3xl:px-3.5 transition-[border-color,background-color,box-shadow] duration-300 ${
         active
           ? 'border-[color-mix(in_srgb,var(--lane)_55%,transparent)] bg-[radial-gradient(110%_95%_at_50%_110%,color-mix(in_srgb,var(--lane)_20%,transparent),transparent_72%)] shadow-[0_14px_40px_-18px_var(--lane)]'
           : 'border-fg/[0.08] bg-fg/[0.02] hover:border-fg/[0.16] hover:bg-fg/[0.045]'
@@ -154,13 +185,15 @@ function DeckTile({ tile, active, tr, art, onSelect, tileRef, delay }: { tile: T
       {/* The whole tile is the button; what can be pointed at in the picture lies over it. */}
       <button type="button" onClick={onSelect} aria-current={active ? 'page' : undefined} aria-label={[sectionName(tile.id, tr), tile.countLabel, tile.note].filter(Boolean).join(', ')} className="absolute inset-0 rounded-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60" />
       <div className="pointer-events-none relative flex h-6 items-center gap-2" aria-hidden>
-        <span className={`hidden transition-colors duration-300 @3xl:flex [&>svg]:size-4 ${active ? 'text-[color-mix(in_srgb,var(--lane)_80%,var(--fg-overlay))]' : 'text-zinc-400'}`}>{ICON[tile.id]}</span>
-        <span className="min-w-0 flex-1 truncate font-medium text-zinc-100">{sectionName(tile.id, tr)}</span>
-        {tile.count && <span className="text-[17px] font-medium leading-none tabular-nums text-zinc-100">{tile.count}</span>}
+        <span className={`hidden transition-colors duration-300 @5xl:flex [&>svg]:size-4 ${active ? 'text-[color-mix(in_srgb,var(--lane)_80%,var(--fg-overlay))]' : 'text-zinc-400'}`}>{ICON[tile.id]}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-zinc-100 @3xl:text-[13px]">{sectionName(tile.id, tr)}</span>
+        {tile.count && <span className="hidden text-[17px] font-medium leading-none tabular-nums text-zinc-100 @2xl:inline">{tile.count}</span>}
       </div>
       <div className="pointer-events-none relative mt-2.5 [&_span]:pointer-events-auto" style={{ height: ART }} aria-hidden>{art(setPeek)}</div>
       <p className="pointer-events-none relative mt-2 flex h-4 min-w-0 items-center gap-1.5 text-[12px] leading-4 text-zinc-500" aria-hidden>
         {tile.tone && !peek && <span className={`size-1.5 flex-shrink-0 rounded-full ${tile.tone === 'busy' ? 'animate-pulse motion-reduce:animate-none' : ''}`} style={{ background: tile.tone === 'bad' ? RUN_COLORS.failed : RUN_COLORS.running }} />}
+        {/* Where the name takes up the first line, the number stands here. */}
+        {tile.count && !peek && <span className="font-medium tabular-nums text-zinc-200 @2xl:hidden">{tile.count}</span>}
         <span className={`truncate ${peek ? 'text-zinc-200' : ''}`}>{peek?.text ?? tile.note}</span>
       </p>
     </div>
@@ -177,18 +210,21 @@ function elbow(x: number, height: number, foot: number): string {
 
 const JOIN = 36;
 
-export function RepositoryDeck({ section, tiles, pulls, checks, runs, issues, linear, colorOf, tr, onSection, onPull, onRun, onIssue }: {
+export function RepositoryDeck({ section, tiles, pulls, trees, checks, runs, issues, linear, colorOf, treeColor, tr, onSection, onPull, onTree, onRun, onIssue }: {
   section: Section;
   tiles: Tile[];
   pulls: RepositoryPull[];
+  trees: Worktree[];
   checks: Record<string, PullChecks>;
   runs: WorkflowRun[];
   issues: RepositoryIssue[];
   linear: Linear;
   colorOf: (pull: RepositoryPull, i: number) => string;
+  treeColor: (tree: Worktree) => string;
   tr: boolean;
   onSection: (section: Section) => void;
   onPull: (pull: RepositoryPull) => void;
+  onTree: (tree: Worktree) => void;
   onRun: (run: WorkflowRun) => void;
   onIssue: (issue: RepositoryIssue) => void;
 }) {
@@ -202,15 +238,16 @@ export function RepositoryDeck({ section, tiles, pulls, checks, runs, issues, li
   }, [section, width]);
   const art: Record<Section, (look: Look) => React.ReactNode> = {
     pulls: (look) => <PullsArt pulls={pulls} checks={checks} colorOf={colorOf} look={look} onPick={onPull} />,
+    worktrees: (look) => <WorktreesArt trees={trees} colorOf={treeColor} tr={tr} look={look} onPick={onTree} />,
     workflows: (look) => <RunsArt runs={runs} tr={tr} look={look} onPick={onRun} />,
     issues: (look) => <IssuesArt issues={issues} look={look} onPick={onIssue} />,
     linear: (look) => <LinearArt linear={linear} look={look} />,
   };
   // The lists of branches begin with the base branch's name, a little lower.
-  const path = x === null ? '' : elbow(x, JOIN, section === 'pulls' || section === 'workflows' ? 9 : 0);
+  const path = x === null ? '' : elbow(x, JOIN, section === 'issues' || section === 'linear' ? 0 : 9);
   return (
     <div ref={host} className="relative">
-      <nav aria-label={tr ? 'Depo' : 'Repository'} className="relative flex gap-2.5">
+      <nav aria-label={tr ? 'Depo' : 'Repository'} className="relative flex gap-1.5 @3xl:gap-2.5">
         {tiles.map((tile, i) => (
           <DeckTile key={tile.id} tile={tile} active={tile.id === section} tr={tr} art={art[tile.id]} delay={i * 45} onSelect={() => onSection(tile.id)} tileRef={(el) => { els.current[tile.id] = el; }} />
         ))}

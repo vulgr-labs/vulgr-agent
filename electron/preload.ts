@@ -28,6 +28,7 @@ type GitHubRepositoryStatus = import('../src/types/subchat.js').GitHubRepository
 type RepositoryActivity = import('../src/types/subchat.js').RepositoryActivity;
 type PullChecks = import('../src/types/subchat.js').PullChecks;
 type PullDetail = import('../src/types/subchat.js').PullDetail;
+type WorktreeStatus = import('../src/types/subchat.js').WorktreeStatus;
 type LinearIssue = import('../src/types/subchat.js').LinearIssue;
 type LinearStatus = import('../src/types/subchat.js').LinearStatus;
 type BotHook = import('../src/engine/botInbox.js').BotHook;
@@ -359,6 +360,8 @@ interface WarpApi {
   /** With `cwd`, a copy for a chat or terminal there; `folder` is where it works. */
   createSandbox: (options?: { runId?: string; baseBranch?: string; cwd?: string }) => Promise<any>;
   listSandboxes: (cwd?: string) => Promise<any[]>;
+  /** The worktrees with the work in them, the newest first. */
+  getWorktrees: (cwd?: string) => Promise<WorktreeStatus[]>;
   getSandboxDiff: (worktreePath: string, baseBranch?: string, cwd?: string) => Promise<{ hasChanges: boolean; diff: string; filesChanged: string[] }>;
   applySandbox: (options: { worktreePath: string; cwd: string }) => Promise<{ success: boolean; error?: string }>;
   mergeSandbox: (options: { worktreePath: string; branchName: string; targetBranch?: string; commitMsg?: string; cwd?: string }) => Promise<{ success: boolean; mergedCommit?: string; conflict?: boolean; conflictFiles?: string[]; error?: string }>;
@@ -744,6 +747,7 @@ const api: WarpApi = {
   // Safe Git Worktree Sandbox
   createSandbox: (options) => ipcRenderer.invoke('sandbox:create', options),
   listSandboxes: (cwd) => ipcRenderer.invoke('sandbox:list', cwd),
+  getWorktrees: (cwd) => ipcRenderer.invoke('sandbox:overview', cwd),
   getSandboxDiff: (worktreePath, baseBranch, cwd) => ipcRenderer.invoke('sandbox:diff', { worktreePath, baseBranch, cwd }),
   applySandbox: (options) => ipcRenderer.invoke('sandbox:apply', options),
   mergeSandbox: (options) => ipcRenderer.invoke('sandbox:merge', options),

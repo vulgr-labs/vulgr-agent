@@ -14,7 +14,9 @@ import { PullRequestTimeline } from './PullRequestTimeline.js';
 import { DeckTabs, RepositoryDeck, type Section, sectionName, type Tile, useScrolledPast } from './RepositoryDeck.js';
 import { pullKeys, RailEmpty, RowsWaiting, runState, since, useColors } from './RepositoryParts.js';
 import { RunTimeline } from './RunTimeline.js';
+import { useWorktrees, type Worker, type Worktree, WorktreeReview, WorktreeTimeline } from './WorktreeTimeline.js';
 import { subchatError } from './subchatCopy.js';
+import { projectOf } from '../utils/worktree.js';
 
 /** Pull requests returned with a note, by repository, number and commit; new commits take them off the list. */
 const returned = new Set<string>();
@@ -22,6 +24,25 @@ const returned = new Set<string>();
 const merged = new Map<string, RepositoryPull>();
 /** What was read of a pull request is good for this long. */
 const DETAIL_KEPT_MS = 30_000;
+
+/** What the page needs from the rest of the app for its worktrees. */
+export interface WorktreeWork {
+  /** Those an agent has finished in since they were last looked at, by id. */
+  unread: string[];
+  /** Goes up when their work changed. */
+  revision: number;
+  /** A chat's agent is at work in that folder. */
+  isBusy: (path: string) => boolean;
+  onSeen: () => void;
+  onTerminal: (path: string) => void;
+  onOpenChat: (id: string) => void;
+  /** The folder is gone, merged or thrown out. */
+  onRemoved: (path: string) => void;
+  /** The project or its list of worktrees changed. */
+  onChanged: () => void;
+}
+/** A part of the page to show, and what to open in it; `at` tells one wish from the next. */
+export interface RepositoryTarget { section: Section; worktree?: string; at: number }
 
 type Delegate = (source: SubchatSource, title: string, summary: string, profile?: SubchatProfile) => void;
 
@@ -47,7 +68,7 @@ export function SubchatProfileSelect({ value, onChange, profiles, tr }: {
  * The project's repository, in the window's main panel: its parts as live pictures along the top, and
  * the one that is chosen as a list on the line that comes down from it.
  */
-export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working, onDelegate, onCreatePull, onClose }: {
+export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working, subchats, worktrees, target, onDelegate, onCreatePull, onClose }: {
   cwd: string;
   profiles: SubchatProfile[];
   tr: boolean;
@@ -56,11 +77,15 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
   canDelegate: boolean;
   /** Agents at work on the project right now. */
   working: number;
+  /** The Subchats with a worktree of their own. */
+  subchats: Worker[];
+  worktrees: WorktreeWork;
+  target?: RepositoryTarget;
   onDelegate: Delegate;
   onCreatePull?: () => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<Section>('pulls');
+  const [tab, setTab] = useState<Section>(target?.section ?? 'pulls');
   const [activity, setActivity] = useState<RepositoryActivity | null>(null);
   const [checks, setChecks] = useState<Record<string, PullChecks>>({});
   /** The pull request whose card is open, and the one whose changes fill the window. */
@@ -71,6 +96,8 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
   const [openRun, setOpenRun] = useState<number | null>(null);
   const [openIssue, setOpenIssue] = useState<number | null>(null);
   const [openLinear, setOpenLinear] = useState<string | null>(null);
+  const [openTree, setOpenTree] = useState<string | null>(target?.worktree ?? null);
+  const [readingTree, setReadingTree] = useState<{ path: string; file?: string } | null>(null);
   const [profileId, setProfileId] = useState('');
   const [snapshot, setSnapshot] = useState<GitHubRepositoryStatus | null>(null);
   const [error, setError] = useState('');
@@ -209,6 +236,25 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
     return (pull: RepositoryPull, i: number) => colors.get(keys[pulls.indexOf(pull)]) ?? LANE_COLORS[i % LANE_COLORS.length];
   }, [base, colorsFor, pulls]);
 
+  // The worktrees belong to the project, also while a chat works in one of them.
+  const project = projectOf(cwd);
+  const { trees, again: readTrees } = useWorktrees({ cwd: project, tr, subchats, isBusy: worktrees.isBusy, unread: worktrees.unread, refresh: refresh + worktrees.revision });
+  const treeColor = useCallback((tree: Worktree) => colorsFor((trees ?? []).map(({ branch }) => branch)).get(tree.branch) ?? LANE_COLORS[0], [colorsFor, trees]);
+  const readTree = readingTree && trees?.find((tree) => tree.path === readingTree.path);
+  const leaveTree = useCallback(() => setReadingTree(null), []);
+  // Said to be seen when they are left, so what is new stays marked while it is looked at.
+  const seen = useRef(worktrees.onSeen);
+  seen.current = worktrees.onSeen;
+  useEffect(() => (tab === 'worktrees' ? () => seen.current() : undefined), [tab]);
+  useEffect(() => {
+    if (!target) return;
+    setReading(null);
+    setReadingTree(null);
+    setTab(target.section);
+    if (target.worktree) setOpenTree(target.worktree);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- each wish once
+  }, [target?.at]);
+
   // Escape leaves the page once no card, question or menu is open; those take the key before it gets here.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -220,9 +266,10 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
 
   const scroller = useRef<HTMLDivElement>(null);
   const deck = useRef<HTMLDivElement>(null);
-  const past = useScrolledPast(deck, !reading && !!cwd);
+  const past = useScrolledPast(deck, !reading && !readTree && !!cwd);
   const show = useCallback((section: Section) => {
     setReading(null);
+    setReadingTree(null);
     setTab(section);
     // From the header the pictures stay out of sight, and the list starts at its top.
     const el = scroller.current;
@@ -231,12 +278,12 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
 
   const runs = snapshot?.workflows.items ?? [];
   const issues = useMemo(() => [...(snapshot?.issues.items ?? [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [snapshot]);
-  const problemOf = (section: Exclude<Section, 'linear'>) => error || (snapshot?.[section].error ? subchatError(snapshot[section].error!, tr) : '');
+  const problemOf = (section: Exclude<Section, 'linear' | 'worktrees'>) => error || (snapshot?.[section].error ? subchatError(snapshot[section].error!, tr) : '');
 
   const tiles = useMemo((): Tile[] => {
     const asking = tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…';
     const unread = elsewhere ? (tr ? 'GitHub’a bağlı değil' : 'Not on GitHub') : tr ? 'Okunamadı' : 'Couldn’t be read';
-    const wait = (section: Exclude<Section, 'linear'>) => (error || snapshot?.[section].error ? unread : !snapshot ? asking : '');
+    const wait = (section: Exclude<Section, 'linear' | 'worktrees'>) => (error || snapshot?.[section].error ? unread : !snapshot ? asking : '');
     const failing = pulls.filter((pull) => pull.sha && checks[pull.sha]?.failed).length;
     const checking = pulls.filter((pull) => { const state = pull.sha ? checks[pull.sha] : undefined; return !!state && state.done < state.total; }).length;
     const busy = runs.filter((run) => !run.conclusion).length;
@@ -244,12 +291,21 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
     const passed = over.length ? Math.round((over.filter((run) => run.conclusion === 'success').length / over.length) * 100) : null;
     const last = over[0] && runState(over[0].status, over[0].conclusion);
     const started = linear.issues?.filter((issue) => issue.stateType === 'started').length ?? 0;
+    const atWork = trees?.filter((tree) => tree.running).length ?? 0;
+    const fresh = trees?.filter((tree) => tree.fresh && !tree.running).length ?? 0;
+    const changed = trees?.filter((tree) => tree.commits || tree.changes.length).length ?? 0;
     return [
       {
         id: 'pulls', count: snapshot && !wait('pulls') ? String(pulls.length) : undefined, countLabel: tr ? `${pulls.length} açık` : `${pulls.length} open`,
         note: wait('pulls') || (failing ? (tr ? `${failing} tanesinde kontrol düştü` : `${failing} with failing checks`) : checking ? (tr ? `${checking} tanesinde kontroller sürüyor` : `${checking} still being checked`)
           : pulls.length ? (tr ? 'Hepsi incelenmeyi bekliyor' : 'All waiting for review') : (tr ? 'Bekleyen yok' : 'Nothing waiting')),
         tone: failing ? 'bad' : checking ? 'busy' : undefined,
+      },
+      {
+        id: 'worktrees', count: trees ? String(trees.length) : undefined, countLabel: trees ? String(trees.length) : undefined,
+        note: !trees ? (tr ? 'Okunuyor…' : 'Reading…') : atWork ? (tr ? `${atWork} tanesinde ajan çalışıyor` : `Agents at work in ${atWork}`) : fresh ? (tr ? `${fresh} yeni sonuç var` : `${fresh} new ${fresh === 1 ? 'result' : 'results'}`)
+          : changed ? (tr ? `${changed} tanesi birleşmeyi bekliyor` : `${changed} waiting to be merged`) : trees.length ? (tr ? 'Hiçbirinde değişiklik yok' : 'No changes in any') : (tr ? 'Ayrı kopya yok' : 'No separate copies'),
+        tone: atWork ? 'busy' : undefined,
       },
       {
         id: 'workflows', count: passed === null ? undefined : tr ? `%${passed}` : `${passed}%`, countLabel: passed === null ? undefined : tr ? `yüzde ${passed} geçti` : `${passed} percent passed`,
@@ -266,9 +322,9 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
           : !linear.issues ? (tr ? 'Linear’a soruluyor…' : 'Asking Linear…') : started ? (tr ? `${started} tanesi sürüyor` : `${started} in progress`) : linear.issues.length ? (tr ? 'Başlanan yok' : 'None started') : (tr ? 'Sana atanan yok' : 'None assigned'),
       },
     ];
-  }, [checks, elsewhere, error, issues, linear, pulls, runs, snapshot, tr]);
+  }, [checks, elsewhere, error, issues, linear, pulls, runs, snapshot, tr, trees]);
 
-  const problem = tab === 'linear' ? '' : problemOf(tab);
+  const problem = tab === 'linear' || tab === 'worktrees' ? '' : problemOf(tab);
   const name = (repository ?? cwd).split(/[\\/]/).pop();
   return (
     // The lists cover what passes behind them in the colour of what they lie on: here the panel's own.
@@ -302,17 +358,26 @@ export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working,
         : reading && repository ? (
           <PullRequestReview pull={reading.pull} file={reading.file} state={details[reading.pull.number]} checks={reading.pull.sha ? checks[reading.pull.sha] : undefined} tr={tr}
             canDelegate={canDelegate} onRetry={retryDetail} onMerge={merge} onMerged={afterMerge} onFix={fixPull} onOpen={openUrl} onBack={back} />
+        ) : readTree ? (
+          <WorktreeReview key={readTree.path} tree={readTree} cwd={project} file={readingTree.file} color={treeColor(readTree)} tr={tr} onBack={leaveTree} />
         ) : (
           <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-12 pt-2 [scrollbar-gutter:stable]">
             <div className="mx-auto max-w-[1080px]">
               <div ref={deck}>
-                <RepositoryDeck section={tab} tiles={tiles} pulls={pulls} checks={checks} runs={runs} issues={issues} linear={linear} colorOf={colorOf} tr={tr} onSection={show}
+                <RepositoryDeck section={tab} tiles={tiles} pulls={pulls} trees={trees ?? []} checks={checks} runs={runs} issues={issues} linear={linear} colorOf={colorOf} treeColor={treeColor} tr={tr} onSection={show}
+                  onTree={(tree) => { show('worktrees'); setOpenTree(tree.path); }}
                   onPull={(pull) => { show('pulls'); showPull(pull); }}
                   onRun={(run) => { show('workflows'); setOpenRun(run.id); }}
                   onIssue={(issue) => { show('issues'); setOpenIssue(issue.number); }} />
               </div>
               <section key={tab} aria-label={sectionName(tab, tr)}>
-                {tab === 'linear' ? (
+                {tab === 'worktrees' ? (
+                  <WorktreeTimeline trees={trees} cwd={project} base={trees?.find((tree) => tree.into)?.into ?? (cwd === project ? current : undefined) ?? base} open={openTree} colorsFor={colorsFor} tr={tr} canCreate={canDelegate && !!activity}
+                    onOpenTree={setOpenTree} onRead={(tree, file) => setReadingTree({ path: tree.path, file })} onTerminal={worktrees.onTerminal} onOpenChat={worktrees.onOpenChat}
+                    isBusy={worktrees.isBusy}
+                    onGone={(path, merged) => { worktrees.onRemoved(path); window.setTimeout(worktrees.onChanged, merged ? 1150 : 0); }}
+                    onApplied={worktrees.onChanged} onMade={(path) => { readTrees(); worktrees.onChanged(); setOpenTree(path); }} />
+                ) : tab === 'linear' ? (
                   <LinearTimeline linear={linear} open={openLinear} tr={tr} canDelegate={canDelegate} onOpenIssue={setOpenLinear} onOpen={openUrl}
                     onDelegate={(issue) => delegate({ kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title)} />
                 ) : tab === 'pulls' && shownActivity ? (

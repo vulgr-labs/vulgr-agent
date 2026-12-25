@@ -116,6 +116,17 @@ describe('WorktreeManager Suite', () => {
       writeFileSync(join(inner.worktreePath, 'app', 'c.txt'), 'three');
       const outerFound = await WorktreeManager.findSandbox(repo, first.worktreePath);
       assert.deepEqual(outerFound.nested.map((item) => item.worktreePath), [inner.worktreePath]);
+
+      // The overview says what is in each, and where it goes back to.
+      const statuses = await (await WorktreeManager.forDirectory(repo)).overview();
+      const status = (path: string) => statuses.find((item) => item.path === path)!;
+      assert.equal(status(first.worktreePath).into, 'main');
+      assert.equal(status(first.worktreePath).commits, 1);
+      assert.equal(status(first.worktreePath).nested, 1);
+      assert.deepEqual(status(first.worktreePath).changes, [{ file: 'app/b.txt', additions: 1, deletions: 0 }]);
+      assert.equal(status(inner.worktreePath).into, first.branchName);
+      assert.equal(status(inner.worktreePath).commits, 0);
+      assert.deepEqual(status(inner.worktreePath).changes, [{ file: 'app/c.txt', additions: 1, deletions: 0 }]);
       const innerFound = await WorktreeManager.findSandbox(repo, inner.worktreePath);
       const innerMerged = await innerFound.home.mergeSandbox(inner.worktreePath, inner.branchName);
       assert.equal(innerMerged.success, true, innerMerged.error);
@@ -129,6 +140,91 @@ describe('WorktreeManager Suite', () => {
       assert.equal(merged.success, true, merged.error);
       assert.ok(existsSync(join(repo, 'app', 'b.txt')) && existsSync(join(repo, 'app', 'c.txt')));
       assert.equal(existsSync(first.worktreePath), false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('counts the work in each worktree, committed or not, with the newest first', async () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vulgr-overview-')));
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf-8' }).trim();
+    try {
+      run(repo, 'init', '-q', '-b', 'main');
+      writeFileSync(join(repo, 'old.txt'), 'one\ntwo\nthree\n');
+      writeFileSync(join(repo, 'gone.txt'), 'bye\n');
+      run(repo, 'add', '-A');
+      run(repo, 'commit', '-q', '-m', 'one');
+      const main = await WorktreeManager.forDirectory(repo);
+      const idle = await main.createSandbox('idle');
+      await new Promise((r) => setTimeout(r, 30));
+      const busy = await main.createSandbox('busy');
+      const folder = busy.worktreePath;
+      writeFileSync(join(folder, 'old.txt'), 'one\n2\nthree\nfour\n');
+      run(folder, 'commit', '-q', '-a', '-m', 'two');
+      rmSync(join(folder, 'gone.txt'));
+      writeFileSync(join(folder, 'yeni dosya ğ.txt'), 'a\nb\nc');
+      writeFileSync(join(folder, 'picture.bin'), Buffer.from([0, 1, 2]));
+      // Commits made in the project since then aren't the worktree's work.
+      writeFileSync(join(repo, 'later.txt'), 'later\n');
+      run(repo, 'add', 'later.txt');
+      run(repo, 'commit', '-q', '-m', 'later');
+
+      const statuses = await main.overview();
+      assert.deepEqual(statuses.map((item) => item.path), [folder, idle.worktreePath]);
+      const [status, other] = statuses;
+      assert.equal(status.commits, 1);
+      assert.equal(status.into, 'main');
+      assert.deepEqual(status.changes, [
+        { file: 'old.txt', additions: 2, deletions: 1 },
+        { file: 'yeni dosya ğ.txt', additions: 3, deletions: 0 },
+        { file: 'gone.txt', additions: 0, deletions: 1 },
+        { file: 'picture.bin', additions: 1, deletions: 0 },
+      ].sort((a, b) => b.additions + b.deletions - a.additions - a.deletions || a.file.localeCompare(b.file)));
+      assert.deepEqual([other.commits, other.changes, other.nested], [0, [], 0]);
+      assert.ok(Math.abs(Date.now() - Date.parse(status.createdAt)) < 60_000);
+      // What the diff shows and what is counted are the same files.
+      const { diff } = await main.getSandboxDiff(folder, await main.getSandboxBase(busy));
+      for (const { file } of status.changes) assert.equal(diff.split(`diff --git a/${file} b/${file}\n`).length > 1, true, file);
+      assert.equal(diff.split('diff --git a/old.txt').length, 2);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the project as it was when a merge conflicts, and never deletes work it could not commit', async () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vulgr-conflict-')));
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();
+    try {
+      run(repo, 'init', '-q', '-b', 'main');
+      run(repo, 'config', 'user.name', 't');
+      run(repo, 'config', 'user.email', 't@example.com');
+      writeFileSync(join(repo, 'renk ğ.txt'), 'red\n');
+      run(repo, 'add', '-A');
+      run(repo, 'commit', '-q', '-m', 'one');
+      const main = await WorktreeManager.forDirectory(repo);
+      const made = await main.createSandbox('colour');
+      writeFileSync(join(made.worktreePath, 'renk ğ.txt'), 'green\n');
+      writeFileSync(join(repo, 'renk ğ.txt'), 'blue\n');
+      run(repo, 'commit', '-q', '-a', '-m', 'two');
+      const head = run(repo, 'rev-parse', 'HEAD');
+
+      const result = await main.mergeSandbox(made.worktreePath, made.branchName);
+      assert.equal(result.success, false);
+      assert.equal(result.conflict, true);
+      assert.deepEqual(result.conflictFiles, ['renk ğ.txt']);
+      assert.equal(run(repo, 'rev-parse', 'HEAD'), head);
+      assert.equal(run(repo, 'status', '--porcelain'), '');
+      assert.equal(readFileSync(join(made.worktreePath, 'renk ğ.txt'), 'utf-8').trim(), 'green');
+
+      // A hook that refuses the commit keeps the worktree and what is in it.
+      const other = await main.createSandbox('hooked');
+      writeFileSync(join(other.worktreePath, 'new.txt'), 'only here\n');
+      writeFileSync(join(repo, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\necho "lint failed" >&2\nexit 1\n', { mode: 0o755 });
+      const refused = await main.mergeSandbox(other.worktreePath, other.branchName);
+      assert.equal(refused.success, false);
+      assert.match(refused.error ?? '', /lint failed/);
+      assert.equal(readFileSync(join(other.worktreePath, 'new.txt'), 'utf-8').trim(), 'only here');
+      assert.equal(existsSync(join(repo, 'new.txt')), false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

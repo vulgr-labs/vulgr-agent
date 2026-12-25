@@ -1271,6 +1271,9 @@ function setupIpcHandlers() {
   ipcMain.handle('sandbox:list', async (_, cwd?: string) => {
     return (await sandboxManagerFor(cwd).catch(() => null))?.listSandboxesAsync() ?? [];
   });
+  ipcMain.handle('sandbox:overview', async (_, cwd?: string) => {
+    return (await sandboxManagerFor(cwd).catch(() => null))?.overview() ?? [];
+  });
   ipcMain.handle('sandbox:diff', async (_, { cwd, worktreePath, baseBranch }) => {
     if (cwd) {
       const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);

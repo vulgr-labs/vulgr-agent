@@ -273,7 +273,6 @@ export const zh: Messages = {
     // StatusBar
     branchDirty: (branch: string) => `Git 分支“${branch}”— 有未提交的更改`,
     branchClean: (branch: string) => `Git 分支“${branch}”— 全部已提交`,
-    sandboxesHint: '沙盒：在项目隔离副本中运行的智能体任务。点击查看并合并。',
     panesHint: '当前标签页中并排显示的终端',
     paneCount: (n: number) => `此标签页中有 ${n} 个终端`,
     activeHint: '接收你输入的终端',
@@ -552,21 +551,12 @@ export const zh: Messages = {
   modals: {
     sandbox: {
       title: 'Worktrees',
-      description: '在合并到你的工作副本之前，查看智能体在隔离环境中的修改',
       emptyTitle: '没有活动的沙盒',
       emptyHint: '自主智能体会自动在沙盒中运行。',
-      mergedCleanly: '已顺利合并',
       mergeFailed: '合并失败',
-      branchUpdated: (commit: string) => `工作分支已更新（${commit}）`,
       conflict: (files: string) => `合并冲突：${files}`,
-      files: (n: number) => `${n} 个文件`,
-      noChanges: '没有未提交的更改',
-      noChangesHint: '这个沙盒还没有可查看的内容。',
       openTerminal: '在此打开终端',
-      discarding: '正在放弃...',
       discard: '放弃',
-      merging: '正在合并...',
-      merge: '合并到当前分支',
     },
     report: {
       title: 'Vulgr 技术会话报告',

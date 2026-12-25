@@ -7,7 +7,6 @@ import { LANGUAGES, loadMessages } from './i18n/index.js';
 const LAZY_PARTS: Record<string, () => Promise<unknown>> = {
   SettingsView: () => import('./components/SettingsView.js'),
   TokenOptimizerHUD: () => import('./components/TokenOptimizerHUD.js'),
-  SandboxDrawer: () => import('./components/SandboxDrawer.js'),
   AgentMeshModal: () => import('./components/AgentMeshModal.js'),
   OrchestraModal: () => import('./components/OrchestraModal.js'),
   LiveSquadModal: () => import('./components/LiveSquadModal.js'),

@@ -272,7 +272,6 @@ export const es: Messages = {
   workspace: {
     branchDirty: (branch: string) => `Rama de git «${branch}» — tiene cambios sin commit`,
     branchClean: (branch: string) => `Rama de git «${branch}» — todo está en commit`,
-    sandboxesHint: 'Sandboxes: ejecuciones de agentes en copias aisladas de tu proyecto. Haz clic para revisar y fusionar.',
     panesHint: 'Terminales visibles lado a lado en la pestaña actual',
     paneCount: (n: number) => `${n} terminal${n === 1 ? '' : 'es'} en esta pestaña`,
     activeHint: 'La terminal que recibe lo que escribes',
@@ -539,21 +538,12 @@ export const es: Messages = {
   modals: {
     sandbox: {
       title: 'Worktrees',
-      description: 'Revisa los cambios aislados de los agentes antes de fusionarlos en tu copia',
       emptyTitle: 'No hay sandboxes activos',
       emptyHint: 'Los agentes autónomos trabajan en sandboxes automáticamente.',
-      mergedCleanly: 'Fusionado sin conflictos',
       mergeFailed: 'La fusión falló',
-      branchUpdated: (commit: string) => `Rama actualizada (${commit})`,
       conflict: (files: string) => `Conflicto en: ${files}`,
-      files: (n: number) => `${n} archivo${n === 1 ? '' : 's'}`,
-      noChanges: 'Sin cambios pendientes',
-      noChangesHint: 'Este sandbox aún no tiene nada que revisar.',
       openTerminal: 'Abrir terminal aquí',
-      discarding: 'Descartando...',
       discard: 'Descartar',
-      merging: 'Fusionando...',
-      merge: 'Fusionar en la rama activa',
     },
     report: {
       title: 'Informe técnico de la sesión de Vulgr',

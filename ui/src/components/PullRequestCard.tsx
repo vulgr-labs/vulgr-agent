@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Check, ChevronRight, Diff, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, ListChecks, UserRound } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { Bot, Diff, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, ListChecks, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Spinner } from '@/components/ui/spinner.js';
 import type { PullChecks, PullDetail, RepositoryPull } from '../../../src/types/subchat.js';
 import { parseGitDiff } from './DiffViewer.js';
 import { ChecksNote, laneStyle, mergeAdvice, Person } from './GitParts.js';
-import { CARD_EDGE, CARD_ROW, CARD_RULE, CardWaiting, Description, Fact, FACE, LINE, LINES, primaryButton, since, tintedButton, Unfold } from './RepositoryParts.js';
+import { Added, CARD_EDGE, CARD_ROW, CARD_RULE, CardWaiting, Description, DoneNote, Fact, FACE, FileChanges, LINE, LINES, primaryButton, Removed, since, StepLine, tintedButton, Unfold } from './RepositoryParts.js';
 import { ToolButton, ToolError, ToolIconButton } from './ToolParts.js';
 import { subchatError } from './subchatCopy.js';
 
@@ -19,26 +19,6 @@ export interface PullState {
   detail?: PullDetail;
   error?: string;
 }
-
-const MOST_FILES = 4;
-const BAR = 88;
-
-/** Added and removed lines as two strokes; the longest stands for the file that changed most. */
-function ChangeBar({ add, del, most, delay }: { add: number; del: number; most: number; delay: number }) {
-  const total = add + del;
-  const length = total ? Math.max(10, BAR * Math.sqrt(total / Math.max(most, 1))) : 0;
-  const red = del ? (add ? Math.min(Math.max(5, (length * del) / total), length - 5) : length) : 0;
-  const stroke = 'block h-[5px] origin-left rounded-full';
-  return (
-    <span className="flex flex-shrink-0 items-center gap-[3px]" style={{ width: BAR + 3 }} aria-hidden>
-      {add > 0 && <motion.span className={`${stroke} bg-[#45a86c]`} style={{ width: length - red }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ type: 'spring', duration: 0.6, bounce: 0.1, delay }} />}
-      {del > 0 && <motion.span className={`${stroke} bg-[#dc6240]`} style={{ width: red }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ type: 'spring', duration: 0.4, bounce: 0.1, delay: delay + 0.18 }} />}
-    </span>
-  );
-}
-
-const Added = ({ n }: { n: number }) => <span className="text-emerald-400 light:text-emerald-700">+{n}</span>;
-const Removed = ({ n }: { n: number }) => <span className="text-red-400 light:text-red-600">−{n}</span>;
 
 /** The last line of the card: accept or send back, each asked about in the same place. */
 function Decision({ pull, base, checks, blocked, tr, canDelegate, onMerge, onMerged, onSendBack, onRead, onFix, onOpen }: {
@@ -61,20 +41,10 @@ function Decision({ pull, base, checks, blocked, tr, canDelegate, onMerge, onMer
   const [busy, setBusy] = useState(false);
   const back = useRef<HTMLButtonElement>(null);
 
-  // Escape takes back the question first; the card (which looks for `data-asking`) and then the window come after it.
-  useEffect(() => {
-    if (step === 'choose') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (busy || step === 'done') return;
-      setStep('choose');
-      requestAnimationFrame(() => back.current?.focus());
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [busy, step]);
+  const again = () => {
+    setStep('choose');
+    requestAnimationFrame(() => back.current?.focus());
+  };
 
   const accept = async () => {
     setBusy(true);
@@ -102,64 +72,48 @@ function Decision({ pull, base, checks, blocked, tr, canDelegate, onMerge, onMer
   };
 
   return (
-    <div className="relative" data-asking={step === 'choose' ? undefined : ''}>
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
-          key={step}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6, transition: { duration: 0.1 } }}
-          transition={{ type: 'spring', duration: 0.35, bounce: 0.1 }}
-          className="flex w-full min-w-0 items-end gap-2"
-        >
-          {step === 'done' ? (
-            <span role="status" className="flex h-8 items-center gap-2.5 text-zinc-100">
-              <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', duration: 0.5, bounce: 0.45 }} className="flex size-5 items-center justify-center rounded-full bg-[#45a86c] text-white">
-                <Check size={13} strokeWidth={3} />
-              </motion.span>
-              {tr ? `${base} dalına birleşti` : `Merged into ${base}`}
-            </span>
-          ) : step === 'merge' ? (
-            <div role="alertdialog" aria-label={tr ? 'Birleştirmeyi onayla' : 'Confirm the merge'} className="flex w-full min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 text-zinc-300">{mergeAdvice(checks, tr)}{tr ? `Tek commit olarak ${base} dalına birleşsin mi?` : `Squash and merge into ${base}?`}</span>
-              <ToolButton autoFocus disabled={busy} onClick={() => void accept()} className={`h-8 px-3.5 ${primaryButton}`}>{busy ? <Spinner /> : <GitMerge />}{tr ? 'Birleştir' : 'Merge'}</ToolButton>
-              <ToolButton disabled={busy} onClick={() => setStep('choose')} className="h-8 px-3.5">{tr ? 'Vazgeç' : 'Cancel'}</ToolButton>
-            </div>
-          ) : step === 'back' ? (
-            <>
-              <textarea
-                autoFocus
-                rows={1}
-                value={note}
-                maxLength={10_000}
-                disabled={busy}
-                onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
-                  e.preventDefault();
-                  void send();
-                }}
-                placeholder={tr ? 'Ne değişmeli?' : 'What should change?'}
-                aria-label={tr ? 'Geri gönderme notu' : 'Note to send back'}
-                className="block max-h-32 min-h-8 min-w-0 flex-1 resize-none rounded-[8px] border border-[#5b8def] bg-fg/[0.03] px-2.5 py-[5.5px] text-[13px] leading-[19px] text-zinc-100 shadow-[0_0_0_3px_rgb(91_141_239/0.18)] outline-none [field-sizing:content] placeholder:text-zinc-500"
-              />
-              <ToolButton disabled={busy || !note.trim()} onClick={() => void send()} className={`h-8 px-3.5 ${primaryButton}`}>{busy && <Spinner />}{tr ? 'Gönder' : 'Send'}</ToolButton>
-              <ToolButton disabled={busy} onClick={() => setStep('choose')} className="h-8 px-3.5">{tr ? 'Vazgeç' : 'Cancel'}</ToolButton>
-            </>
-          ) : (
-            <>
-              <ToolButton disabled={!!blocked || !pull.sha} onClick={() => setStep('merge')} className={`h-8 px-3.5 ${primaryButton}`}>{tr ? 'Kabul et' : 'Accept'}</ToolButton>
-              <ToolButton ref={back} onClick={() => setStep('back')} className="h-8 px-3.5">{tr ? 'Geri gönder' : 'Send back'}</ToolButton>
-              <span className="ml-auto flex h-8 items-center gap-0.5 text-zinc-400">
-                <ToolIconButton label={tr ? 'Değişiklikleri satır satır gör' : 'See the changes line by line'} onClick={onRead}><FileDiff size={15} /></ToolIconButton>
-                {canDelegate && <ToolIconButton label={tr ? 'Yorumları ve düşen kontrolleri ajana düzelttir' : 'Have an agent fix the comments and failing checks'} onClick={onFix}><Bot size={15} /></ToolIconButton>}
-                <ToolIconButton label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => onOpen(pull.url)}><ExternalLink size={14} /></ToolIconButton>
-              </span>
-            </>
-          )}
-        </motion.div>
-      </AnimatePresence>
-    </div>
+    <StepLine step={step} asking={step !== 'choose'} locked={busy || step === 'done'} onBack={again}>
+      {step === 'done' ? (
+        <DoneNote>{tr ? `${base} dalına birleşti` : `Merged into ${base}`}</DoneNote>
+      ) : step === 'merge' ? (
+        <div role="alertdialog" aria-label={tr ? 'Birleştirmeyi onayla' : 'Confirm the merge'} className="flex w-full min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 text-zinc-300">{mergeAdvice(checks, tr)}{tr ? `Tek commit olarak ${base} dalına birleşsin mi?` : `Squash and merge into ${base}?`}</span>
+          <ToolButton autoFocus disabled={busy} onClick={() => void accept()} className={`h-8 px-3.5 ${primaryButton}`}>{busy ? <Spinner /> : <GitMerge />}{tr ? 'Birleştir' : 'Merge'}</ToolButton>
+          <ToolButton disabled={busy} onClick={() => setStep('choose')} className="h-8 px-3.5">{tr ? 'Vazgeç' : 'Cancel'}</ToolButton>
+        </div>
+      ) : step === 'back' ? (
+        <>
+          <textarea
+            autoFocus
+            rows={1}
+            value={note}
+            maxLength={10_000}
+            disabled={busy}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void send();
+            }}
+            placeholder={tr ? 'Ne değişmeli?' : 'What should change?'}
+            aria-label={tr ? 'Geri gönderme notu' : 'Note to send back'}
+            className="block max-h-32 min-h-8 min-w-0 flex-1 resize-none rounded-[8px] border border-[#5b8def] bg-fg/[0.03] px-2.5 py-[5.5px] text-[13px] leading-[19px] text-zinc-100 shadow-[0_0_0_3px_rgb(91_141_239/0.18)] outline-none [field-sizing:content] placeholder:text-zinc-500"
+          />
+          <ToolButton disabled={busy || !note.trim()} onClick={() => void send()} className={`h-8 px-3.5 ${primaryButton}`}>{busy && <Spinner />}{tr ? 'Gönder' : 'Send'}</ToolButton>
+          <ToolButton disabled={busy} onClick={() => setStep('choose')} className="h-8 px-3.5">{tr ? 'Vazgeç' : 'Cancel'}</ToolButton>
+        </>
+      ) : (
+        <>
+          <ToolButton disabled={!!blocked || !pull.sha} onClick={() => setStep('merge')} className={`h-8 px-3.5 ${primaryButton}`}>{tr ? 'Kabul et' : 'Accept'}</ToolButton>
+          <ToolButton ref={back} onClick={() => setStep('back')} className="h-8 px-3.5">{tr ? 'Geri gönder' : 'Send back'}</ToolButton>
+          <span className="ml-auto flex h-8 items-center gap-0.5 text-zinc-400">
+            <ToolIconButton label={tr ? 'Değişiklikleri satır satır gör' : 'See the changes line by line'} onClick={onRead}><FileDiff size={15} /></ToolIconButton>
+            {canDelegate && <ToolIconButton label={tr ? 'Yorumları ve düşen kontrolleri ajana düzelttir' : 'Have an agent fix the comments and failing checks'} onClick={onFix}><Bot size={15} /></ToolIconButton>}
+            <ToolIconButton label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => onOpen(pull.url)}><ExternalLink size={14} /></ToolIconButton>
+          </span>
+        </>
+      )}
+    </StepLine>
   );
 }
 
@@ -176,11 +130,7 @@ function Contents({ detail, base, checks, tr, onRead, ...decision }: {
   onFix: () => void;
   onOpen: (url: string) => void;
 }) {
-  const files = useMemo(() => parseGitDiff(detail.diff ?? '').sort((a, b) => b.additions + b.deletions - a.additions - a.deletions), [detail.diff]);
-  // One file more than there is room for is shown rather than counted.
-  const shown = files.length <= MOST_FILES + 1 ? files : files.slice(0, MOST_FILES);
-  const most = files[0] ? files[0].additions + files[0].deletions : 0;
-  const rest = Math.max(detail.files, files.length) - shown.length;
+  const files = useMemo(() => parseGitDiff(detail.diff ?? '').map(({ filename, additions, deletions }) => ({ file: filename, additions, deletions })).sort((a, b) => b.additions + b.deletions - a.additions - a.deletions), [detail.diff]);
   const { pull, summary, body, reviewers } = detail;
   const blocked = pull.draft
     ? tr ? 'Taslak; önce GitHub’da incelemeye açılmalı.' : 'A draft: it has to be marked ready on GitHub first.'
@@ -195,27 +145,7 @@ function Contents({ detail, base, checks, tr, onRead, ...decision }: {
           <Description body={body} summary={summary} tr={tr} />
         </motion.div>
       )}
-      <motion.ul variants={LINE} className={`${CARD_RULE} py-1.5`} aria-label={tr ? 'Değişen dosyalar' : 'Changed files'}>
-        {shown.map((file, i) => (
-          <li key={file.filename}>
-            <button type="button" onClick={() => onRead(file.filename)} title={file.filename} className="-mx-2 flex h-[30px] w-[calc(100%+16px)] items-center gap-3 rounded-[8px] px-2 text-left text-zinc-100 outline-none transition-colors hover:bg-fg/[0.05] focus-visible:bg-fg/[0.05]">
-              {/* From the right, so a long path loses its start and keeps the name. */}
-              <span className="min-w-0 flex-1 truncate text-left" dir="rtl"><bdi>{file.filename}</bdi></span>
-              <ChangeBar add={file.additions} del={file.deletions} most={most} delay={0.14 + i * 0.06} />
-              <span className="w-11 flex-shrink-0 text-right tabular-nums"><Added n={file.additions} /></span>
-              <span className="w-10 flex-shrink-0 text-right tabular-nums"><Removed n={file.deletions} /></span>
-            </button>
-          </li>
-        ))}
-        {rest > 0 && (
-          <li>
-            <button type="button" onClick={() => onRead()} className="-mx-2 flex h-[30px] items-center gap-1 rounded-[8px] px-2 text-zinc-500 outline-none transition-colors hover:bg-fg/[0.05] hover:text-zinc-200 focus-visible:bg-fg/[0.05]">
-              {shown.length ? (tr ? `${rest} dosya daha` : `${rest} more ${rest === 1 ? 'file' : 'files'}`) : (tr ? `${rest} dosya` : `${rest} ${rest === 1 ? 'file' : 'files'}`)}<ChevronRight size={14} />
-            </button>
-          </li>
-        )}
-        {!shown.length && rest <= 0 && <li className="flex h-[30px] items-center text-zinc-500">{tr ? 'Dosya değiştirmiyor' : 'Changes no files'}</li>}
-      </motion.ul>
+      <motion.div variants={LINE}><FileChanges files={files} total={Math.max(detail.files, files.length)} tr={tr} onRead={onRead} /></motion.div>
       <motion.dl variants={LINE} className={`${CARD_RULE} grid grid-cols-2 gap-x-6 py-2`}>
         <Fact label={tr ? 'Kontroller' : 'Checks'} icon={<ListChecks className={!checks?.total ? 'text-zinc-500' : checks.failed ? 'text-red-400 light:text-red-600' : checks.done < checks.total ? 'text-amber-400 light:text-amber-600' : 'text-emerald-400 light:text-emerald-600'} />}>
           {!checks?.total ? (tr ? 'Yok' : 'None') : checks.failed

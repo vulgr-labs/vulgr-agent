@@ -55,7 +55,7 @@ import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconB
 import { ChatGreeting } from './ChatGreeting.js';
 import { SidebarUser } from './SidebarUser.js';
 import { ReviewView } from './ReviewView.js';
-import { BotsSection, FADE_END, MoreRow, NavRow, rowAction, RowMenu, SearchRow, SIDE_ROW, SIDEBAR_WIDTH, SideSection, type BotNav, type RowMenuItem } from './SidebarParts.js';
+import { BotsSection, FADE_END, NavRow, rowAction, RowMenu, SearchRow, SIDE_ROW, SIDEBAR_WIDTH, SideSection, type BotNav } from './SidebarParts.js';
 import { BranchMenu } from './BranchMenu.js';
 import { RunPlaceMenu } from './RunPlaceMenu.js';
 import { ContextUsageGauge } from './ContextUsageGauge.js';
@@ -172,8 +172,8 @@ interface ClaudeChatViewProps {
   /** Set here: moves the saved chats of a worktree that is gone back to its project. */
   leaveWorktree?: React.MutableRefObject<((path: string) => void) | null>;
   trail?: ViewTrail;
-  /** The app's own entries of the sidebar's "More" menu. */
-  moreItems?: RowMenuItem[];
+  /** An agent's result waits in one of the project's worktrees. */
+  hasUnreadSandbox?: boolean;
   onOpenRepository?: () => void;
   repositoryOpen?: boolean;
   /** Tells which chat is on screen: its id, or null for one nothing was said in yet. */
@@ -2621,8 +2621,7 @@ const ChatSidebar: React.FC<{
   onSelectWorkspace: (projectCwd: string) => void;
   projectLocked: boolean;
   trail?: ViewTrail;
-  /** The app's own entries of the "More" menu. */
-  moreItems?: RowMenuItem[];
+  hasUnreadSandbox?: boolean;
   onOpenRepository?: () => void;
   repositoryOpen?: boolean;
   onOpenSettings?: () => void;
@@ -2652,7 +2651,7 @@ const ChatSidebar: React.FC<{
   onSelectWorkspace,
   projectLocked,
   trail,
-  moreItems = [],
+  hasUnreadSandbox,
   onOpenRepository,
   repositoryOpen,
   onOpenSettings,
@@ -2782,20 +2781,44 @@ const ChatSidebar: React.FC<{
         {onOpenRepository && <NavRow
           icon={<FolderGit2 size={17} strokeWidth={1.75} />}
           label={isTr ? 'Depo' : 'Repository'}
-          title={isTr ? 'Pull request’ler, CI/CD, issue’lar ve Linear' : 'Pull requests, CI/CD, issues and Linear'}
+          title={hasUnreadSandbox
+            ? (isTr ? 'Bir worktree’de yeni ajan sonucu var' : 'A new agent result waits in a worktree')
+            : (isTr ? 'Pull request’ler, worktree’ler, CI/CD, issue’lar ve Linear' : 'Pull requests, worktrees, CI/CD, issues and Linear')}
+          mark={hasUnreadSandbox}
           selected={repositoryOpen}
           onClick={onOpenRepository}
         />}
-        <MoreRow
-          isTr={isTr}
-          groups={[
-            projectLocked ? [] : [{ icon: <FolderPlus size={13} />, label: isTr ? 'Proje ekle' : 'Add project', hint: isTr ? 'Bir klasörü proje olarak ekle' : 'Add a folder as a project', run: onNewProject }],
-            moreItems,
-          ]}
-        />
+      </div>
+
+      <div className="mt-4 flex h-[30px] flex-shrink-0 items-center justify-between pl-[18px] pr-3">
+        <h2 className="text-[13px] font-medium text-zinc-200">{isTr ? 'Projeler' : 'Projects'}</h2>
+        {!projectLocked && (
+          <button
+            type="button"
+            onClick={onNewProject}
+            className="flex size-6 items-center justify-center rounded-md text-zinc-200 transition-colors hover:bg-fg/[0.08] hover:text-zinc-100"
+            title={isTr ? 'Proje ekle: bilgisayarından bir klasör seç' : 'Add a project: pick a folder on your computer'}
+            aria-label={isTr ? 'Proje ekle' : 'Add project'}
+          >
+            <FolderPlus size={16} strokeWidth={1.75} />
+          </button>
+        )}
       </div>
 
       <div className="relative flex-1 min-h-0 overflow-y-auto px-2 pb-3">
+        {!q && projectGroups.length === 0 && !projectLocked && (
+          <button
+            type="button"
+            onClick={onNewProject}
+            className="mt-1 flex w-full items-start gap-3 rounded-xl border border-dashed border-fg/[0.16] p-3 text-left transition-colors hover:border-fg/[0.3] hover:bg-fg/[0.04]"
+          >
+            <FolderPlus size={18} strokeWidth={1.75} className="mt-px flex-shrink-0 text-zinc-300" />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-zinc-100">{isTr ? 'İlk projeni ekle' : 'Add your first project'}</span>
+              <span className="mt-0.5 block text-[12px] text-zinc-500">{isTr ? 'Bir klasör seç, sohbetleri ve terminalleri burada toplansın.' : 'Pick a folder; its chats and terminals gather here.'}</span>
+            </span>
+          </button>
+        )}
         {q && projectGroups.length + foundTerminals.length === 0 && (
           <div className="mt-5 px-2.5 text-[13px] text-zinc-500">{isTr ? 'Eşleşen proje veya sohbet yok' : 'No matching projects or chats'}</div>
         )}
@@ -3056,7 +3079,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   runningFolders,
   leaveWorktree,
   trail,
-  moreItems,
+  hasUnreadSandbox,
   onOpenRepository,
   repositoryOpen,
   onChatShown,
@@ -5163,7 +5186,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             onSelectWorkspace={handleSelectWorkspace}
             projectLocked={projectLocked}
             trail={trail}
-            moreItems={moreItems}
+            hasUnreadSandbox={hasUnreadSandbox}
             onOpenRepository={onOpenRepository}
             repositoryOpen={repositoryOpen}
             onOpenSettings={onOpenSettings}

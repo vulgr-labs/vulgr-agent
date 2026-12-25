@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronDown, MoreHorizontal, MoreVertical, Plus, Search, Trash2 } from 'lucide-react';
+import { Bot, ChevronDown, MoreVertical, Plus, Search, Trash2 } from 'lucide-react';
 import type { BotProfile } from '../../../src/engine/bot.js';
 import { BotAvatar } from './BotAvatar.js';
 import { FloatingMenu, type FloatingMenuItem, type MenuPlace } from './FloatingMenu.js';
@@ -22,7 +22,7 @@ export const SideSection: React.FC<{
   actions?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ label, title, open, onToggle, actions, children }) => (
-  <section className="mt-[18px] first:mt-3">
+  <section className="mt-[18px] first:mt-0">
     <div data-menu-row className="group/row h-[34px] flex items-center pr-1">
       <button
         type="button"
@@ -100,26 +100,6 @@ export const RowMenu: React.FC<{ label: string; groups: RowMenuItem[][] }> = ({ 
   );
 };
 
-/** The last link at the top of a sidebar: what is needed less often, in a menu. */
-export const MoreRow: React.FC<{ groups: RowMenuItem[][]; isTr: boolean }> = ({ groups, isTr }) => {
-  const menu = useRowMenu(groups);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={menu.toggle}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        className={`w-full ${SIDE_ROW} gap-3 pl-2.5 pr-1.5 text-left text-zinc-100 ${menu.open ? 'bg-fg/[0.06]' : 'hover:bg-fg/[0.06]'}`}
-      >
-        <span className="w-[18px] flex-shrink-0 flex justify-center text-zinc-200"><MoreHorizontal size={17} strokeWidth={1.75} /></span>
-        {isTr ? 'Daha fazla' : 'More'}
-      </button>
-      {menu.popup}
-    </>
-  );
-};
-
 /** A shortcut as square key tiles: ⌘ ⇧ T on macOS, Ctrl Shift T elsewhere. */
 export const KeyTiles: React.FC<{ combo: string }> = ({ combo }) => {
   const keys = combo.includes('+') ? combo.split('+') : Array.from(combo);
@@ -146,12 +126,14 @@ export const NavRow: React.FC<{
   /** Things waiting on the user, as a count; `active` alone shows a quiet pulse (work under way). */
   badge?: number;
   active?: boolean;
+  /** Something new is waiting there. */
+  mark?: boolean;
   /** The page on screen is this one. */
   selected?: boolean;
   /** Room at the end for a button laid over the row. */
   endRoom?: boolean;
   onClick: () => void;
-}> = ({ icon, label, combo, title, badge, active, selected, endRoom, onClick }) => (
+}> = ({ icon, label, combo, title, badge, active, mark, selected, endRoom, onClick }) => (
   <button
     type="button"
     onClick={onClick}
@@ -170,6 +152,8 @@ export const NavRow: React.FC<{
         <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400/60 animate-ping motion-reduce:animate-none" />
         <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
       </span>
+    ) : mark ? (
+      <span className="mr-1.5 size-1.5 flex-shrink-0 rounded-full bg-signal" aria-hidden />
     ) : null}
     {combo && <KeyTiles combo={combo} />}
   </button>

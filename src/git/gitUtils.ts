@@ -35,13 +35,16 @@ export function parseStatus(raw: string): string[] {
 /** Above this size a new file is listed by name only, so one generated file can't flood an agent's prompt. */
 const MAX_UNTRACKED_BYTES = 64 * 1024;
 
+/** Names with letters outside ASCII are given as they are, not as numbers in quotes. */
+const PLAIN_NAMES = ['-c', 'core.quotepath=off'];
+
 /**
  * New (untracked) files as unified-diff additions with their contents, so a
  * reviewing agent sees the code a builder created rather than just a file name.
  */
 function untrackedAsDiff(cwd: string, list: string): string {
   return list
-    .split('\n')
+    .split('\0')
     .filter(Boolean)
     .map((f) => {
       let body: string;
@@ -61,6 +64,17 @@ function untrackedAsDiff(cwd: string, list: string): string {
       return `diff --git a/${f} b/${f}\nnew file mode 100644\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1 @@\n${body}`;
     })
     .join('\n');
+}
+
+/** How many lines a new file adds, counted as the diff above shows it. */
+export function newFileLines(path: string): number {
+  try {
+    if (statSync(path).size > MAX_UNTRACKED_BYTES) return 1;
+    const buf = readFileSync(path);
+    return buf.includes(0) ? 1 : buf.toString('utf-8').replace(/\n$/, '').split('\n').length;
+  } catch {
+    return 1;
+  }
 }
 
 /**
@@ -134,16 +148,29 @@ export class GitUtils {
   }
 
   /**
+   * All that differs from `commit`, committed since or not, with every file once.
+   */
+  async getDiffSince(commit: string): Promise<GitDiffResult> {
+    const [tracked, names, untracked] = await Promise.all([
+      this.git([...PLAIN_NAMES, 'diff', '--no-ext-diff', commit, '--']),
+      this.git(['diff', '--name-only', '-z', commit, '--']),
+      this.git(['ls-files', '--others', '--exclude-standard', '-z']),
+    ]);
+    const diff = [tracked, untrackedAsDiff(this.cwd, untracked)].filter(Boolean).join('\n');
+    return { hasChanges: diff.trim().length > 0, diff, filesChanged: (names + untracked).split('\0').filter(Boolean) };
+  }
+
+  /**
    * Non-blocking getDiff(): same result, with the git commands run in parallel.
    * `git status` failing doubles as the "not a repo" check.
    */
   async getDiffAsync(): Promise<GitDiffResult> {
     try {
-      const filesRaw = await this.git(['status', '--porcelain']);
+      const filesRaw = await this.git([...PLAIN_NAMES, 'status', '--porcelain']);
       const [unstaged, staged, untracked] = await Promise.all([
-        this.git(['diff']),
-        this.git(['diff', '--cached']),
-        this.git(['ls-files', '--others', '--exclude-standard']).then((s) => s.trim()),
+        this.git([...PLAIN_NAMES, 'diff']),
+        this.git([...PLAIN_NAMES, 'diff', '--cached']),
+        this.git(['ls-files', '--others', '--exclude-standard', '-z']),
       ]);
 
       let combinedDiff = [staged, unstaged].filter(Boolean).join('\n');
@@ -187,21 +214,21 @@ export class GitUtils {
 
     try {
       // Get unstaged and staged diff
-      const unstaged = execFileSync('git', ['diff'], {
+      const unstaged = execFileSync('git', [...PLAIN_NAMES, 'diff'], {
         cwd: this.cwd,
         encoding: 'utf-8',
         maxBuffer: 10 * 1024 * 1024,
         windowsHide: true,
       });
 
-      const staged = execFileSync('git', ['diff', '--cached'], {
+      const staged = execFileSync('git', [...PLAIN_NAMES, 'diff', '--cached'], {
         cwd: this.cwd,
         encoding: 'utf-8',
         maxBuffer: 10 * 1024 * 1024,
         windowsHide: true,
       });
 
-      const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
+      const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z'], {
         cwd: this.cwd,
         encoding: 'utf-8',
         windowsHide: true,

@@ -5,21 +5,12 @@ export const modals = ns(
   {
     sandbox: {
       title: 'Worktrees',
-      description: 'Review what was done in a separate copy, then merge it or throw it away',
       emptyTitle: 'No worktrees yet',
       emptyHint: 'Turn on Worktree in the Local menu under the message box, and the chat starts in a copy of its own.',
-      mergedCleanly: 'Merged cleanly',
       mergeFailed: 'Merge failed',
-      branchUpdated: (commit: string) => `Working branch updated (${commit})`,
       conflict: (files: string) => `Merge conflict in: ${files}`,
-      files: (n: number) => `${n} file${n === 1 ? '' : 's'}`,
-      noChanges: 'No uncommitted changes',
-      noChangesHint: 'Nothing to review in this worktree yet.',
       openTerminal: 'Open terminal here',
-      discarding: 'Discarding…',
       discard: 'Discard',
-      merging: 'Merging…',
-      merge: 'Merge into active branch',
     },
     report: {
       title: 'Vulgr Technical Session Report',
@@ -45,21 +36,12 @@ export const modals = ns(
   {
     sandbox: {
       title: 'Worktree’ler',
-      description: 'Ayrı bir kopyada yapılan işi incele, sonra birleştir ya da at',
       emptyTitle: 'Henüz worktree yok',
       emptyHint: 'Yazı kutusunun altındaki Yerel menüsünden Worktree’yi aç; sohbet kendi kopyasında başlar.',
-      mergedCleanly: 'Sorunsuz birleştirildi',
       mergeFailed: 'Birleştirme başarısız',
-      branchUpdated: (commit: string) => `Çalışma dalı güncellendi (${commit})`,
       conflict: (files: string) => `Birleştirme çakışması: ${files}`,
-      files: (n: number) => `${n} dosya`,
-      noChanges: 'Commit edilmemiş değişiklik yok',
-      noChangesHint: 'Bu worktree’de henüz incelenecek bir şey yok.',
       openTerminal: 'Burada terminal aç',
-      discarding: 'Atılıyor…',
       discard: 'At',
-      merging: 'Birleştiriliyor…',
-      merge: 'Aktif dala birleştir',
     },
     report: {
       title: 'Vulgr Teknik Oturum Raporu',

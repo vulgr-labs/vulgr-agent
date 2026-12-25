@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion, type Transition, type Variants } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from 'motion/react';
+import { Check, ChevronRight } from 'lucide-react';
 import type { IssueLabel, RepositoryPull } from '../../../src/types/subchat.js';
 import { workflowFailed } from '../../../src/types/subchat.js';
 import { Markdown } from '../zeron/Markdown.js';
@@ -389,3 +390,99 @@ export function RailCard({ id, x, left, color, stop, time, row, lanes, open, asi
 
 /** A click beside the open card folds it. */
 export const outsideCard = (e: React.MouseEvent) => !(e.target as Element).closest('article, button, a, input');
+
+export const Added = ({ n }: { n: number }) => <span className="text-emerald-400 light:text-emerald-700">+{n}</span>;
+export const Removed = ({ n }: { n: number }) => <span className="text-red-400 light:text-red-600">−{n}</span>;
+
+const BAR = 88;
+/** Added and removed lines as two strokes; the longest stands for the one with the most changes. */
+export function ChangeBar({ add, del, most, delay = 0, width = BAR }: { add: number; del: number; most: number; delay?: number; width?: number }) {
+  const total = add + del;
+  const length = total ? Math.max(10, width * Math.sqrt(total / Math.max(most, 1))) : 0;
+  const red = del ? (add ? Math.min(Math.max(5, (length * del) / total), length - 5) : length) : 0;
+  const stroke = 'block h-[5px] origin-left rounded-full';
+  return (
+    <span className="flex flex-shrink-0 items-center gap-[3px]" style={{ width: width + 3 }} aria-hidden>
+      {add > 0 && <motion.span className={`${stroke} bg-[#45a86c]`} style={{ width: length - red }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ type: 'spring', duration: 0.6, bounce: 0.1, delay }} />}
+      {del > 0 && <motion.span className={`${stroke} bg-[#dc6240]`} style={{ width: red }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ type: 'spring', duration: 0.4, bounce: 0.1, delay: delay + 0.18 }} />}
+    </span>
+  );
+}
+
+const MOST_FILES = 4;
+/** The files that changed most, each opening its own changes; the rest are counted. */
+export function FileChanges({ files, total, tr, onRead }: { files: Array<{ file: string; additions: number; deletions: number }>; total: number; tr: boolean; onRead: (file?: string) => void }) {
+  // One file more than there is room for is shown rather than counted.
+  const shown = files.length <= MOST_FILES + 1 ? files : files.slice(0, MOST_FILES);
+  const most = files[0] ? files[0].additions + files[0].deletions : 0;
+  const rest = total - shown.length;
+  return (
+    <ul className={`${CARD_RULE} py-1.5`} aria-label={tr ? 'Değişen dosyalar' : 'Changed files'}>
+      {shown.map(({ file, additions, deletions }, i) => (
+        <li key={file}>
+          <button type="button" onClick={() => onRead(file)} title={file} className="-mx-2 flex h-[30px] w-[calc(100%+16px)] items-center gap-3 rounded-[8px] px-2 text-left text-zinc-100 outline-none transition-colors hover:bg-fg/[0.05] focus-visible:bg-fg/[0.05]">
+            {/* From the right, so a long path loses its start and keeps the name. */}
+            <span className="min-w-0 flex-1 truncate text-left" dir="rtl"><bdi>{file}</bdi></span>
+            <ChangeBar add={additions} del={deletions} most={most} delay={0.14 + i * 0.06} />
+            <span className="w-11 flex-shrink-0 text-right tabular-nums"><Added n={additions} /></span>
+            <span className="w-10 flex-shrink-0 text-right tabular-nums"><Removed n={deletions} /></span>
+          </button>
+        </li>
+      ))}
+      {rest > 0 && (
+        <li>
+          <button type="button" onClick={() => onRead()} className="-mx-2 flex h-[30px] items-center gap-1 rounded-[8px] px-2 text-zinc-500 outline-none transition-colors hover:bg-fg/[0.05] hover:text-zinc-200 focus-visible:bg-fg/[0.05]">
+            {shown.length ? (tr ? `${rest} dosya daha` : `${rest} more ${rest === 1 ? 'file' : 'files'}`) : (tr ? `${rest} dosya` : `${rest} ${rest === 1 ? 'file' : 'files'}`)}<ChevronRight size={14} />
+          </button>
+        </li>
+      )}
+      {!shown.length && rest <= 0 && <li className="flex h-[30px] items-center text-zinc-500">{tr ? 'Dosya değiştirmiyor' : 'Changes no files'}</li>}
+    </ul>
+  );
+}
+
+/**
+ * A card's last line, where a question takes the place of the buttons. Escape takes the question back
+ * first; the card (which looks for `data-asking`) and then the page come after it.
+ */
+export function StepLine({ step, asking, locked, onBack, children }: { step: string; asking: boolean; /** Under way or done, so there is no going back. */ locked: boolean; onBack: () => void; children: React.ReactNode }) {
+  const latest = useRef({ locked, onBack });
+  latest.current = { locked, onBack };
+  useEffect(() => {
+    if (!asking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!latest.current.locked) latest.current.onBack();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [asking]);
+  return (
+    <div className="relative" data-asking={asking ? '' : undefined}>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.div
+          key={step}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6, transition: { duration: 0.1 } }}
+          transition={{ type: 'spring', duration: 0.35, bounce: 0.1 }}
+          className="flex w-full min-w-0 items-end gap-2"
+        >
+          {children}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** That it went well, where the buttons were. */
+export const DoneNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <span role="status" className="flex h-8 items-center gap-2.5 text-zinc-100">
+    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', duration: 0.5, bounce: 0.45 }} className="flex size-5 items-center justify-center rounded-full bg-[#45a86c] text-white">
+      <Check size={13} strokeWidth={3} />
+    </motion.span>
+    {children}
+  </span>
+);

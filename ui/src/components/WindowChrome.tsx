@@ -11,7 +11,6 @@ import {
   Columns2,
   Minus,
   MoreHorizontal,
-  Package,
   Rows2,
   Search,
   Sliders,
@@ -20,7 +19,6 @@ import {
   Megaphone,
   Workflow,
   Bot, MessageCircle,
-  GitFork,
 } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import { displayCombo, useShortcuts } from '../shortcuts.js';
@@ -216,11 +214,9 @@ export interface ChromeToolsProps {
   onToggleFiles?: () => void;
   filesOpen?: boolean;
   onOpenSkills: () => void;
-  onOpenPackages?: () => void;
   onOpenRepository?: () => void;
   onOpenBots?: () => void;
   onOpenBot?: () => void;
-  onOpenWorktrees?: () => void;
   hasUnreadSandbox?: boolean;
   onOpenReport: () => void;
   onOpenGuide: () => void;
@@ -243,11 +239,9 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onToggleFiles,
   filesOpen,
   onOpenSkills,
-  onOpenPackages,
   onOpenRepository,
   onOpenBots,
   onOpenBot,
-  onOpenWorktrees,
   hasUnreadSandbox,
   onOpenReport,
   onOpenGuide,
@@ -268,7 +262,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
     return () => unsubscribe?.();
   }, []);
 
-  // Search and the worktrees live in this menu too, so the header keeps only a few buttons.
+  // Search and the repository live in this menu too, so the header keeps only a few buttons.
   const tr = lang === 'tr';
   const project: MenuItem[] = [
     { icon: <Search size={14} />, label: tr ? 'Ara' : 'Search', hint: t.topbar.paletteHint, combo: displayCombo(keymap.palette), run: onOpenPalette },
@@ -278,20 +272,14 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
           { icon: <Rows2 size={14} />, label: tr ? 'Alta böl' : 'Split down', hint: t.workspace.splitDownHint, combo: displayCombo(keymap.splitV), run: () => onSplit('v') },
         ]
       : []),
-    ...(onOpenWorktrees
+    ...(onOpenRepository
       ? [{
-          icon: <GitFork size={14} />,
-          label: tr ? 'Worktree’ler' : 'Worktrees',
-          hint: hasUnreadSandbox ? (tr ? 'Yeni ajan sonucu var' : 'A new agent result is waiting') : (tr ? 'Ajanların ayrı çalışma kopyaları' : 'The agents’ separate working copies'),
-          run: onOpenWorktrees,
+          icon: <Workflow size={14} />,
+          label: tr ? 'Depo' : 'Repository',
+          hint: hasUnreadSandbox ? (tr ? 'Yeni ajan sonucu var' : 'A new agent result is waiting') : (tr ? 'PR · Worktree · CI · Issue · Linear' : 'PRs · Worktrees · CI · Issues · Linear'),
+          run: onOpenRepository,
           alert: hasUnreadSandbox,
         }]
-      : []),
-    ...(onOpenRepository
-      ? [{ icon: <Workflow size={14} />, label: tr ? 'Depo' : 'Repository', hint: tr ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: onOpenRepository }]
-      : []),
-    ...(onOpenPackages
-      ? [{ icon: <Package size={14} />, label: tr ? 'Paketler' : 'Packages', hint: tr ? 'Proje paketlerini yönet' : 'Manage project packages', run: onOpenPackages }]
       : []),
     { icon: <Sliders size={14} />, label: t.topbar.memory, hint: t.topbar.memoryHint, run: onOpenSkills },
     ...(onOpenBot

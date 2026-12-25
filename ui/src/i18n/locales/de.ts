@@ -272,7 +272,6 @@ export const de: Messages = {
   workspace: {
     branchDirty: (branch: string) => `Git-Branch „${branch}“ — hat nicht committete Änderungen`,
     branchClean: (branch: string) => `Git-Branch „${branch}“ — alles committet`,
-    sandboxesHint: 'Sandboxes: Agentenläufe in isolierten Kopien deines Projekts. Klicken zum Prüfen und Zusammenführen.',
     panesHint: 'Nebeneinander sichtbare Terminals im aktuellen Tab',
     paneCount: (n: number) => `${n} Terminal${n === 1 ? '' : 's'} in diesem Tab`,
     activeHint: 'Terminal, das deine Eingaben erhält',
@@ -539,21 +538,12 @@ export const de: Messages = {
   modals: {
     sandbox: {
       title: 'Worktrees',
-      description: 'Isolierte Änderungen der Agenten vor dem Zusammenführen prüfen',
       emptyTitle: 'Keine aktiven Sandboxes',
       emptyHint: 'Autonome Agenten laufen automatisch in Sandboxes.',
-      mergedCleanly: 'Sauber zusammengeführt',
       mergeFailed: 'Zusammenführen fehlgeschlagen',
-      branchUpdated: (commit: string) => `Branch aktualisiert (${commit})`,
       conflict: (files: string) => `Konflikt in: ${files}`,
-      files: (n: number) => `${n} Datei${n === 1 ? '' : 'en'}`,
-      noChanges: 'Keine nicht committeten Änderungen',
-      noChangesHint: 'In dieser Sandbox gibt es noch nichts zu prüfen.',
       openTerminal: 'Terminal hier öffnen',
-      discarding: 'Wird verworfen...',
       discard: 'Verwerfen',
-      merging: 'Wird zusammengeführt...',
-      merge: 'In aktiven Branch zusammenführen',
     },
     report: {
       title: 'Vulgr Sitzungsbericht',

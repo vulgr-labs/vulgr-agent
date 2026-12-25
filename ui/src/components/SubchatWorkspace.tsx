@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, Bot, ChevronDown, ChevronUp, CircleAlert, Maximize2, Plus, Square, X } from 'lucide-react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
@@ -17,8 +17,9 @@ import { Dialog, DialogContent, DialogTitle } from './ui/dialog.js';
 import { Select, SelectContent, SelectGroup, SelectItem } from './ui/select.js';
 import { ThinkingMark } from './micro/ThinkingMark.js';
 import { TeamOrbit } from './micro/TeamStage.js';
-import { RepositoryPanel } from './RepositoryPanel.js';
+import { RepositoryPanel, type RepositoryTarget, type WorktreeWork } from './RepositoryPanel.js';
 import { subchatError } from './subchatCopy.js';
+import { projectOf } from '../utils/worktree.js';
 import { useI18n } from '../i18n/index.js';
 
 interface ChatApproval {
@@ -220,12 +221,14 @@ function SubchatBody({ chat, tr, roomy, patch, submit, stop }: {
   );
 }
 
-export function SubchatWorkspace({ cwd, profiles, repositoryHost, repositoryLead, onRepositoryClose, onCreatePull, canDelegate, canStartManual }: {
+export function SubchatWorkspace({ cwd, profiles, repositoryHost, repositoryLead, repositoryTarget, worktrees, onRepositoryClose, onCreatePull, canDelegate, canStartManual }: {
   cwd: string;
   profiles: SubchatProfile[];
   /** Where the Repository page goes while it is open. */
   repositoryHost: HTMLElement | null;
   repositoryLead?: React.ReactNode;
+  repositoryTarget?: RepositoryTarget;
+  worktrees: WorktreeWork;
   onRepositoryClose: () => void;
   onCreatePull: () => void;
   canDelegate: boolean;
@@ -330,6 +333,9 @@ export function SubchatWorkspace({ cwd, profiles, repositoryHost, repositoryLead
     profileId,
     profileName: profiles.find((profile) => profile.id === profileId)?.name,
   }));
+  const workers = useMemo(() => chats.flatMap(({ workspace, messages, title, agent, running }) => (workspace
+    ? [{ path: workspace, title: messages.find((message) => message.role === 'status' || message.role === 'user')?.text.slice(0, 80) || title, agent, running }]
+    : [])), [chats]);
   const expandedChat = chats.find((chat) => chat.id === expanded);
   if (!window.warpApi?.runSubchat) return null;
 
@@ -395,7 +401,7 @@ export function SubchatWorkspace({ cwd, profiles, repositoryHost, repositoryLead
       </div>
       {/* In the window's main panel, with the Subchats still in reach over its foot. */}
       {repositoryHost && createPortal(
-        <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} lead={repositoryLead} canDelegate={canDelegate} onDelegate={delegate} onClose={onRepositoryClose}
+        <RepositoryPanel key={projectOf(cwd)} cwd={cwd} subchats={workers} worktrees={worktrees} target={repositoryTarget} profiles={profiles} tr={tr} lead={repositoryLead} canDelegate={canDelegate} onDelegate={delegate} onClose={onRepositoryClose}
           working={chats.filter((chat) => chat.running).length} onCreatePull={onCreatePull} />,
         repositoryHost,
       )}

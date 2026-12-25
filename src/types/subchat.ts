@@ -241,3 +241,25 @@ export type SubchatResult =
 export function workflowFailed(conclusion: string | null | undefined): boolean {
   return conclusion === 'failure' || conclusion === 'timed_out' || conclusion === 'startup_failure';
 }
+
+/** A file that differs from what a worktree was made from. */
+export interface WorktreeChange {
+  file: string;
+  additions: number;
+  deletions: number;
+}
+
+/** One of the app's worktrees and the work in it, committed or not. */
+export interface WorktreeStatus {
+  id: string;
+  branch: string;
+  path: string;
+  createdAt: string;
+  /** The branch it is merged into: the one checked out in the folder it was made in. */
+  into?: string;
+  commits: number;
+  /** The files with the most changed lines first. */
+  changes: WorktreeChange[];
+  /** Worktrees made inside this one; it can't be merged or thrown out before them. */
+  nested: number;
+}

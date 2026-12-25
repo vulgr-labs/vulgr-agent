@@ -272,7 +272,6 @@ export const fr: Messages = {
   workspace: {
     branchDirty: (branch: string) => `Branche git « ${branch} » — modifications non commitées`,
     branchClean: (branch: string) => `Branche git « ${branch} » — tout est commité`,
-    sandboxesHint: 'Bacs à sable : exécutions d’agents dans des copies isolées du projet. Cliquez pour relire et fusionner.',
     panesHint: 'Terminaux visibles côte à côte dans l’onglet actuel',
     paneCount: (n: number) => `${n} terminal${n === 1 ? '' : 'aux'} dans cet onglet`,
     activeHint: 'Le terminal qui reçoit votre saisie',
@@ -539,21 +538,12 @@ export const fr: Messages = {
   modals: {
     sandbox: {
       title: 'Worktrees',
-      description: 'Relisez les modifications isolées des agents avant de les fusionner',
       emptyTitle: 'Aucun bac à sable actif',
       emptyHint: 'Les agents autonomes travaillent automatiquement dans des bacs à sable.',
-      mergedCleanly: 'Fusion sans conflit',
       mergeFailed: 'La fusion a échoué',
-      branchUpdated: (commit: string) => `Branche mise à jour (${commit})`,
       conflict: (files: string) => `Conflit dans : ${files}`,
-      files: (n: number) => `${n} fichier${n === 1 ? '' : 's'}`,
-      noChanges: 'Aucune modification en attente',
-      noChangesHint: 'Ce bac à sable n’a encore rien à relire.',
       openTerminal: 'Ouvrir un terminal ici',
-      discarding: 'Abandon...',
       discard: 'Abandonner',
-      merging: 'Fusion...',
-      merge: 'Fusionner dans la branche active',
     },
     report: {
       title: 'Rapport technique de session Vulgr',

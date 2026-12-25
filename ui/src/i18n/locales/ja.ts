@@ -273,7 +273,6 @@ export const ja: Messages = {
     // StatusBar
     branchDirty: (branch: string) => `Git ブランチ「${branch}」— コミットしていない変更があります`,
     branchClean: (branch: string) => `Git ブランチ「${branch}」— すべてコミット済みです`,
-    sandboxesHint: 'サンドボックス：プロジェクトの隔離されたコピーで動くエージェントの実行。クリックして確認とマージ。',
     panesHint: '現在のタブで並べて表示しているターミナル',
     paneCount: (n: number) => `このタブにターミナル ${n} 個`,
     activeHint: '入力を受け取るターミナル',
@@ -552,21 +551,12 @@ export const ja: Messages = {
   modals: {
     sandbox: {
       title: 'Worktrees',
-      description: '作業コピーにマージする前に、隔離されたエージェントの編集を確認します',
       emptyTitle: 'アクティブなサンドボックスはありません',
       emptyHint: '自律エージェントは自動的にサンドボックスで実行されます。',
-      mergedCleanly: '問題なくマージしました',
       mergeFailed: 'マージに失敗しました',
-      branchUpdated: (commit: string) => `作業ブランチを更新しました（${commit}）`,
       conflict: (files: string) => `マージの競合：${files}`,
-      files: (n: number) => `${n} ファイル`,
-      noChanges: 'コミットしていない変更はありません',
-      noChangesHint: 'このサンドボックスにはまだ確認するものがありません。',
       openTerminal: 'ここでターミナルを開く',
-      discarding: '破棄中...',
       discard: '破棄',
-      merging: 'マージ中...',
-      merge: 'アクティブなブランチにマージ',
     },
     report: {
       title: 'Vulgr 技術セッションレポート',
