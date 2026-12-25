@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowUp, Bot, ChevronDown, ChevronUp, CircleAlert, Maximize2, Plus, Square, X } from 'lucide-react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -17,7 +18,6 @@ import { Select, SelectContent, SelectGroup, SelectItem } from './ui/select.js';
 import { ThinkingMark } from './micro/ThinkingMark.js';
 import { TeamOrbit } from './micro/TeamStage.js';
 import { RepositoryPanel } from './RepositoryPanel.js';
-import { TOOL_WINDOW } from './ToolParts.js';
 import { subchatError } from './subchatCopy.js';
 import { useI18n } from '../i18n/index.js';
 
@@ -220,11 +220,13 @@ function SubchatBody({ chat, tr, roomy, patch, submit, stop }: {
   );
 }
 
-export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOpen, onCreatePull, canDelegate, canStartManual }: {
+export function SubchatWorkspace({ cwd, profiles, repositoryHost, repositoryLead, onRepositoryClose, onCreatePull, canDelegate, canStartManual }: {
   cwd: string;
   profiles: SubchatProfile[];
-  repositoryOpen: boolean;
-  onRepositoryOpen: (open: boolean) => void;
+  /** Where the Repository page goes while it is open. */
+  repositoryHost: HTMLElement | null;
+  repositoryLead?: React.ReactNode;
+  onRepositoryClose: () => void;
   onCreatePull: () => void;
   canDelegate: boolean;
   canStartManual: boolean;
@@ -306,7 +308,6 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
       messages: [{ role: 'status', text: title + ' · ' + summary }],
     };
     setChats((before) => [...before, chat]);
-    onRepositoryOpen(false);
     void run(chat, '');
   };
   const add = () => {
@@ -392,16 +393,12 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
           </button>
         )}
       </div>
-      <Dialog open={repositoryOpen} onOpenChange={(open, details) => {
-        // A menu opened from the window is drawn over it, not in it: a click there is no click outside.
-        if (!open && (details.event.target as Element | null)?.closest?.('.floating-menu')) return;
-        onRepositoryOpen(open);
-      }}>
-        <DialogContent showCloseButton={false} className={TOOL_WINDOW + ' h-[min(48rem,88vh)] sm:max-w-5xl'}>
-          {repositoryOpen && <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} canDelegate={canDelegate} onDelegate={delegate}
-            working={chats.filter((chat) => chat.running).length} onCreatePull={() => { onRepositoryOpen(false); onCreatePull(); }} />}
-        </DialogContent>
-      </Dialog>
+      {/* In the window's main panel, with the Subchats still in reach over its foot. */}
+      {repositoryHost && createPortal(
+        <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} lead={repositoryLead} canDelegate={canDelegate} onDelegate={delegate} onClose={onRepositoryClose}
+          working={chats.filter((chat) => chat.running).length} onCreatePull={onCreatePull} />,
+        repositoryHost,
+      )}
       <Dialog open={!!expandedChat} onOpenChange={(open) => { if (!open) setExpanded(undefined); }}>
         {expandedChat && (
           <DialogContent className="flex h-[min(46rem,86vh)] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">

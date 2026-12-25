@@ -46,6 +46,7 @@ import {
   CheckCircle2,
   ClipboardPaste,
   MessagesSquare,
+  FolderGit2,
   Pencil,
   TextQuote,
 } from 'lucide-react';
@@ -173,6 +174,8 @@ interface ClaudeChatViewProps {
   trail?: ViewTrail;
   /** The app's own entries of the sidebar's "More" menu. */
   moreItems?: RowMenuItem[];
+  onOpenRepository?: () => void;
+  repositoryOpen?: boolean;
   /** Tells which chat is on screen: its id, or null for one nothing was said in yet. */
   onChatShown?: (id: string | null) => void;
   /** Set here: opens a saved chat, or a new one for null; false when that chat is gone. */
@@ -2620,6 +2623,8 @@ const ChatSidebar: React.FC<{
   trail?: ViewTrail;
   /** The app's own entries of the "More" menu. */
   moreItems?: RowMenuItem[];
+  onOpenRepository?: () => void;
+  repositoryOpen?: boolean;
   onOpenSettings?: () => void;
   botNav?: BotNav;
   /** The terminals, listed with the chats so both live in this one sidebar. */
@@ -2648,6 +2653,8 @@ const ChatSidebar: React.FC<{
   projectLocked,
   trail,
   moreItems = [],
+  onOpenRepository,
+  repositoryOpen,
   onOpenSettings,
   onOpenProfile,
   isTr,
@@ -2772,6 +2779,13 @@ const ChatSidebar: React.FC<{
           label={isTr ? 'Proje veya sohbet ara' : 'Search projects or chats'}
         />
         {botNav && <BotsSection bot={botNav} isTr={isTr} />}
+        {onOpenRepository && <NavRow
+          icon={<FolderGit2 size={17} strokeWidth={1.75} />}
+          label={isTr ? 'Depo' : 'Repository'}
+          title={isTr ? 'Pull request’ler, CI/CD, issue’lar ve Linear' : 'Pull requests, CI/CD, issues and Linear'}
+          selected={repositoryOpen}
+          onClick={onOpenRepository}
+        />}
         <MoreRow
           isTr={isTr}
           groups={[
@@ -3043,6 +3057,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   leaveWorktree,
   trail,
   moreItems,
+  onOpenRepository,
+  repositoryOpen,
   onChatShown,
   showChat,
   onOpenWorktrees,
@@ -5148,6 +5164,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             projectLocked={projectLocked}
             trail={trail}
             moreItems={moreItems}
+            onOpenRepository={onOpenRepository}
+            repositoryOpen={repositoryOpen}
             onOpenSettings={onOpenSettings}
             botNav={botNav && { ...botNav, selected: isOpen && botOpen ? bot?.id : null }}
             onOpenProfile={onOpenProfile}
@@ -5217,7 +5235,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
               </button></>}
               {chromeTools ? (
                 // Bots are already in the sidebar while it is open.
-                <ChromeTools {...chromeTools} {...(sidebarOpen ? { onOpenBot: undefined, onOpenBots: undefined } : {})} viewItems={menuItems} />
+                <ChromeTools {...chromeTools} {...(sidebarOpen ? { onOpenBot: undefined, onOpenBots: undefined, onOpenRepository: undefined } : {})} viewItems={menuItems} />
               ) : (
                 <MoreMenu groups={[menuItems]} />
               )}

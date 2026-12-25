@@ -221,6 +221,8 @@ export const App: React.FC = () => {
   const collab = useCollab();
   const [teamOpen, setTeamOpen] = useState(false);
   const [repositoryOpen, setRepositoryOpen] = useState(false);
+  const [repositoryHost, setRepositoryHost] = useState<HTMLElement | null>(null);
+  const closeRepository = useCallback(() => setRepositoryOpen(false), []);
   const [botsHubOpen, setBotsHubOpen] = useState(false);
   const [hubSection, setHubSection] = useState<HubSection>('bots');
   const [subchatProfiles, setSubchatProfiles] = useState<SubchatProfile[]>([]);
@@ -1749,6 +1751,7 @@ export const App: React.FC = () => {
   /** Brings a panel into view, beside the other one if that is open. */
   const openPanel = useCallback((panel: 'chat' | 'terminal') => {
     setAgentsOpen(false);
+    setRepositoryOpen(false);
     if (panel === 'chat') setChatOpen(true);
     else setTerminalOpen(true);
   }, []);
@@ -1842,11 +1845,13 @@ export const App: React.FC = () => {
   }, []);
 
   // A viewer of a shared session has only the chat.
-  const chatShown = !agentsOpen && (chatOpen || isViewer);
+  /** A page (Agents, Repository) has the place of the chat and the terminal. */
+  const pageOpen = agentsOpen || repositoryOpen;
+  const chatShown = !pageOpen && (chatOpen || isViewer);
   const splitView = chatShown && terminalOpen && !isViewer;
-  const terminalShown = !agentsOpen && (splitView || !chatShown);
+  const terminalShown = !pageOpen && (splitView || !chatShown);
   /** A split terminal shows its panes as separate boxes on the window's backing, with the tabs above them. */
-  const paneBoxes = (currentTab?.sessions.length ?? 0) > 1 && !agentsOpen && !reviewOpen && !filesOpen;
+  const paneBoxes = (currentTab?.sessions.length ?? 0) > 1 && !pageOpen && !reviewOpen && !filesOpen;
   const attachTerminal = (tabId: string, chatId: string) =>
     setTabs((prev) => prev.map((tab) => (tab.id === tabId && !tab.chatId ? { ...tab, chatId } : tab)));
   // Work done in a free terminal beside a chat makes that terminal part of the chat.
@@ -1928,13 +1933,14 @@ export const App: React.FC = () => {
     setChatShare(0.55);
     writeLocal(CHAT_SHARE_KEY, '0.55');
   };
-  const openAgents = () => setAgentsOpen(true);
+  const openAgents = () => { setRepositoryOpen(false); setAgentsOpen(true); };
+  const openRepository = () => { setAgentsOpen(false); setRepositoryOpen(true); };
   const openProfileSettings = () => {
     setSettingsSection({ section: 'profile', at: Date.now() });
     setSettingsModalOpen(true);
   };
   // A new or switched terminal (a Duo Loop's panes, the sidebar) brings the terminal back in front.
-  useEffect(() => setAgentsOpen(false), [activeTabId]);
+  useEffect(() => { setAgentsOpen(false); setRepositoryOpen(false); }, [activeTabId]);
 
   /** Opens a flow's dialog, carrying over the goal typed on the Agents page. */
   const handleStartFlow = (kind: RunKind, goal: string) => {
@@ -1992,7 +1998,7 @@ export const App: React.FC = () => {
   // Back and forward go through the chats, the bots and the terminals, in the order they were on screen.
   const [shownChatId, setShownChatId] = useState<string | null>(null);
   const showChat = useRef<((id: string | null) => boolean) | null>(null);
-  const place = agentsOpen ? 'agents' : !chatShown ? 'terminal' : openBotView ? `bot:${openBotView.id}` : shownChatId ? `chat:${shownChatId}` : 'new';
+  const place = agentsOpen ? 'agents' : repositoryOpen ? 'repository' : !chatShown ? 'terminal' : openBotView ? `bot:${openBotView.id}` : shownChatId ? `chat:${shownChatId}` : 'new';
   const trail = useTrail(place, (to) => {
     const [kind, ...rest] = to.split(':');
     const id = rest.join(':');
@@ -2001,9 +2007,14 @@ export const App: React.FC = () => {
       openAgents();
       return true;
     }
+    if (kind === 'repository') {
+      openRepository();
+      return true;
+    }
     // The chat behind a bot or the terminal is still the one it was.
     if ((kind === 'chat' || kind === 'new') && (id || null) !== shownChatId && !showChat.current?.(id || null)) return false;
     setAgentsOpen(false);
+    setRepositoryOpen(false);
     setBotOpenId(kind === 'bot' ? id : null);
     if (kind === 'terminal') closePanel('chat');
     else setChatOpen(true);
@@ -2011,14 +2022,13 @@ export const App: React.FC = () => {
   });
   const moreItems: RowMenuItem[] = [
     ...(activeProjectCwd ? [{ icon: <GitFork size={13} />, label: lang === 'tr' ? 'Worktree’ler' : 'Worktrees', hint: t.workspace.sandboxesHint, run: openWorktrees, mark: hasUnreadSandbox }] : []),
-    { icon: <Workflow size={13} />, label: lang === 'tr' ? 'Depo' : 'Repository', hint: lang === 'tr' ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: () => setRepositoryOpen(true) },
     ...(activeProjectCwd ? [{ icon: <Package size={13} />, label: lang === 'tr' ? 'Paketler' : 'Packages', hint: lang === 'tr' ? 'Proje paketlerini yönet' : 'Manage project packages', run: () => setPackageManagerOpen(true) }] : []),
   ];
   const chromeToolsProps = {
     onOpenPalette: () => setPaletteOpen(true),
     onOpenSkills: () => setSkillsModalOpen(true),
     onOpenPackages: activeProjectCwd ? () => setPackageManagerOpen(true) : undefined,
-    onOpenRepository: () => setRepositoryOpen(true),
+    onOpenRepository: openRepository,
     onOpenBots: openBotsHub,
     onOpenBot: () => openBot(),
     onOpenWorktrees: activeProjectCwd ? openWorktrees : undefined,
@@ -2080,6 +2090,9 @@ export const App: React.FC = () => {
               />
             </Suspense>
           )}
+
+          {/* The Repository page, over the terminals; the Subchats fill it, as they take the work it hands out. */}
+          {repositoryOpen && <div ref={setRepositoryHost} className="absolute inset-0 z-30 bg-base-app animate-overlay-in" />}
 
           {/* The Agents page, over the terminals */}
           {agentsOpen && (
@@ -2261,6 +2274,8 @@ export const App: React.FC = () => {
           leaveWorktree={leaveWorktree}
           trail={trail}
           moreItems={moreItems}
+          onOpenRepository={openRepository}
+          repositoryOpen={repositoryOpen}
           onChatShown={setShownChatId}
           showChat={showChat}
           onOpenWorktrees={openWorktrees}
@@ -2539,7 +2554,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Last in the DOM so the headers' drag regions can't swallow its clicks. */}
-      <SubchatWorkspace cwd={activeProjectCwd} profiles={subchatProfiles} repositoryOpen={repositoryOpen} onRepositoryOpen={setRepositoryOpen}
+      <SubchatWorkspace cwd={activeProjectCwd} profiles={subchatProfiles} repositoryHost={repositoryHost} repositoryLead={sidebarOpen ? undefined : chromeLead} onRepositoryClose={closeRepository}
         onCreatePull={() => setPrOpen(true)}
         canDelegate={canRunSubchats} canStartManual={canRunSubchats} />
       {/* The first, untouched bot is set up in place; after that, the dialog makes a new one. */}

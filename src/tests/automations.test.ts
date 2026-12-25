@@ -36,7 +36,7 @@ const status = (pulls: number[], failed: number[]): GitHubRepositoryStatus => ({
   repository: 'o/r', branch: 'main',
   pulls: { items: pulls.map((number) => ({ number, title: 't', branch: 'b', draft: false, updatedAt: '', url: '' })) },
   issues: { items: [] },
-  workflows: { items: failed.map((n) => ({ id: n, number: n, attempt: 1, name: 'CI', branch: 'main', sha: 'a', status: 'completed', conclusion: 'failure', updatedAt: '', url: '' })) },
+  workflows: { items: failed.map((n) => ({ id: n, number: n, attempt: 1, name: 'CI', title: 'Add search', event: 'push', branch: 'main', sha: 'a', startedAt: '', status: 'completed', conclusion: 'failure', updatedAt: '', url: '' })) },
 });
 
 test('GitHub triggers record what is open first, then react only to new items', () => {

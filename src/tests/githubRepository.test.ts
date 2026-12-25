@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GitHubRepositoryClient, githubRepositoryName, pullSummary } from '../engine/githubRepository.js';
+import { GitHubRepositoryClient, githubRepositoryName, plainSummary } from '../engine/githubRepository.js';
 
 const repo = { name: 'owner/project', root: '/project', branch: 'main', remote: 'origin' };
 const api = 'https://api.github.com/repos/owner/project';
@@ -39,6 +39,39 @@ test('repository status falls back to gh, and excludes pull requests from Issues
   const status = await client.status(repo);
   assert.equal(status.workflows.items[0]?.attempt, 2);
   assert.deepEqual(status.issues.items.map(({ number }) => number), [6]);
+});
+
+test('runs, their jobs and issues come with what the timelines draw', async () => {
+  const maya = { login: 'maya', avatar_url: 'https://avatars.githubusercontent.com/u/1' };
+  const started = '2026-11-18T09:52:00Z';
+  const client = new GitHubRepositoryClient(async () => null, async (input) => {
+    const url = String(input);
+    if (url.includes('/jobs?')) {
+      return Response.json({ jobs: [{
+        ...jobs.jobs[0], started_at: started, completed_at: null,
+        steps: [{ name: 'Set up job', status: 'completed', conclusion: 'success', started_at: started, completed_at: updated_at }, { name: 'Unit tests', status: 'queued', conclusion: null, started_at: null }],
+      }] });
+    }
+    if (url.includes('/actions/runs?')) {
+      return Response.json({ workflow_runs: [{ ...run, display_title: 'Add search', event: 'push', actor: { login: 'bot' }, triggering_actor: maya, run_started_at: started }] });
+    }
+    return Response.json(url.includes('/issues?') ? [{
+      number: 6, title: 'Bug', updated_at, created_at: started, body: '<!-- hint -->\n## Steps\nOpen **it**.', comments: 3, assignees: [{ login: 'leo' }],
+      user: { login: 'eve', avatar_url: 'https://elsewhere.test/eve.png' }, labels: [{ name: 'bug', color: 'D73A4A' }, 'later', { name: 'odd', color: 'red;' }],
+    }] : []);
+  }, async () => null);
+  const { workflows, issues } = await client.status(repo);
+  const { title, event, author, avatar, startedAt } = workflows.items[0]!;
+  assert.deepEqual({ title, event, author, avatar, startedAt }, { title: 'Add search', event: 'push', author: 'maya', avatar: maya.avatar_url, startedAt: started });
+  assert.deepEqual(issues.items, [{
+    number: 6, title: 'Bug', author: 'eve', avatar: undefined, assignees: ['leo'], comments: 3,
+    labels: [{ name: 'bug', color: '#d73a4a' }, { name: 'later', color: undefined }, { name: 'odd', color: undefined }],
+    body: '## Steps\nOpen **it**.', summary: 'Open it.', createdAt: started, updatedAt: updated_at, url: 'https://github.com/owner/project/issues/6',
+  }]);
+  const [job] = await client.jobs(repo, 80, 2);
+  assert.equal(job!.startedAt, started);
+  assert.equal(job!.completedAt, undefined);
+  assert.deepEqual(job!.steps.map((step) => [step.name, step.status, step.completedAt]), [['Set up job', 'completed', updated_at], ['Unit tests', 'queued', undefined]]);
 });
 
 test('a renamed repository follows only redirects within the GitHub API', async () => {
@@ -150,9 +183,9 @@ test('a pull request opens with its description and diff, or without a diff GitH
 });
 
 test('a description is summed up by how it starts, without its Markdown', () => {
-  assert.equal(pullSummary('## Summary\n- Bikes close together become **one marker**.\n- [Tapping](https://x.test) it zooms in.\n\n## Testing\n`npm test`'),
+  assert.equal(plainSummary('## Summary\n- Bikes close together become **one marker**.\n- [Tapping](https://x.test) it zooms in.\n\n## Testing\n`npm test`'),
     'Bikes close together become one marker. Tapping it zooms in.');
-  assert.equal(pullSummary('<!-- What changed? -->\nNight colours.\n\n```ts\n# not a heading\n```\nClaude-Session: https://x.test\n\n# Checklist\n- [ ] Tests'), 'Night colours.');
-  assert.equal(pullSummary('## What and why\n\n<!-- nothing -->\n'), '');
-  assert.match(pullSummary('word '.repeat(200)), /^(?:word )+word…$/);
+  assert.equal(plainSummary('<!-- What changed? -->\nNight colours.\n\n```ts\n# not a heading\n```\nClaude-Session: https://x.test\n\n# Checklist\n- [ ] Tests'), 'Night colours.');
+  assert.equal(plainSummary('## What and why\n\n<!-- nothing -->\n'), '');
+  assert.match(plainSummary('word '.repeat(200)), /^(?:word )+word…$/);
 });

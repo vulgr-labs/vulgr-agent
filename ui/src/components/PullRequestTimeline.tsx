@@ -1,9 +1,10 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 import { ArrowDown, ArrowUp, CloudOff, ExternalLink, GitMerge, Plus } from 'lucide-react';
 import type { ActivityCommit, PullChecks, RepositoryActivity, RepositoryPull } from '../../../src/types/subchat.js';
 import { BranchChip, LANE_COLORS, Person, laneStyle } from './GitParts.js';
-import { PullRequestCard, PULL_ROW as PULL, type PullState } from './PullRequestCard.js';
+import { PullRequestCard, type PullState } from './PullRequestCard.js';
+import { CARD_ROW as PULL, clock, type ColorsFor, HEAD, pullKeys, rowTimes as timesOf, scrollToSee, STEP, TRUNK, useFoldKey, useNow, useWidth } from './RepositoryParts.js';
 import { ToolButton } from './ToolParts.js';
 
 /*
@@ -13,10 +14,6 @@ import { ToolButton } from './ToolParts.js';
  * be worked out without measuring. A pull request that is opened lies over the rows, which fade behind it.
  */
 
-/** Where the base branch stands, and how far apart the others beside it. */
-const TRUNK = 84;
-const STEP = 26;
-const HEAD = 52;
 const NOW = 44;
 const ROW = 54;
 const BEND = 10;
@@ -36,51 +33,6 @@ interface Lane {
   pull?: number;
 }
 
-const clock = (date: Date, tr: boolean) => date.toLocaleTimeString(tr ? 'tr' : 'en', { hour: '2-digit', minute: '2-digit', hour12: false });
-/** The time today, the day before that, and the month in another year. */
-function moment(at: string | undefined, now: Date, tr: boolean): string {
-  const date = new Date(at ?? '');
-  if (Number.isNaN(date.getTime())) return '';
-  if (date.toDateString() === now.toDateString()) return clock(date, tr);
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleDateString(tr ? 'tr' : 'en', sameYear ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' });
-}
-
-/** Keeps every line in the colour it first had, also when the ones before it go. */
-function useColors() {
-  const given = useRef(new Map<string, string>());
-  return (keys: string[]) => {
-    const taken = new Set<string>();
-    const colors = new Map<string, string>();
-    for (const key of keys) {
-      const color = given.current.get(key);
-      if (color && !taken.has(color)) taken.add(color), colors.set(key, color);
-    }
-    for (const key of keys) {
-      if (colors.has(key)) continue;
-      const color = LANE_COLORS.find((candidate) => !taken.has(candidate)) ?? LANE_COLORS[0];
-      taken.add(color);
-      colors.set(key, color);
-      given.current.set(key, color);
-    }
-    return colors;
-  };
-}
-
-function useWidth(ref: React.RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
 /** How a commit stands: merged, pushed, only here, and so on. */
 function CommitState({ commit, tr }: { commit: ActivityCommit; tr: boolean }) {
   const [icon, text] =
@@ -97,7 +49,7 @@ function CommitState({ commit, tr }: { commit: ActivityCommit; tr: boolean }) {
   );
 }
 
-export function PullRequestTimeline({ activity, pulls, problem, checks, repository, open, states, sentBack, tr, canDelegate, onOpenPull, onNear, onRetry, onMerge, onMerged, onSendBack, onRead, onFix, onOpen, onCreate }: {
+export function PullRequestTimeline({ activity, pulls, problem, checks, repository, open, states, sentBack, colorsFor, tr, canDelegate, onOpenPull, onNear, onRetry, onMerge, onMerged, onSendBack, onRead, onFix, onOpen, onCreate }: {
   activity: RepositoryActivity;
   pulls: RepositoryPull[];
   /** Why the pull requests can't be shown. */
@@ -110,6 +62,7 @@ export function PullRequestTimeline({ activity, pulls, problem, checks, reposito
   /** What has been read of each pull request so far. */
   states: Record<number, PullState>;
   sentBack: (pull: RepositoryPull) => boolean;
+  colorsFor: ColorsFor;
   tr: boolean;
   canDelegate: boolean;
   onOpenPull: (pull: RepositoryPull | null) => void;
@@ -127,31 +80,25 @@ export function PullRequestTimeline({ activity, pulls, problem, checks, reposito
   const host = useRef<HTMLDivElement>(null);
   const width = useWidth(host);
   const still = useReducedMotion();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 20_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = useNow(20_000);
 
   const base = activity.base ?? 'main';
-  const colorsFor = useColors();
+  // In a narrow window the lines stand closer and there are fewer, so the titles keep their room.
+  const narrow = width > 0 && width < 700;
+  const step = narrow ? 16 : STEP;
 
   const { lanes, rows } = useMemo(() => {
     const known = new Set(activity.branches.map((branch) => branch.name));
     const list: Array<Omit<Lane, 'color' | 'x'>> = [];
     // A pull request from someone's fork can come from a branch called like the base.
-    for (const pull of pulls) {
-      const branch = pull.branch !== base && known.has(pull.branch) && !list.some((lane) => lane.branch === pull.branch) ? pull.branch : undefined;
-      list.push({ key: branch ?? '#' + pull.number, pull: pull.number, branch });
-    }
+    pullKeys(pulls, base).forEach((key, i) => list.push({ key, pull: pulls[i].number, branch: known.has(key) ? key : undefined }));
     for (const { name } of activity.branches) if (name !== base && !list.some((lane) => lane.branch === name)) list.push({ key: name, branch: name });
-    const lanes: Lane[] = list.slice(0, LANE_COLORS.length).map((lane, i) => ({ ...lane, color: '', x: TRUNK + STEP * (i + 1) }));
+    const lanes: Lane[] = list.slice(0, narrow ? 4 : LANE_COLORS.length).map((lane, i) => ({ ...lane, color: '', x: TRUNK + step * (i + 1) }));
     const colors = colorsFor(lanes.map((lane) => lane.key));
     for (const lane of lanes) lane.color = colors.get(lane.key)!;
     const shown = new Set([base, ...lanes.flatMap((lane) => lane.branch ?? [])]);
     return { lanes, rows: activity.commits.filter((commit) => shown.has(commit.branch)).slice(0, MOST_ROWS) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- colorsFor only reads what it gave out before
-  }, [activity, base, pulls]);
+  }, [activity, base, colorsFor, narrow, pulls, step]);
 
   // The one that is open, or was last: it stays above the rows until it has folded.
   const [raised, setRaised] = useState(open);
@@ -167,7 +114,7 @@ export function PullRequestTimeline({ activity, pulls, problem, checks, reposito
     return () => window.clearTimeout(timer);
   }, [drawn]);
 
-  const textX = TRUNK + STEP * Math.max(lanes.length, 2) + 40;
+  const textX = TRUNK + step * Math.max(lanes.length, 2) + 40;
   const pullRows = Math.max(pulls.length, 1);
   const pullY = (i: number) => HEAD + i * PULL + PULL / 2;
   const nowY = HEAD + pullRows * PULL + NOW / 2;
@@ -184,25 +131,10 @@ export function PullRequestTimeline({ activity, pulls, problem, checks, reposito
   const cardTop = looking ? HEAD + openAt * PULL : 0;
   const cardFoot = looking && foot ? cardTop + PULL + foot + 24 : 0;
   useEffect(() => {
-    const scroller = host.current?.closest<HTMLElement>('.overflow-y-auto');
-    if (!scroller || !cardFoot) return;
-    const top = scroller.getBoundingClientRect().top - host.current!.getBoundingClientRect().top;
-    const by = Math.min(Math.max(cardFoot - (top + scroller.clientHeight), 0), Math.max(cardTop - 12 - top, 0)) || Math.min(cardTop - 12 - top, 0);
-    if (by) scroller.scrollBy({ top: by, behavior: still ? 'auto' : 'smooth' });
+    if (cardFoot) scrollToSee(host.current, cardTop, cardFoot, still);
   }, [cardFoot, cardTop, still]);
 
-  // Escape folds the card first; the window closes with the next one.
-  useEffect(() => {
-    if (!looking) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || landed !== null || document.querySelector('[data-row-menu], [data-asking]')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      onOpenPull(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [landed, looking, onOpenPull]);
+  useFoldKey(looking && landed === null, () => onOpenPull(null));
 
   const running = (pull: RepositoryPull) => {
     const state = pull.sha ? checks[pull.sha] : undefined;
@@ -231,10 +163,8 @@ export function PullRequestTimeline({ activity, pulls, problem, checks, reposito
     return { lane, ahead, past, flows: pullAt >= 0 && running(pulls[pullAt]) };
   });
 
-  /** The time beside each row, left out while it stays the same. */
-  const times = (list: Array<string | undefined>) => list.map((at) => moment(at, now, tr)).map((text, i, all) => (text === all[i - 1] ? '' : text));
-  const pullTimes = times(pulls.map((pull) => pull.createdAt ?? pull.updatedAt));
-  const rowTimes = times(rows.map((commit) => commit.at));
+  const pullTimes = timesOf(pulls.map((pull) => pull.createdAt ?? pull.updatedAt), now, tr);
+  const rowTimes = timesOf(rows.map((commit) => commit.at), now, tr);
   const stamp = (text: string) => <span className="absolute left-0 w-[58px] text-right text-[12px] tabular-nums text-zinc-500">{text}</span>;
   const dim = (aside: boolean) => (looking && aside ? DIM : 1);
   const enter = (i: number): React.CSSProperties => ({ animationDelay: entering ? `${120 + Math.min(i, 12) * 32}ms` : '0ms' });

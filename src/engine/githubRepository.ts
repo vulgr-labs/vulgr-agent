@@ -5,6 +5,7 @@ import {
   workflowFailed,
   type GitHubRepositoryStatus,
   type GitHubSource,
+  type IssueLabel,
   type PullChecks,
   type PullDetail,
   type RepositoryIssue,
@@ -22,6 +23,8 @@ const LOG_EXCERPT = 4500;
 const CHECKED_PULLS = 12;
 const CHECKS_KEPT_MS = 5 * 60_000;
 const DIFF_CHARS = 3 * 1024 * 1024;
+/** How much of an issue's description comes with the list. */
+const ISSUE_CHARS = 20_000;
 const SHA = /^[a-f0-9]{40}$/i;
 
 interface LocalRepository {
@@ -31,11 +34,21 @@ interface LocalRepository {
   branch: string | null;
 }
 
+interface RemoteUser {
+  login: string;
+  avatar_url?: string;
+}
+
 interface RemoteIssue {
   number: number;
   title: string;
   body: string | null;
   updated_at: string;
+  created_at?: string;
+  user?: RemoteUser | null;
+  labels?: Array<string | { name?: string; color?: string | null }>;
+  assignees?: RemoteUser[] | null;
+  comments?: number;
   pull_request?: object;
 }
 
@@ -47,7 +60,7 @@ interface RemotePull {
   state: string;
   updated_at: string;
   created_at?: string;
-  user?: { login: string; avatar_url?: string } | null;
+  user?: RemoteUser | null;
   head: { ref: string; sha: string };
   base: { ref: string };
 }
@@ -77,10 +90,16 @@ interface RemoteRun {
   run_number: number;
   run_attempt: number;
   name: string;
+  display_title?: string;
+  event?: string;
+  actor?: RemoteUser | null;
+  triggering_actor?: RemoteUser | null;
   head_branch: string | null;
   head_sha: string;
   status: string;
   conclusion: string | null;
+  created_at?: string;
+  run_started_at?: string;
   updated_at: string;
 }
 
@@ -89,7 +108,9 @@ interface RemoteJob {
   name: string;
   status: string;
   conclusion: string | null;
-  steps?: Array<{ name: string; conclusion: string | null }>;
+  started_at?: string | null;
+  completed_at?: string | null;
+  steps?: Array<{ name: string; status?: string; conclusion: string | null; started_at?: string | null; completed_at?: string | null }>;
 }
 
 export function githubRepositoryName(remote: string): string | null {
@@ -135,17 +156,32 @@ export function safeGitHubContext(text: string): string {
     .replace(/(\b(?:authorization:\s*(?:basic|bearer)\s+|(?:api[_-]?key|password|access[_-]?token|secret)\s*=\s*))\S+/gi, '$1[redacted]');
 }
 
+/** Someone's picture, only from GitHub itself. */
+const picture = (user?: RemoteUser | null) => (user?.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ? user.avatar_url : undefined);
+
+/** A label's colour, or none when it isn't six hex digits. */
+export const labelColor = (color?: string | null) => (/^#?[\da-f]{6}$/i.test(color ?? '') ? '#' + color!.replace('#', '').toLowerCase() : undefined);
+
 function mapRun(repository: string, row: RemoteRun): WorkflowRun {
+  const by = row.triggering_actor ?? row.actor;
   return {
     id: row.id, number: row.run_number, attempt: row.run_attempt || 1, name: row.name,
-    branch: row.head_branch, sha: row.head_sha, status: row.status, conclusion: row.conclusion, updatedAt: row.updated_at,
+    title: row.display_title || row.name, event: row.event ?? '', author: by?.login, avatar: picture(by),
+    branch: row.head_branch, sha: row.head_sha, status: row.status, conclusion: row.conclusion,
+    startedAt: row.run_started_at ?? row.created_at ?? row.updated_at, updatedAt: row.updated_at,
     url: 'https://github.com/' + repository + '/actions/runs/' + row.id,
   };
 }
 
 function mapIssue(repository: string, row: RemoteIssue): RepositoryIssue {
+  const labels = (row.labels ?? []).flatMap((label): IssueLabel[] => {
+    const { name, color } = typeof label === 'string' ? { name: label, color: undefined } : label;
+    return name ? [{ name, color: labelColor(color) }] : [];
+  });
   return {
-    number: row.number, title: row.title, updatedAt: row.updated_at,
+    number: row.number, title: row.title, author: row.user?.login, avatar: picture(row.user),
+    labels, assignees: (row.assignees ?? []).map((person) => person.login), comments: row.comments ?? 0,
+    ...description(row.body, ISSUE_CHARS), createdAt: row.created_at ?? row.updated_at, updatedAt: row.updated_at,
     url: 'https://github.com/' + repository + '/issues/' + row.number,
   };
 }
@@ -155,7 +191,7 @@ function mapPull(repository: string, row: RemotePull): RepositoryPull {
     number: row.number, title: row.title, branch: row.head.ref, draft: !!row.draft, updatedAt: row.updated_at,
     url: 'https://github.com/' + repository + '/pull/' + row.number,
     author: row.user?.login, base: row.base?.ref, createdAt: row.created_at, sha: row.head.sha,
-    avatar: row.user?.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ? row.user.avatar_url : undefined,
+    avatar: picture(row.user),
   };
 }
 
@@ -163,7 +199,7 @@ function mapPull(repository: string, row: RemotePull): RepositoryPull {
 const withoutNotes = (body: string) => body.replace(/<!--[\s\S]*?-->/g, '');
 
 /** The start of a description without its Markdown: the text up to the second heading, on one line. */
-export function pullSummary(body: string): string {
+export function plainSummary(body: string): string {
   const lines: string[] = [];
   const text = withoutNotes(body).replace(/^(```|~~~)[\s\S]*?^\1.*$/gm, '');
   for (const line of text.split(/\r?\n/)) {
@@ -174,7 +210,7 @@ export function pullSummary(body: string): string {
     // Pictures, tables, rules, and the lines tools sign with.
     if (/^\s*(?:!\[|\||<|[-*_]{3,}\s*$|🤖|[A-Z][\w-]*-(?:By|Session|Id):)/.test(line)) continue;
     const plain = line
-      .replace(/^\s*(?:>\s*)*(?:[-*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?/, '')
+      .replace(/^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?/, '')
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2')
       .trim();
@@ -183,6 +219,12 @@ export function pullSummary(body: string): string {
   const whole = lines.join(' ');
   return whole.length > 420 ? whole.slice(0, 420).replace(/\s+\S*$/, '') + '…' : whole;
 }
+
+/** A description as it is read in the app: whole, up to `most` characters, and how it starts. */
+export const description = (body: string | null | undefined, most: number) => ({
+  body: withoutNotes(body || '').trim().slice(0, most),
+  summary: plainSummary(body || ''),
+});
 
 /** Finished checks by repository and commit, so a list that refreshes every minute doesn't ask for them each time. */
 const settledChecks = new Map<string, { at: number; checks: PullChecks }>();
@@ -306,8 +348,7 @@ export class GitHubRepositoryClient {
     if (row.state !== 'open') throw new Error('pull-not-open');
     return {
       pull: mapPull(repo.name, row),
-      body: withoutNotes(row.body || '').trim().slice(0, 60_000),
-      summary: pullSummary(row.body || ''),
+      ...description(row.body, 60_000),
       commits: row.commits ?? 0,
       additions: row.additions ?? 0,
       deletions: row.deletions ?? 0,
@@ -324,6 +365,11 @@ export class GitHubRepositoryClient {
     const data = await this.json<{ jobs: RemoteJob[] }>(path, signal);
     return data.jobs.map((job) => ({
       id: job.id, name: job.name, status: job.status, conclusion: job.conclusion,
+      startedAt: job.started_at ?? undefined, completedAt: job.completed_at ?? undefined,
+      steps: (job.steps || []).map((step) => ({
+        name: step.name, status: step.status ?? 'completed', conclusion: step.conclusion,
+        startedAt: step.started_at ?? undefined, completedAt: step.completed_at ?? undefined,
+      })),
       failedSteps: (job.steps || []).filter((step) => workflowFailed(step.conclusion)).map((step) => step.name),
     }));
   }

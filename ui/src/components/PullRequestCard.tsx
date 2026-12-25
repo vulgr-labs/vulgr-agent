@@ -1,12 +1,12 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Bot, Check, ChevronRight, Diff, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, ListChecks, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Spinner } from '@/components/ui/spinner.js';
 import type { PullChecks, PullDetail, RepositoryPull } from '../../../src/types/subchat.js';
-import { Markdown } from '../zeron/Markdown.js';
 import { parseGitDiff } from './DiffViewer.js';
 import { ChecksNote, laneStyle, mergeAdvice, Person } from './GitParts.js';
+import { CARD_EDGE, CARD_ROW, CARD_RULE, CardWaiting, Description, Fact, FACE, LINE, LINES, primaryButton, since, tintedButton, Unfold } from './RepositoryParts.js';
 import { ToolButton, ToolError, ToolIconButton } from './ToolParts.js';
 import { subchatError } from './subchatCopy.js';
 
@@ -20,56 +20,8 @@ export interface PullState {
   error?: string;
 }
 
-/** Height of the line, which is also the head of the card. */
-export const PULL_ROW = 64;
-/** The card's edge stands this far to the left of the face. */
-export const CARD_EDGE = 15;
-const FACE = 34;
 const MOST_FILES = 4;
 const BAR = 88;
-
-const UNFOLD: Transition = { type: 'spring', duration: 0.5, bounce: 0.14 };
-const LINES: Variants = { shown: { transition: { staggerChildren: 0.055, delayChildren: 0.06 } } };
-const LINE: Variants = { hidden: { opacity: 0, y: 10 }, shown: { opacity: 1, y: 0, transition: { type: 'spring', duration: 0.45, bounce: 0.1 } } };
-
-/** "1h ago" */
-function since(at: string | undefined, tr: boolean): string {
-  const minutes = Math.round((Date.now() - Date.parse(at ?? '')) / 60_000);
-  if (!Number.isFinite(minutes)) return '';
-  const say = new Intl.RelativeTimeFormat(tr ? 'tr' : 'en', { style: 'narrow', numeric: 'auto' });
-  if (minutes < 60) return say.format(-Math.max(minutes, 1), 'minute');
-  return minutes < 48 * 60 ? say.format(-Math.round(minutes / 60), 'hour') : say.format(-Math.round(minutes / 1440), 'day');
-}
-
-/** As tall as what is in it, and gliding there when that changes. */
-function Unfold({ open, onHeight, children }: { open: boolean; onHeight: (height: number) => void; children: React.ReactNode }) {
-  const inner = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number>();
-  const [kept, setKept] = useState(open);
-  const still = useReducedMotion();
-  if (open && !kept) setKept(true);
-  useLayoutEffect(() => {
-    const el = inner.current;
-    if (!el) return;
-    const measure = () => setHeight(el.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [kept]);
-  useEffect(() => { onHeight(open ? height ?? 0 : 0); }, [height, onHeight, open]);
-  return (
-    <motion.div
-      className="overflow-hidden"
-      initial={false}
-      animate={{ height: open ? height ?? 0 : 0 }}
-      transition={still ? { duration: 0 } : open ? UNFOLD : { type: 'spring', duration: 0.38, bounce: 0 }}
-      onAnimationComplete={() => { if (!open) setKept(false); }}
-    >
-      {kept && <div ref={inner} className={`transition-opacity duration-150 ${open ? '' : 'opacity-0'}`}>{children}</div>}
-    </motion.div>
-  );
-}
 
 /** Added and removed lines as two strokes; the longest stands for the file that changed most. */
 function ChangeBar({ add, del, most, delay }: { add: number; del: number; most: number; delay: number }) {
@@ -87,15 +39,6 @@ function ChangeBar({ add, del, most, delay }: { add: number; del: number; most: 
 
 const Added = ({ n }: { n: number }) => <span className="text-emerald-400 light:text-emerald-700">+{n}</span>;
 const Removed = ({ n }: { n: number }) => <span className="text-red-400 light:text-red-600">−{n}</span>;
-
-const Fact: React.FC<{ label: string; icon: React.ReactNode; title?: string; children: React.ReactNode }> = ({ label, icon, title, children }) => (
-  <div className="flex h-7 min-w-0 items-center">
-    <dt className="w-[86px] flex-shrink-0 text-zinc-500">{label}</dt>
-    <dd className="flex min-w-0 items-center gap-2 tabular-nums text-zinc-100 [&>svg]:size-[15px] [&>svg]:flex-shrink-0" title={title}>{icon}<span className="min-w-0 truncate">{children}</span></dd>
-  </div>
-);
-
-const primary = 'border-transparent bg-[#3b6fe6] text-white hover:bg-[#2f61d6] hover:text-white dark:border-transparent dark:bg-[#3b6fe6] dark:hover:bg-[#2f61d6]';
 
 /** The last line of the card: accept or send back, each asked about in the same place. */
 function Decision({ pull, base, checks, blocked, tr, canDelegate, onMerge, onMerged, onSendBack, onRead, onFix, onOpen }: {
@@ -179,7 +122,7 @@ function Decision({ pull, base, checks, blocked, tr, canDelegate, onMerge, onMer
           ) : step === 'merge' ? (
             <div role="alertdialog" aria-label={tr ? 'Birleştirmeyi onayla' : 'Confirm the merge'} className="flex w-full min-w-0 items-center gap-2">
               <span className="min-w-0 flex-1 text-zinc-300">{mergeAdvice(checks, tr)}{tr ? `Tek commit olarak ${base} dalına birleşsin mi?` : `Squash and merge into ${base}?`}</span>
-              <ToolButton autoFocus disabled={busy} onClick={() => void accept()} className={`h-8 px-3.5 ${primary}`}>{busy ? <Spinner /> : <GitMerge />}{tr ? 'Birleştir' : 'Merge'}</ToolButton>
+              <ToolButton autoFocus disabled={busy} onClick={() => void accept()} className={`h-8 px-3.5 ${primaryButton}`}>{busy ? <Spinner /> : <GitMerge />}{tr ? 'Birleştir' : 'Merge'}</ToolButton>
               <ToolButton disabled={busy} onClick={() => setStep('choose')} className="h-8 px-3.5">{tr ? 'Vazgeç' : 'Cancel'}</ToolButton>
             </div>
           ) : step === 'back' ? (
@@ -200,12 +143,12 @@ function Decision({ pull, base, checks, blocked, tr, canDelegate, onMerge, onMer
                 aria-label={tr ? 'Geri gönderme notu' : 'Note to send back'}
                 className="block max-h-32 min-h-8 min-w-0 flex-1 resize-none rounded-[8px] border border-[#5b8def] bg-fg/[0.03] px-2.5 py-[5.5px] text-[13px] leading-[19px] text-zinc-100 shadow-[0_0_0_3px_rgb(91_141_239/0.18)] outline-none [field-sizing:content] placeholder:text-zinc-500"
               />
-              <ToolButton disabled={busy || !note.trim()} onClick={() => void send()} className={`h-8 px-3.5 ${primary}`}>{busy && <Spinner />}{tr ? 'Gönder' : 'Send'}</ToolButton>
+              <ToolButton disabled={busy || !note.trim()} onClick={() => void send()} className={`h-8 px-3.5 ${primaryButton}`}>{busy && <Spinner />}{tr ? 'Gönder' : 'Send'}</ToolButton>
               <ToolButton disabled={busy} onClick={() => setStep('choose')} className="h-8 px-3.5">{tr ? 'Vazgeç' : 'Cancel'}</ToolButton>
             </>
           ) : (
             <>
-              <ToolButton disabled={!!blocked || !pull.sha} onClick={() => setStep('merge')} className={`h-8 px-3.5 ${primary}`}>{tr ? 'Kabul et' : 'Accept'}</ToolButton>
+              <ToolButton disabled={!!blocked || !pull.sha} onClick={() => setStep('merge')} className={`h-8 px-3.5 ${primaryButton}`}>{tr ? 'Kabul et' : 'Accept'}</ToolButton>
               <ToolButton ref={back} onClick={() => setStep('back')} className="h-8 px-3.5">{tr ? 'Geri gönder' : 'Send back'}</ToolButton>
               <span className="ml-auto flex h-8 items-center gap-0.5 text-zinc-400">
                 <ToolIconButton label={tr ? 'Değişiklikleri satır satır gör' : 'See the changes line by line'} onClick={onRead}><FileDiff size={15} /></ToolIconButton>
@@ -233,7 +176,6 @@ function Contents({ detail, base, checks, tr, onRead, ...decision }: {
   onFix: () => void;
   onOpen: (url: string) => void;
 }) {
-  const [whole, setWhole] = useState(false);
   const files = useMemo(() => parseGitDiff(detail.diff ?? '').sort((a, b) => b.additions + b.deletions - a.additions - a.deletions), [detail.diff]);
   // One file more than there is room for is shown rather than counted.
   const shown = files.length <= MOST_FILES + 1 ? files : files.slice(0, MOST_FILES);
@@ -245,23 +187,15 @@ function Contents({ detail, base, checks, tr, onRead, ...decision }: {
     : detail.mergeable === false
       ? tr ? `${base} ile çakışıyor; önce çakışmalar çözülmeli.` : `It conflicts with ${base}; those have to be solved first.`
       : '';
-  const rule = 'border-t border-fg/[0.08]';
 
   return (
     <motion.div variants={LINES} initial="hidden" animate="shown">
       {body && (
         <motion.div variants={LINE} className="pb-3">
-          {whole
-            ? <div className="max-h-52 select-text overflow-y-auto overscroll-contain pr-2"><Markdown>{body}</Markdown></div>
-            : <p className="line-clamp-3 select-text leading-[20px] text-zinc-300">{summary || (tr ? 'Açıklamada düz yazı yok.' : 'The description has no plain text.')}</p>}
-          {(body.length > summary.length + 40 || summary.length > 260) && (
-            <button type="button" onClick={() => setWhole(!whole)} className="mt-1 text-[12px] text-zinc-500 outline-none hover:text-zinc-200 focus-visible:underline">
-              {whole ? (tr ? 'Kısalt' : 'Show less') : (tr ? 'Tümünü oku' : 'Read all')}
-            </button>
-          )}
+          <Description body={body} summary={summary} tr={tr} />
         </motion.div>
       )}
-      <motion.ul variants={LINE} className={`${rule} py-1.5`} aria-label={tr ? 'Değişen dosyalar' : 'Changed files'}>
+      <motion.ul variants={LINE} className={`${CARD_RULE} py-1.5`} aria-label={tr ? 'Değişen dosyalar' : 'Changed files'}>
         {shown.map((file, i) => (
           <li key={file.filename}>
             <button type="button" onClick={() => onRead(file.filename)} title={file.filename} className="-mx-2 flex h-[30px] w-[calc(100%+16px)] items-center gap-3 rounded-[8px] px-2 text-left text-zinc-100 outline-none transition-colors hover:bg-fg/[0.05] focus-visible:bg-fg/[0.05]">
@@ -282,7 +216,7 @@ function Contents({ detail, base, checks, tr, onRead, ...decision }: {
         )}
         {!shown.length && rest <= 0 && <li className="flex h-[30px] items-center text-zinc-500">{tr ? 'Dosya değiştirmiyor' : 'Changes no files'}</li>}
       </motion.ul>
-      <motion.dl variants={LINE} className={`${rule} grid grid-cols-2 gap-x-6 py-2`}>
+      <motion.dl variants={LINE} className={`${CARD_RULE} grid grid-cols-2 gap-x-6 py-2`}>
         <Fact label={tr ? 'Kontroller' : 'Checks'} icon={<ListChecks className={!checks?.total ? 'text-zinc-500' : checks.failed ? 'text-red-400 light:text-red-600' : checks.done < checks.total ? 'text-amber-400 light:text-amber-600' : 'text-emerald-400 light:text-emerald-600'} />}>
           {!checks?.total ? (tr ? 'Yok' : 'None') : checks.failed
             ? `${checks.done - checks.failed}/${checks.total} · ${tr ? `${checks.failed} başarısız` : `${checks.failed} failed`}`
@@ -301,12 +235,6 @@ function Contents({ detail, base, checks, tr, onRead, ...decision }: {
     </motion.div>
   );
 }
-
-const Waiting = ({ tr }: { tr: boolean }) => (
-  <div role="status" aria-label={tr ? 'Pull request yükleniyor' : 'Loading the pull request'} className="animate-pulse space-y-3 pb-5 motion-reduce:animate-none [&>span]:block [&>span]:h-2.5 [&>span]:rounded-full [&>span]:bg-fg/[0.08]">
-    <span className="w-[82%]" /><span className="w-[58%]" /><span className="!mt-7 w-[44%]" /><span className="w-[52%]" /><span className="!mt-7 w-[70%]" /><span className="w-[64%]" />
-  </div>
-);
 
 export function PullRequestCard({ pull, base, color, left, open, aside, sentBack, checks, state, tr, canDelegate, onToggle, onNear, onRetry, onHeight, onMerge, onMerged, onSendBack, onRead, onFix, onOpen }: {
   pull: RepositoryPull;
@@ -355,8 +283,8 @@ export function PullRequestCard({ pull, base, color, left, open, aside, sentBack
       }`}
     >
       {/* Where its line arrives. */}
-      <span className={`absolute size-[10px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.75px] bg-popover transition-[border-color,opacity] duration-300 ${aside ? 'opacity-0' : ''}`} style={{ left: -0.5, top: PULL_ROW / 2 - 1, borderColor: open ? color : `color-mix(in srgb, ${color} 60%, var(--popover))` }} aria-hidden />
-      <header onPointerEnter={onNear} onClick={onToggle} className="flex cursor-default items-center gap-3" style={{ height: PULL_ROW - 2, paddingLeft: CARD_EDGE - 1 }}>
+      <span className={`absolute size-[10px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.75px] bg-popover transition-[border-color,opacity] duration-300 ${aside ? 'opacity-0' : ''}`} style={{ left: -0.5, top: CARD_ROW / 2 - 1, borderColor: open ? color : `color-mix(in srgb, ${color} 60%, var(--popover))` }} aria-hidden />
+      <header onPointerEnter={onNear} onClick={onToggle} className="flex cursor-default items-center gap-3" style={{ height: CARD_ROW - 2, paddingLeft: CARD_EDGE - 1 }}>
         <Person name={who} src={pull.avatar} size={FACE} className="ring-1 ring-fg/[0.12] ring-offset-2 ring-offset-popover" />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-[13px] font-medium text-zinc-100" title={pull.title}>{pull.title}</h3>
@@ -373,7 +301,7 @@ export function PullRequestCard({ pull, base, color, left, open, aside, sentBack
           onFocus={onNear}
           onClick={(e) => { e.stopPropagation(); onToggle(); }}
           style={laneStyle('#5b8def')}
-          className={`min-w-[70px] transition-colors duration-300 ${open || quiet ? '' : 'border-[color-mix(in_srgb,var(--lane)_30%,transparent)] bg-[color-mix(in_srgb,var(--lane)_16%,transparent)] text-[color-mix(in_srgb,var(--lane)_65%,var(--fg-overlay))] hover:bg-[color-mix(in_srgb,var(--lane)_26%,transparent)] hover:text-[color-mix(in_srgb,var(--lane)_50%,var(--fg-overlay))] dark:border-[color-mix(in_srgb,var(--lane)_30%,transparent)] dark:bg-[color-mix(in_srgb,var(--lane)_16%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--lane)_26%,transparent)]'}`}
+          className={`min-w-[70px] transition-colors duration-300 ${open || quiet ? '' : tintedButton}`}
         >
           {open ? (tr ? 'Kapat' : 'Close') : (tr ? 'İncele' : 'Review')}
         </ToolButton>
@@ -386,7 +314,7 @@ export function PullRequestCard({ pull, base, color, left, open, aside, sentBack
               ? <Contents detail={state.detail} base={base} checks={checks} tr={tr} canDelegate={canDelegate} onMerge={onMerge} onMerged={onMerged} onSendBack={onSendBack} onRead={onRead} onFix={onFix} onOpen={onOpen} />
               : state?.error
                 ? <div className="pb-4"><ToolError action={<ToolButton variant="ghost" onClick={onRetry}>{tr ? 'Yeniden dene' : 'Retry'}</ToolButton>}>{state.error}</ToolError></div>
-                : <Waiting tr={tr} />}
+                : <CardWaiting label={tr ? 'Pull request yükleniyor' : 'Loading the pull request'} />}
           </div>
         </Unfold>
       </div>

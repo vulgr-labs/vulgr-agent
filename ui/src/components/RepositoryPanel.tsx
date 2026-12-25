@@ -1,13 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { AlertCircle, CheckCircle2, ChevronRight, CircleDot, ExternalLink, FolderGit2, GitPullRequest, KeyRound, ListTodo, LoaderCircle, RefreshCw, Workflow } from 'lucide-react';
-import type { GitHubRepositoryStatus, LinearIssue, LinearStatus, PullChecks, PullDetail, RepositoryActivity, RepositoryPull, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
-import { workflowFailed } from '../../../src/types/subchat.js';
-import { TOOL_BODY, ToolBar, ToolButton, ToolEmpty, ToolError, ToolHeader, ToolIconButton, ToolList, ToolRow, ToolTabs, toolField } from './ToolParts.js';
-import { LANE_COLORS } from './GitParts.js';
+import { FolderGit2, RefreshCw } from 'lucide-react';
+import type { GitHubRepositoryStatus, PullChecks, PullDetail, RepositoryActivity, RepositoryPull, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
+import { ToolButton, ToolEmpty, ToolError, ToolIconButton } from './ToolParts.js';
+import { CHROME_ROW, DRAG, NO_DRAG, PanelCloseButton } from './WindowChrome.js';
+import { BranchChip, LANE_COLORS } from './GitParts.js';
+import { IssueTimeline } from './IssueTimeline.js';
+import { LinearTimeline, useLinear } from './LinearTimeline.js';
 import type { PullState } from './PullRequestCard.js';
 import { PullRequestReview } from './PullRequestReview.js';
 import { PullRequestTimeline } from './PullRequestTimeline.js';
+import { DeckTabs, RepositoryDeck, type Section, sectionName, type Tile, useScrolledPast } from './RepositoryDeck.js';
+import { pullKeys, RailEmpty, RowsWaiting, runState, since, useColors } from './RepositoryParts.js';
+import { RunTimeline } from './RunTimeline.js';
 import { subchatError } from './subchatCopy.js';
 
 /** Pull requests returned with a note, by repository, number and commit; new commits take them off the list. */
@@ -28,7 +34,7 @@ export function SubchatProfileSelect({ value, onChange, profiles, tr }: {
   return (
     <select
       aria-label={tr ? 'Subchat ajanı' : 'Subchat agent'}
-      className="h-[30px] max-w-[200px] rounded-[8px] border border-fg/[0.1] bg-popover px-2 text-[13px] text-zinc-200 outline-none focus-visible:border-fg/[0.25]"
+      className="h-[28px] max-w-[180px] rounded-[8px] border border-fg/[0.1] bg-popover px-2 text-[13px] text-zinc-200 outline-none focus-visible:border-fg/[0.25]"
       value={value} onChange={(event) => onChange(event.target.value)}
     >
       <option value="">{tr ? 'Varsayılan ajan' : 'Default agent'}</option>
@@ -37,225 +43,24 @@ export function SubchatProfileSelect({ value, onChange, profiles, tr }: {
   );
 }
 
-const statusLabels: Record<string, [string, string]> = {
-  success: ['Başarılı', 'Passed'],
-  failure: ['Başarısız', 'Failed'],
-  timed_out: ['Zaman aşımı', 'Timed out'],
-  startup_failure: ['Başlatma hatası', 'Startup failure'],
-  in_progress: ['Çalışıyor', 'Running'],
-  queued: ['Kuyrukta', 'Queued'],
-  completed: ['Tamamlandı', 'Completed'],
-  action_required: ['Eylem gerekli', 'Action required'],
-  cancelled: ['İptal edildi', 'Cancelled'],
-  skipped: ['Atlandı', 'Skipped'],
-  neutral: ['Nötr', 'Neutral'],
-  waiting: ['Bekliyor', 'Waiting'],
-  pending: ['Bekliyor', 'Pending'],
-  stale: ['Güncel değil', 'Stale'],
-};
-
-const when = (date: string, tr: boolean) => new Date(date).toLocaleString(tr ? 'tr' : 'en', { dateStyle: 'medium', timeStyle: 'short' });
-/** The number before a title, quieter than the title. */
-const Tag = ({ children }: { children: React.ReactNode }) => <span className="mr-1.5 text-zinc-500">{children}</span>;
-
-function RunStatus({ status, conclusion, tr }: { status: string; conclusion: string | null; tr: boolean }) {
-  const label = statusLabels[conclusion || status]?.[tr ? 0 : 1] || (conclusion || status).replaceAll('_', ' ');
-  const icon = conclusion === 'success'
-    ? <CheckCircle2 size={15} className="text-emerald-500" />
-    : workflowFailed(conclusion) || conclusion === 'action_required'
-      ? <AlertCircle size={15} className="text-rose-500" />
-      : status === 'in_progress'
-        ? <LoaderCircle size={15} className="animate-spin text-amber-500 motion-reduce:animate-none" />
-        : <CircleDot size={15} className={conclusion ? 'text-fg/50' : 'text-amber-500'} />;
-  return <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-zinc-400">{icon}{label}</span>;
-}
-
-function GitHubLink({ url, tr }: { url: string; tr: boolean }) {
-  return (
-    <ToolIconButton label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => void window.warpApi.openGitHubProfile(url)}>
-      <ExternalLink size={14} />
-    </ToolIconButton>
-  );
-}
-
-function WorkflowRow({ run, cwd, repository, tr, canDelegate, delegate }: {
-  run: WorkflowRun;
-  cwd: string;
-  repository: string;
-  tr: boolean;
-  canDelegate: boolean;
-  delegate: Delegate;
-}) {
-  const [open, setOpen] = useState(false);
-  const [jobs, setJobs] = useState<WorkflowJob[] | null>(null);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    setError('');
-    void window.warpApi.getWorkflowJobs({ cwd, repository, runId: run.id, attempt: run.attempt })
-      .then((items: WorkflowJob[]) => { if (active) setJobs(items); })
-      .catch((err: unknown) => { if (active) setError(subchatError(err, tr)); });
-    return () => { active = false; };
-  }, [cwd, repository, run.id, run.attempt, run.status, open, reload, tr]);
-  const send = (job?: WorkflowJob) => delegate({
-    kind: 'workflow', repository, runId: run.id, attempt: run.attempt, jobId: job?.id,
-  }, 'CI #' + run.number, run.name + (job ? ' · ' + job.name : ''));
-
-  return (
-    <li>
-      <ToolRow
-        title={
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 text-left outline-none focus-visible:underline">
-            <ChevronRight size={14} className={'shrink-0 text-zinc-500 transition-transform ' + (open ? 'rotate-90' : '')} />
-            <span className="min-w-0 truncate"><Tag>#{run.number}</Tag>{run.name}</span>
-          </button>
-        }
-        note={<span className="truncate pl-[22px]">{run.branch || 'HEAD'} · {run.sha.slice(0, 7)} · {when(run.updatedAt, tr)}</span>}
-      >
-        <RunStatus status={run.status} conclusion={run.conclusion} tr={tr} />
-        {canDelegate && workflowFailed(run.conclusion) && <ToolButton onClick={() => send()}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
-        <GitHubLink url={run.url} tr={tr} />
-      </ToolRow>
-      {open && (
-        <div className="border-t border-fg/[0.07] bg-fg/[0.02] py-1 pl-[34px] pr-3 text-[12px] text-zinc-400">
-          {error ? (
-            <div className="flex items-center justify-between gap-2 py-1">
-              <span role="alert">{error}</span>
-              <ToolButton variant="ghost" onClick={() => setReload((n) => n + 1)}>{tr ? 'Yeniden dene' : 'Retry'}</ToolButton>
-            </div>
-          ) : !jobs ? <p role="status" className="py-1.5">{tr ? 'CI işleri yükleniyor…' : 'Loading jobs…'}</p>
-            : !jobs.length ? <p className="py-1.5">{tr ? 'Henüz bir CI işi yok.' : 'No jobs yet.'}</p>
-              : (
-                <ul>
-                  {jobs.map((job) => (
-                    <li key={job.id} className="flex min-h-[32px] flex-wrap items-center gap-2 py-1">
-                      <div className="min-w-36 flex-1">
-                        <div className="break-words text-zinc-200">{job.name}</div>
-                        {!!job.failedSteps.length && <div className="break-words text-red-400 light:text-red-600">{job.failedSteps.join(' · ')}</div>}
-                      </div>
-                      <RunStatus status={job.status} conclusion={job.conclusion} tr={tr} />
-                      {canDelegate && workflowFailed(job.conclusion) && <ToolButton variant="ghost" onClick={() => send(job)}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function LinearPanel({ tr, canDelegate, delegate }: { tr: boolean; canDelegate: boolean; delegate: Delegate }) {
-  const [status, setStatus] = useState<LinearStatus | null>(null);
-  const [issues, setIssues] = useState<LinearIssue[] | null>(null);
-  const [key, setKey] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    void window.warpApi.getLinearStatus().then((next: LinearStatus) => { if (active) setStatus(next); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    if (!status?.connected) return;
-    let active = true;
-    setError('');
-    void window.warpApi.getLinearIssues()
-      .then((items: LinearIssue[]) => { if (active) setIssues(items); })
-      .catch((err: unknown) => { if (active) setError(subchatError(err, tr)); });
-    return () => { active = false; };
-  }, [status?.connected, refresh, tr]);
-
-  const connect = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      setStatus(await window.warpApi.connectLinear(key.trim()));
-      setKey('');
-    } catch (err) {
-      setError(subchatError(err, tr));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const disconnect = async () => {
-    setStatus(await window.warpApi.disconnectLinear());
-    setIssues(null);
-  };
-
-  if (!status) return <ToolEmpty title={tr ? 'Linear yükleniyor…' : 'Loading Linear…'} />;
-  if (!status.connected) {
-    return (
-      <form className="mx-auto max-w-md space-y-3 py-8" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-        <div>
-          <p className="text-zinc-100">{tr ? 'Linear’ı bağla' : 'Connect Linear'}</p>
-          <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
-            {tr
-              ? 'Sana atanmış Linear işlerini görmek ve ajana devretmek için bir Linear kişisel API anahtarı ekle. Anahtar bu bilgisayarın anahtar zincirinde saklanır.'
-              : 'Add a Linear personal API key to see the issues assigned to you and hand them to an agent. The key stays in this computer’s keychain.'}
-          </p>
-        </div>
-        <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(event) => setKey(event.target.value)}
-          placeholder="lin_api_…" aria-label={tr ? 'Linear API anahtarı' : 'Linear API key'} className={toolField} />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <ToolButton variant="ghost" className="-ml-2.5 text-zinc-400" onClick={() => void window.warpApi.openGitHubProfile('https://linear.app/settings/account/security')}>
-            <ExternalLink />{tr ? 'Linear’da anahtar oluştur' : 'Create a key in Linear'}
-          </ToolButton>
-          <ToolButton type="submit" variant="default" disabled={busy || !key.trim()}>
-            <KeyRound />{busy ? (tr ? 'Kontrol ediliyor…' : 'Checking…') : (tr ? 'Bağlan' : 'Connect')}
-          </ToolButton>
-        </div>
-        {error && <ToolError>{error}</ToolError>}
-      </form>
-    );
-  }
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-zinc-500">
-        <span>{tr ? 'Bağlı hesap: ' : 'Connected as '}{status.user}</span>
-        <span className="flex gap-1">
-          <ToolButton variant="ghost" onClick={() => setRefresh((n) => n + 1)}><RefreshCw />{tr ? 'İşleri yenile' : 'Refresh issues'}</ToolButton>
-          <ToolButton variant="ghost" onClick={() => void disconnect()}>{tr ? 'Bağlantıyı kes' : 'Disconnect'}</ToolButton>
-        </span>
-      </div>
-      {error && <ToolError>{error}</ToolError>}
-      {!issues && !error && <ToolEmpty title={tr ? 'İşler yükleniyor…' : 'Loading issues…'} />}
-      {issues && !issues.length && <ToolEmpty icon={<ListTodo />} title={tr ? 'Sana atanmış açık iş yok' : 'No open issues assigned to you'} />}
-      {issues && !!issues.length && (
-        <ToolList>
-          {issues.map((issue) => (
-            <li key={issue.identifier}>
-              <ToolRow title={<><Tag>{issue.identifier}</Tag>{issue.title}</>} note={<span>{issue.state} · {when(issue.updatedAt, tr)}</span>}>
-                {canDelegate && <ToolButton onClick={() => delegate(
-                  { kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title,
-                )}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
-                <ToolIconButton label={tr ? 'Linear’da aç' : 'Open in Linear'} onClick={() => void window.warpApi.openGitHubProfile(issue.url)}>
-                  <ExternalLink size={14} />
-                </ToolIconButton>
-              </ToolRow>
-            </li>
-          ))}
-        </ToolList>
-      )}
-    </div>
-  );
-}
-
-export function RepositoryPanel({ cwd, profiles, tr, canDelegate, working, onDelegate, onCreatePull }: {
+/**
+ * The project's repository, in the window's main panel: its parts as live pictures along the top, and
+ * the one that is chosen as a list on the line that comes down from it.
+ */
+export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working, onDelegate, onCreatePull, onClose }: {
   cwd: string;
   profiles: SubchatProfile[];
   tr: boolean;
+  /** Window buttons and the sidebar's switch, while the sidebar is hidden. */
+  lead?: React.ReactNode;
   canDelegate: boolean;
   /** Agents at work on the project right now. */
   working: number;
   onDelegate: Delegate;
   onCreatePull?: () => void;
+  onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'pulls' | 'workflows' | 'issues' | 'linear'>('pulls');
+  const [tab, setTab] = useState<Section>('pulls');
   const [activity, setActivity] = useState<RepositoryActivity | null>(null);
   const [checks, setChecks] = useState<Record<string, PullChecks>>({});
   /** The pull request whose card is open, and the one whose changes fill the window. */
@@ -263,9 +68,14 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, working, onDel
   const [reading, setReading] = useState<{ pull: RepositoryPull; file?: string } | null>(null);
   const [details, setDetails] = useState<Record<number, PullState>>({});
   const [mergedCount, setMergedCount] = useState(merged.size);
+  const [openRun, setOpenRun] = useState<number | null>(null);
+  const [openIssue, setOpenIssue] = useState<number | null>(null);
+  const [openLinear, setOpenLinear] = useState<string | null>(null);
   const [profileId, setProfileId] = useState('');
   const [snapshot, setSnapshot] = useState<GitHubRepositoryStatus | null>(null);
   const [error, setError] = useState('');
+  /** The project isn't on GitHub, which is no fault. */
+  const [elsewhere, setElsewhere] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
@@ -282,9 +92,9 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, working, onDel
         .then((next: RepositoryActivity) => { if (active) setActivity(next); }, () => {});
       try {
         const next: GitHubRepositoryStatus = await window.warpApi.getRepositoryStatus(cwd);
-        if (active) { setSnapshot(next); setError(''); }
+        if (active) { setSnapshot(next); setError(''); setElsewhere(false); }
       } catch (err) {
-        if (active) setError(subchatError(err, tr));
+        if (active) { setError(subchatError(err, tr)); setElsewhere(/no-github-remote|not-a-git-repository/.test(String(err))); }
       } finally {
         loading = false;
         if (active) setLoading(false);
@@ -313,14 +123,14 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, working, onDel
   }, [activity, mergedCount, repository]);
   const heads = useMemo(() => pulls.flatMap((pull) => pull.sha ?? []).join(' '), [pulls]);
   useEffect(() => {
-    if (tab !== 'pulls' || !heads || !repository) return;
+    if (!heads || !repository) return;
     let active = true;
     const load = () => void window.warpApi.getPullChecks({ cwd, repository, shas: heads.split(' ') })
       .then((next: Record<string, PullChecks>) => { if (active) setChecks(next); }, () => {});
     load();
     const timer = window.setInterval(load, 30_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [cwd, heads, refresh, repository, tab]);
+  }, [cwd, heads, refresh, repository]);
 
   const delegate = useCallback<Delegate>((source, title, summary) => {
     onDelegate(source, title, summary, profiles.find((item) => item.id === profileId));
@@ -383,90 +193,148 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, working, onDel
     });
   }, [canDelegate, cwd, fixPull, repository, returnKey, tr]);
   const readPull = useCallback((pull: RepositoryPull, file?: string) => setReading({ pull, file }), []);
-  const section = tab === 'linear' ? undefined : snapshot?.[tab];
-  const problem = tab === 'linear' ? '' : error || (section?.error ? subchatError(section.error, tr) : '');
-  const empty = {
-    workflows: tr ? 'GitHub Actions çalıştırması yok' : 'No GitHub Actions runs',
-    issues: tr ? 'Açık issue yok' : 'No open issues',
-    pulls: '',
-    linear: '',
-  }[tab];
-  const { current, base } = activity ?? {};
-  const canCreate = !!onCreatePull && !!repository && !!current && !!base && current !== base && !pulls.some((pull) => pull.branch === current);
+  const fixRun = useCallback((run: WorkflowRun, job?: WorkflowJob) => {
+    if (repository) delegate({ kind: 'workflow', repository, runId: run.id, attempt: run.attempt, jobId: job?.id }, 'CI #' + run.number, run.name + (job ? ' · ' + job.name : ''));
+  }, [delegate, repository]);
+  const linear = useLinear(refresh, tr);
+  const { current } = activity ?? {};
+  const base = activity?.base ?? 'main';
+  const canCreate = !!onCreatePull && !!repository && !!current && !!activity?.base && current !== base && !pulls.some((pull) => pull.branch === current);
 
-  if (reading && repository) {
-    return (
-      <PullRequestReview pull={reading.pull} file={reading.file} state={details[reading.pull.number]} checks={reading.pull.sha ? checks[reading.pull.sha] : undefined} tr={tr}
-        canDelegate={canDelegate} onRetry={retryDetail} onMerge={merge} onMerged={afterMerge} onFix={fixPull} onOpen={openUrl} onBack={back} />
-    );
-  }
+  // A branch has one colour in all of the lists.
+  const colorsFor = useColors();
+  const colorOf = useMemo(() => {
+    const keys = pullKeys(pulls, base);
+    const colors = colorsFor(keys.slice(0, LANE_COLORS.length));
+    return (pull: RepositoryPull, i: number) => colors.get(keys[pulls.indexOf(pull)]) ?? LANE_COLORS[i % LANE_COLORS.length];
+  }, [base, colorsFor, pulls]);
 
+  // Escape leaves the page once no card, question or menu is open; those take the key before it gets here.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[data-row-menu], [role="dialog"], [role="listbox"]') && !(event.target as Element).closest?.('input, textarea')) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const deck = useRef<HTMLDivElement>(null);
+  const past = useScrolledPast(deck, !reading && !!cwd);
+  const show = useCallback((section: Section) => {
+    setReading(null);
+    setTab(section);
+    // From the header the pictures stay out of sight, and the list starts at its top.
+    const el = scroller.current;
+    if (el && deck.current && el.scrollTop > deck.current.offsetHeight) el.scrollTop = deck.current.offsetHeight;
+  }, []);
+
+  const runs = snapshot?.workflows.items ?? [];
+  const issues = useMemo(() => [...(snapshot?.issues.items ?? [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [snapshot]);
+  const problemOf = (section: Exclude<Section, 'linear'>) => error || (snapshot?.[section].error ? subchatError(snapshot[section].error!, tr) : '');
+
+  const tiles = useMemo((): Tile[] => {
+    const asking = tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…';
+    const unread = elsewhere ? (tr ? 'GitHub’a bağlı değil' : 'Not on GitHub') : tr ? 'Okunamadı' : 'Couldn’t be read';
+    const wait = (section: Exclude<Section, 'linear'>) => (error || snapshot?.[section].error ? unread : !snapshot ? asking : '');
+    const failing = pulls.filter((pull) => pull.sha && checks[pull.sha]?.failed).length;
+    const checking = pulls.filter((pull) => { const state = pull.sha ? checks[pull.sha] : undefined; return !!state && state.done < state.total; }).length;
+    const busy = runs.filter((run) => !run.conclusion).length;
+    const over = runs.filter((run) => ['passed', 'failed'].includes(runState(run.status, run.conclusion)));
+    const passed = over.length ? Math.round((over.filter((run) => run.conclusion === 'success').length / over.length) * 100) : null;
+    const last = over[0] && runState(over[0].status, over[0].conclusion);
+    const started = linear.issues?.filter((issue) => issue.stateType === 'started').length ?? 0;
+    return [
+      {
+        id: 'pulls', count: snapshot && !wait('pulls') ? String(pulls.length) : undefined, countLabel: tr ? `${pulls.length} açık` : `${pulls.length} open`,
+        note: wait('pulls') || (failing ? (tr ? `${failing} tanesinde kontrol düştü` : `${failing} with failing checks`) : checking ? (tr ? `${checking} tanesinde kontroller sürüyor` : `${checking} still being checked`)
+          : pulls.length ? (tr ? 'Hepsi incelenmeyi bekliyor' : 'All waiting for review') : (tr ? 'Bekleyen yok' : 'Nothing waiting')),
+        tone: failing ? 'bad' : checking ? 'busy' : undefined,
+      },
+      {
+        id: 'workflows', count: passed === null ? undefined : tr ? `%${passed}` : `${passed}%`, countLabel: passed === null ? undefined : tr ? `yüzde ${passed} geçti` : `${passed} percent passed`,
+        note: wait('workflows') || (busy ? (tr ? `${busy} tanesi çalışıyor` : `${busy} running now`) : last ? (last === 'failed' ? (tr ? 'Son çalıştırma başarısız' : 'The last run failed') : (tr ? 'Son çalıştırma geçti' : 'The last run passed')) : (tr ? 'Henüz çalıştırma yok' : 'No runs yet')),
+        tone: busy ? 'busy' : last === 'failed' ? 'bad' : undefined,
+      },
+      {
+        id: 'issues', count: snapshot && !wait('issues') ? String(issues.length) : undefined, countLabel: tr ? `${issues.length} açık` : `${issues.length} open`,
+        note: wait('issues') || (issues.length ? (tr ? `En yenisi ${since(issues[0].createdAt, tr)}` : `Newest ${since(issues[0].createdAt, tr)}`) : (tr ? 'Açık issue yok' : 'None open')),
+      },
+      {
+        id: 'linear', count: linear.issues ? String(linear.issues.length) : undefined, countLabel: linear.issues ? (tr ? `${linear.issues.length} iş` : `${linear.issues.length} issues`) : undefined,
+        note: linear.error && linear.status?.connected ? (tr ? 'Okunamadı' : 'Couldn’t be read') : !linear.status?.connected ? (linear.status ? (tr ? 'Bağlamak için tıkla' : 'Click to connect') : '')
+          : !linear.issues ? (tr ? 'Linear’a soruluyor…' : 'Asking Linear…') : started ? (tr ? `${started} tanesi sürüyor` : `${started} in progress`) : linear.issues.length ? (tr ? 'Başlanan yok' : 'None started') : (tr ? 'Sana atanan yok' : 'None assigned'),
+      },
+    ];
+  }, [checks, elsewhere, error, issues, linear, pulls, runs, snapshot, tr]);
+
+  const problem = tab === 'linear' ? '' : problemOf(tab);
+  const name = (repository ?? cwd).split(/[\\/]/).pop();
   return (
-    <>
-      <ToolHeader
-        icon={<FolderGit2 />}
-        title={(repository ?? cwd).split(/[\\/]/).pop() || (tr ? 'Depo' : 'Repository')}
-        detail={[repository || cwd || (tr ? 'Proje seçilmedi' : 'No project selected'), snapshot?.branch ?? current].filter(Boolean).join(' · ')}
-        closeLabel={tr ? 'Kapat' : 'Close'}
-      >
-        {working > 0 && (
-          <span className="mr-1 flex flex-shrink-0 items-center gap-2 text-[12px] text-zinc-400">
-            <span className="flex gap-1" aria-hidden>
-              {LANE_COLORS.slice(0, Math.min(working, 5)).map((color) => <span key={color} className="size-1.5 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: color }} />)}
+    // The lists cover what passes behind them in the colour of what they lie on: here the panel's own.
+    <div data-repository className="@container flex h-full min-h-0 flex-col text-[13px]" style={{ '--popover': 'var(--base-app)' } as React.CSSProperties}>
+      <header className={`${CHROME_ROW} flex flex-shrink-0 items-center justify-between gap-4 pr-3 ${lead ? '' : 'pl-5'}`} style={DRAG}>
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
+          {lead}
+          <h1 className="min-w-0 truncate font-medium text-zinc-100" title={repository ?? cwd}>{name || (tr ? 'Depo' : 'Repository')}</h1>
+          {current && <span className="hidden min-w-0 @2xl:flex"><BranchChip name={current} icon color={current === base ? undefined : colorsFor([current]).get(current)} className="!max-w-[180px]" /></span>}
+        </span>
+        <span className="flex flex-shrink-0 justify-center" style={NO_DRAG}>
+          <AnimatePresence>{past && <DeckTabs section={tab} tiles={tiles} tr={tr} onSection={show} />}</AnimatePresence>
+        </span>
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-2" style={NO_DRAG}>
+          {working > 0 && (
+            <span className="flex min-w-0 items-center gap-2 text-[12px] text-zinc-400">
+              <span className="flex gap-1" aria-hidden>
+                {LANE_COLORS.slice(0, Math.min(working, 5)).map((color) => <span key={color} className="size-1.5 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: color }} />)}
+              </span>
+              <span className="truncate">{tr ? `${working} ajan çalışıyor` : `${working} ${working === 1 ? 'agent' : 'agents'} working`}</span>
             </span>
-            {tr ? `${working} ajan çalışıyor` : `${working} ${working === 1 ? 'agent' : 'agents'} working`}
-          </span>
+          )}
+          {canDelegate && !!profiles.length && <SubchatProfileSelect value={profileId} onChange={setProfileId} profiles={profiles} tr={tr} />}
+          <ToolIconButton label={tr ? 'Yenile' : 'Refresh'} disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
+            <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />
+          </ToolIconButton>
+          <PanelCloseButton label={tr ? 'Depoyu kapat' : 'Close repository'} run={onClose} />
+        </span>
+      </header>
+      {!cwd ? <ToolEmpty icon={<FolderGit2 />} title={tr ? 'Proje seçilmedi' : 'No project selected'} hint={tr ? 'Kenar çubuğundan bir proje seçince deposu burada açılır.' : 'Pick a project in the sidebar to see its repository here.'} />
+        : reading && repository ? (
+          <PullRequestReview pull={reading.pull} file={reading.file} state={details[reading.pull.number]} checks={reading.pull.sha ? checks[reading.pull.sha] : undefined} tr={tr}
+            canDelegate={canDelegate} onRetry={retryDetail} onMerge={merge} onMerged={afterMerge} onFix={fixPull} onOpen={openUrl} onBack={back} />
+        ) : (
+          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-12 pt-2 [scrollbar-gutter:stable]">
+            <div className="mx-auto max-w-[1080px]">
+              <div ref={deck}>
+                <RepositoryDeck section={tab} tiles={tiles} pulls={pulls} checks={checks} runs={runs} issues={issues} linear={linear} colorOf={colorOf} tr={tr} onSection={show}
+                  onPull={(pull) => { show('pulls'); showPull(pull); }}
+                  onRun={(run) => { show('workflows'); setOpenRun(run.id); }}
+                  onIssue={(issue) => { show('issues'); setOpenIssue(issue.number); }} />
+              </div>
+              <section key={tab} aria-label={sectionName(tab, tr)}>
+                {tab === 'linear' ? (
+                  <LinearTimeline linear={linear} open={openLinear} tr={tr} canDelegate={canDelegate} onOpenIssue={setOpenLinear} onOpen={openUrl}
+                    onDelegate={(issue) => delegate({ kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title)} />
+                ) : tab === 'pulls' && shownActivity ? (
+                  <PullRequestTimeline activity={shownActivity} pulls={pulls} checks={checks} repository={repository} colorsFor={colorsFor} tr={tr} canDelegate={canDelegate}
+                    problem={problem || (!snapshot ? (tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…') : undefined)}
+                    open={openPull} states={details} sentBack={isReturned} onOpenPull={showPull} onNear={readDetail} onRetry={retryDetail}
+                    onMerge={merge} onMerged={afterMerge} onSendBack={sendBack} onRead={readPull} onFix={fixPull} onOpen={openUrl} onCreate={canCreate ? onCreatePull : undefined} />
+                ) : elsewhere ? (
+                  <RailEmpty title={tr ? 'Bu proje GitHub’a bağlı değil' : 'This project isn’t on GitHub'} hint={tr ? 'Projeye bir GitHub uzak deposu eklediğinde burası dolar.' : 'Add a GitHub remote to the project and this fills up.'} />
+                ) : problem ? (
+                  <div className="pt-4"><ToolError action={<ToolButton variant="ghost" onClick={() => setRefresh((count) => count + 1)}>{tr ? 'Yeniden dene' : 'Retry'}</ToolButton>}>{problem}</ToolError></div>
+                ) : !snapshot ? <RowsWaiting label={tr ? 'Depo durumu yükleniyor' : 'Loading the repository'} />
+                  : tab === 'workflows' ? (
+                    <RunTimeline runs={runs} base={base} cwd={cwd} repository={snapshot.repository} open={openRun} colorsFor={colorsFor} tr={tr} canDelegate={canDelegate} onOpenRun={setOpenRun} onFix={fixRun} onOpen={openUrl} />
+                  ) : tab === 'issues' ? (
+                    <IssueTimeline issues={issues} open={openIssue} tr={tr} canDelegate={canDelegate} onOpenIssue={setOpenIssue} onOpen={openUrl}
+                      onDelegate={(issue) => delegate({ kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title)} />
+                  ) : null}
+              </section>
+            </div>
+          </div>
         )}
-        <ToolIconButton label={tr ? 'Yenile' : 'Refresh'} disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
-          <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />
-        </ToolIconButton>
-      </ToolHeader>
-      <ToolBar>
-        <ToolTabs
-          label={tr ? 'Depo görünümleri' : 'Repository views'}
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { id: 'pulls', label: tr ? 'Pull request’ler' : 'Pull requests', icon: <GitPullRequest /> },
-            { id: 'workflows', label: 'CI/CD', icon: <Workflow /> },
-            { id: 'issues', label: tr ? 'Issue’lar' : 'Issues', icon: <CircleDot /> },
-            { id: 'linear', label: 'Linear', icon: <ListTodo /> },
-          ]}
-        />
-        {canDelegate && <SubchatProfileSelect value={profileId} onChange={setProfileId} profiles={profiles} tr={tr} />}
-      </ToolBar>
-      <div className={TOOL_BODY}>
-        {tab === 'linear' && <LinearPanel tr={tr} canDelegate={canDelegate} delegate={delegate} />}
-        {problem && !(tab === 'pulls' && activity) && <div className="mb-3"><ToolError>{problem}</ToolError></div>}
-        {tab !== 'linear' && !snapshot && loading && !(tab === 'pulls' && activity) && <ToolEmpty title={tr ? 'Depo durumu yükleniyor…' : 'Loading repository status…'} />}
-        {section && !section.error && !section.items.length && tab !== 'pulls' && <ToolEmpty title={empty} />}
-        {tab === 'pulls' && shownActivity && (
-          <PullRequestTimeline activity={shownActivity} pulls={pulls} checks={checks} repository={repository} tr={tr} canDelegate={canDelegate}
-            problem={problem || (!snapshot ? (tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…') : undefined)}
-            open={openPull} states={details} sentBack={isReturned} onOpenPull={showPull} onNear={readDetail} onRetry={retryDetail}
-            onMerge={merge} onMerged={afterMerge} onSendBack={sendBack} onRead={readPull} onFix={fixPull} onOpen={openUrl} onCreate={canCreate ? onCreatePull : undefined} />
-        )}
-        {snapshot && tab === 'workflows' && !!snapshot.workflows.items.length && (
-          <ToolList>
-            {snapshot.workflows.items.map((run) => <WorkflowRow key={run.id + ':' + run.attempt} run={run} cwd={cwd}
-              repository={snapshot.repository} canDelegate={canDelegate} tr={tr} delegate={delegate} />)}
-          </ToolList>
-        )}
-        {snapshot && tab === 'issues' && !!snapshot.issues.items.length && (
-          <ToolList>
-            {snapshot.issues.items.map((issue) => (
-              <li key={issue.number}>
-                <ToolRow title={<><Tag>#{issue.number}</Tag>{issue.title}</>} note={<span>{when(issue.updatedAt, tr)}</span>}>
-                  {canDelegate && <ToolButton onClick={() => delegate(
-                    { kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title,
-                  )}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
-                  <GitHubLink url={issue.url} tr={tr} />
-                </ToolRow>
-              </li>
-            ))}
-          </ToolList>
-        )}
-      </div>
-    </>
+    </div>
   );
 }

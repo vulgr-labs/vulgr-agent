@@ -116,12 +116,31 @@ export interface RepositoryActivity {
   commits: ActivityCommit[];
 }
 
+/** A label as its owner made it; `color` is six hex digits after a #. */
+export interface IssueLabel {
+  name: string;
+  color?: string;
+}
+
 /** Linear issue assigned to the signed-in Linear user. */
 export interface LinearIssue {
   identifier: string;
   title: string;
   state: string;
+  /** Linear's kind of state, the same in every team: triage, backlog, unstarted or started. */
+  stateType: string;
+  stateColor?: string;
+  /** Where the state stands among its team's. */
+  statePosition: number;
   team: string;
+  /** 1 (urgent) to 4 (low); 0 without one. */
+  priority: number;
+  project?: string;
+  labels: IssueLabel[];
+  body: string;
+  /** How the description starts, as plain text. */
+  summary: string;
+  createdAt: string;
   updatedAt: string;
   url: string;
 }
@@ -134,6 +153,15 @@ export interface LinearStatus {
 export interface RepositoryIssue {
   number: number;
   title: string;
+  author?: string;
+  avatar?: string;
+  labels: IssueLabel[];
+  assignees: string[];
+  comments: number;
+  body: string;
+  /** How the description starts, as plain text. */
+  summary: string;
+  createdAt: string;
   updatedAt: string;
   url: string;
 }
@@ -143,12 +171,28 @@ export interface WorkflowRun {
   number: number;
   attempt: number;
   name: string;
+  /** What it ran for: the commit's or the pull request's title. */
+  title: string;
+  /** What started it, as GitHub names it: push, pull_request, schedule and so on. */
+  event: string;
+  author?: string;
+  avatar?: string;
   branch: string | null;
   sha: string;
   status: string;
   conclusion: string | null;
+  startedAt: string;
+  /** Once it is over, when that was. */
   updatedAt: string;
   url: string;
+}
+
+export interface WorkflowStep {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt?: string;
+  completedAt?: string;
 }
 
 export interface WorkflowJob {
@@ -156,6 +200,9 @@ export interface WorkflowJob {
   name: string;
   status: string;
   conclusion: string | null;
+  startedAt?: string;
+  completedAt?: string;
+  steps: WorkflowStep[];
   failedSteps: string[];
 }
 

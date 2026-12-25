@@ -1,8 +1,10 @@
 import type { LinearIssue } from '../types/subchat.js';
-import { safeGitHubContext } from './githubRepository.js';
+import { description, labelColor, safeGitHubContext } from './githubRepository.js';
 
 const API = 'https://api.linear.app/graphql';
 const PAGE_SIZE = 25;
+/** How much of an issue's description comes with the list. */
+const BODY_CHARS = 20_000;
 
 /** Linear issue identifiers look like ENG-123. */
 export function validLinearIdentifier(identifier: unknown): identifier is string {
@@ -19,17 +21,23 @@ interface RemoteIssue {
   title: string;
   url: string;
   updatedAt: string;
+  createdAt?: string;
   description?: string | null;
-  state?: { name: string } | null;
+  priority?: number;
+  state?: { name: string; type?: string; color?: string; position?: number } | null;
   team?: { key: string } | null;
-  labels?: { nodes: Array<{ name: string }> };
+  project?: { name: string } | null;
+  labels?: { nodes: Array<{ name: string; color?: string }> };
   comments?: { nodes: Array<{ body: string; user?: { name: string } | null }> };
 }
 
 function mapIssue(row: RemoteIssue): LinearIssue {
   return {
-    identifier: row.identifier, title: row.title, state: row.state?.name || '', team: row.team?.key || '',
-    updatedAt: row.updatedAt, url: row.url,
+    identifier: row.identifier, title: row.title,
+    state: row.state?.name || '', stateType: row.state?.type || '', stateColor: labelColor(row.state?.color), statePosition: row.state?.position ?? 0,
+    team: row.team?.key || '', priority: row.priority ?? 0, project: row.project?.name,
+    labels: (row.labels?.nodes ?? []).map(({ name, color }) => ({ name, color: labelColor(color) })),
+    ...description(row.description, BODY_CHARS), createdAt: row.createdAt ?? row.updatedAt, updatedAt: row.updatedAt, url: row.url,
   };
 }
 
@@ -64,7 +72,11 @@ export class LinearClient {
     const data = await this.query<{ viewer: { assignedIssues: { nodes: RemoteIssue[] } } }>(`query {
       viewer {
         assignedIssues(first: ${PAGE_SIZE}, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled"] } } }) {
-          nodes { identifier title url updatedAt state { name } team { key } }
+          nodes {
+            identifier title url createdAt updatedAt description priority
+            state { name type color position } team { key } project { name }
+            labels(first: 6) { nodes { name color } }
+          }
         }
       }
     }`);

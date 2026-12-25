@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Bot, ExternalLink, FileDiff, GitMerge, Text, X } from 'lucide-react';
+import { ArrowLeft, Bot, ExternalLink, FileDiff, GitMerge, Text } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button.js';
-import { DialogClose, DialogDescription, DialogTitle } from '@/components/ui/dialog.js';
 import { Spinner } from '@/components/ui/spinner.js';
 import type { PullChecks, RepositoryPull } from '../../../src/types/subchat.js';
 import { Markdown } from '../zeron/Markdown.js';
@@ -75,17 +73,16 @@ export function PullRequestReview({ pull: listed, state, file, checks, tr, canDe
         <ToolIconButton label={tr ? 'Pull request’lere dön' : 'Back to pull requests'} onClick={onBack}><ArrowLeft size={15} /></ToolIconButton>
         <Person name={who} src={pull.avatar} size={32} className="ring-1 ring-fg/[0.12]" />
         <div className="min-w-0 flex-1">
-          <DialogTitle className="truncate text-[15px] leading-5" title={pull.title}>{pull.title}</DialogTitle>
-          <DialogDescription render={<div />} className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-zinc-500">
+          <h2 className="truncate text-[15px] font-medium leading-5 text-zinc-100" title={pull.title}>{pull.title}</h2>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-zinc-500">
             <span className="flex-shrink-0">#{pull.number} · {who}</span>
             <BranchChip name={pull.branch} color={LANE_COLORS[0]} />
             <span className="flex-shrink-0" aria-hidden>→</span>
             <BranchChip name={base} />
-          </DialogDescription>
+          </div>
         </div>
         <ChecksNote checks={checks} tr={tr} />
         <ToolIconButton label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => onOpen(pull.url)}><ExternalLink size={14} /></ToolIconButton>
-        <DialogClose render={<Button variant="ghost" size="icon-sm" title={tr ? 'Kapat' : 'Close'} aria-label={tr ? 'Kapat' : 'Close'} />}><X size={15} /></DialogClose>
       </div>
       <ToolBar>
         <ToolTabs

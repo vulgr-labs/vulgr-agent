@@ -5,7 +5,7 @@ import type { PullChecks } from '../../../src/types/subchat.js';
 /* What the pull request screens share: a colour for each branch, people, and how the checks went. */
 
 /** One for each line beside the base branch; no red, which stands for something failing. */
-export const LANE_COLORS = ['#5b8def', '#3fa37a', '#b660cf', '#38a0b3', '#7d6df2', '#e08b3e'];
+export const LANE_COLORS = ['#5b8def', '#3fa37a', '#b660cf', '#c97f22', '#7467ee', '#0f9fa8'];
 export const laneStyle = (color?: string) => (color ? { '--lane': color } : {}) as React.CSSProperties;
 
 /** A branch's name in its colour; without one it is quiet, as for the base branch. */
