@@ -551,9 +551,7 @@ export const ja: Messages = {
   },
   modals: {
     sandbox: {
-      badge: 'サンドボックス',
-      active: (n: number) => `${n} 個がアクティブ`,
-      title: 'エージェントの worktree サンドボックスの確認',
+      title: 'Worktrees',
       description: '作業コピーにマージする前に、隔離されたエージェントの編集を確認します',
       emptyTitle: 'アクティブなサンドボックスはありません',
       emptyHint: '自律エージェントは自動的にサンドボックスで実行されます。',
@@ -561,7 +559,6 @@ export const ja: Messages = {
       mergeFailed: 'マージに失敗しました',
       branchUpdated: (commit: string) => `作業ブランチを更新しました（${commit}）`,
       conflict: (files: string) => `マージの競合：${files}`,
-      path: 'パス',
       files: (n: number) => `${n} ファイル`,
       noChanges: 'コミットしていない変更はありません',
       noChangesHint: 'このサンドボックスにはまだ確認するものがありません。',

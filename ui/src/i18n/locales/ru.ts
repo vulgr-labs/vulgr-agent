@@ -563,9 +563,7 @@ export const ru: Messages = {
   },
   modals: {
     sandbox: {
-      badge: 'Песочница',
-      active: (n: number) => `активных: ${n}`,
-      title: 'Просмотр песочниц worktree агентов',
+      title: 'Worktrees',
       description: 'Просмотрите изолированные правки агентов перед слиянием с рабочей копией',
       emptyTitle: 'Нет активных песочниц',
       emptyHint: 'Автономные агенты автоматически работают в песочницах.',
@@ -573,7 +571,6 @@ export const ru: Messages = {
       mergeFailed: 'Не удалось слить',
       branchUpdated: (commit: string) => `Рабочая ветка обновлена (${commit})`,
       conflict: (files: string) => `Конфликт слияния в: ${files}`,
-      path: 'Путь',
       files: (n: number) => files(n),
       noChanges: 'Нет незакоммиченных изменений',
       noChangesHint: 'В этой песочнице пока нечего просматривать.',

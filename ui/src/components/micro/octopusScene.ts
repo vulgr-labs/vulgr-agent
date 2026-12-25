@@ -1,7 +1,8 @@
 /**
  * Octopuses drawn as a field of small dashes. The 3D animals are lit into a small off-screen picture, a few
  * pixels per cell, and every cell of the grid then becomes one dash: a speck in the dark, longer and thicker
- * with more light, leaning along the body under it.
+ * with more light, leaning along the body under it. On a light theme it is the other way round, as in a
+ * drawing on paper: the shade is what gets drawn, and the light is left white.
  *
  * One mesh serves them all. Mantle, head and eyes are fixed shapes; the vertices of arms and the skin between
  * them only say where on an arm they sit, and find that place in a texture octopusMotion fills every frame.
@@ -167,7 +168,7 @@ void main() {
   gl_Position = vec4(p.x * D / (H * aspect), p.y * D / H, (w * (F + N) - 2.0 * F * N) / (F - N), w);
 }`;
 
-/** Red: light. Green: how the body leans here, as sin(2 x angle), so opposite directions count as one. */
+/** Red: light. Green: how the body leans here, as sin(2 x angle), so opposite directions count as one. Blue: shade, for light themes. */
 const MODEL_FS = `#version 300 es
 precision highp float;
 in vec3 vNormal; in vec3 vWorld; in vec3 vSkin; in vec2 vLean; flat in float vPart; flat in float vOwn;
@@ -209,10 +210,13 @@ void main() {
     float slit = smoothstep(0.2, 0.12, abs(vSkin.y + 0.02)) * smoothstep(0.66, 0.5, abs(vSkin.x));
     l = mix(0.92, 0.0, max(slit, smoothstep(0.72, 0.86, length(vSkin.xy))));
   }
-  // What is further away sinks into the dark.
-  l *= mix(0.38, 1.0, smoothstep(-2.8, 0.4, vWorld.z));
+  // Never quite bare, so the body stays whole, and with a line around its edge.
+  float shade = eye ? 1.0 - l : mix(0.2, 0.95, smoothstep(0.62, 0.12, l)) + 0.3 * edge;
+  // What is further away sinks into the background.
+  float near = mix(0.38, 1.0, smoothstep(-2.8, 0.4, vWorld.z));
+  l *= near; shade *= near;
   vec2 lean = normalize(vLean + vec2(1e-5, 0.0));
-  color = vec4(clamp(l, 0.0, 1.0), lean.x * lean.y + 0.5, 0.0, 1.0);
+  color = vec4(clamp(l, 0.0, 1.0), lean.x * lean.y + 0.5, clamp(shade, 0.0, 1.0), 1.0);
 }`;
 
 const DASH_VS = `#version 300 es
@@ -227,10 +231,11 @@ void main() {
   vec2 uv = (vec2(cell) + 0.5) / vec2(grid); uv.y = 1.0 - uv.y;
   vec4 here = textureLod(picture, uv, ${Math.log2(DETAIL).toFixed(1)});
   // A faint glow around the body, uneven from row to row.
-  float glow = textureLod(picture, uv, ${(Math.log2(DETAIL) + 2.8).toFixed(1)}).r;
+  vec4 around = textureLod(picture, uv, ${(Math.log2(DETAIL) + 2.8).toFixed(1)});
+  float glow = light ? around.b : around.r;
   float row = float(cell.y) * 1.7 + floor(time * 1.5);
   glow *= 0.5 + 0.45 * mix(hash(row), hash(row + 1.0), fract(time * 1.5));
-  float k = max(here.r, glow) * shown;
+  float k = max(light ? here.b : here.r, glow) * shown;
   // Behind words only specks are left.
   for (int i = 0; i < ${CALM_AREAS}; i++) {
     vec2 off = max(abs(at - calm[i].xy) - calm[i].zw, 0.0);
@@ -243,10 +248,11 @@ void main() {
   float grow = smoothstep(0.03, 0.42, k);
   vec2 size = bright ? vec2(1.12, mix(0.44, 0.84, smoothstep(0.5, 0.8, k))) : vec2(mix(0.13, 0.78, grow), mix(0.1, 0.27, grow));
   // All from the one colour: specks almost gray, thin dashes a little softer, highlights the colour itself with a deeper rim.
+  // On white the deeper colour is for the deepest shade.
   vec3 faint = mix(vec3(light ? 0.64 : 0.4), tint, 0.3);
   vec3 thin = light ? tint : mix(tint, vec3(1.0), 0.14);
-  vec3 rim = tint * 0.68, full = light ? tint : mix(tint, vec3(1.0), 0.06);
-  vec3 c = bright ? mix(rim, full, smoothstep(0.55, 0.62, k)) : mix(faint, thin, smoothstep(0.06, 0.26, k));
+  vec3 rim = light ? tint : tint * 0.68, full = light ? tint * 0.74 : mix(tint, vec3(1.0), 0.06);
+  vec3 c = bright ? mix(rim, full, light ? smoothstep(0.6, 0.95, k) : smoothstep(0.55, 0.62, k)) : mix(faint, thin, smoothstep(0.06, 0.26, k));
   vColor = vec4(c, 1.0) * (bright ? 1.0 : smoothstep(0.025, 0.12, k));
 
   vec2 p = corner * size * ${(CELL / 2).toFixed(1)};

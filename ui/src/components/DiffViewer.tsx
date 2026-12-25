@@ -231,10 +231,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diff, onRevertFile }) =>
                 {/* Addition / Deletion badge */}
                 <div className="flex items-center space-x-1 text-[10px] font-mono ml-2">
                   {file.additions > 0 && (
-                    <span className="text-emerald-400 font-semibold">+{file.additions}</span>
+                    <span className="text-emerald-400 light:text-emerald-600 font-semibold">+{file.additions}</span>
                   )}
                   {file.deletions > 0 && (
-                    <span className="text-red-400 font-semibold">-{file.deletions}</span>
+                    <span className="text-red-400 light:text-red-600 font-semibold">-{file.deletions}</span>
                   )}
                 </div>
               </div>
@@ -288,9 +288,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diff, onRevertFile }) =>
                             key={lIdx}
                             className={`flex items-start text-[11px] leading-5 transition-colors ${
  isAdd
- ? 'bg-emerald-950/35 text-emerald-300'
+ ? 'bg-emerald-950/35 text-emerald-300 light:bg-emerald-500/15 light:text-emerald-800'
  : isDel
- ? 'bg-red-950/35 text-red-300'
+ ? 'bg-red-950/35 text-red-300 light:bg-red-500/10 light:text-red-800'
  : 'text-zinc-400 hover:bg-zinc-900/40'
  }`}
                           >

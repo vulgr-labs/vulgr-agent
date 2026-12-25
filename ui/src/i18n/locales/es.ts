@@ -538,9 +538,7 @@ export const es: Messages = {
   },
   modals: {
     sandbox: {
-      badge: 'Sandbox',
-      active: (n: number) => `${n} activo${n === 1 ? '' : 's'}`,
-      title: 'Revisión de sandboxes de agentes',
+      title: 'Worktrees',
       description: 'Revisa los cambios aislados de los agentes antes de fusionarlos en tu copia',
       emptyTitle: 'No hay sandboxes activos',
       emptyHint: 'Los agentes autónomos trabajan en sandboxes automáticamente.',
@@ -548,7 +546,6 @@ export const es: Messages = {
       mergeFailed: 'La fusión falló',
       branchUpdated: (commit: string) => `Rama actualizada (${commit})`,
       conflict: (files: string) => `Conflicto en: ${files}`,
-      path: 'Ruta',
       files: (n: number) => `${n} archivo${n === 1 ? '' : 's'}`,
       noChanges: 'Sin cambios pendientes',
       noChangesHint: 'Este sandbox aún no tiene nada que revisar.',

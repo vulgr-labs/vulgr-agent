@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, KeyRound, ListTodo, LoaderCircle, RefreshCw, Workflow } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, ChevronRight, CircleDot, ExternalLink, FolderGit2, GitPullRequest, KeyRound, ListTodo, LoaderCircle, RefreshCw, Workflow } from 'lucide-react';
 import type { GitHubRepositoryStatus, LinearIssue, LinearStatus, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
 import { workflowFailed } from '../../../src/types/subchat.js';
-import { Button } from './ui/button.js';
+import { TOOL_BODY, ToolBar, ToolButton, ToolEmpty, ToolError, ToolHeader, ToolIconButton, ToolList, ToolRow, ToolTabs, toolField } from './ToolParts.js';
 import { subchatError } from './subchatCopy.js';
 
 type Delegate = (source: SubchatSource, title: string, summary: string, profile?: SubchatProfile) => void;
@@ -16,7 +16,7 @@ export function SubchatProfileSelect({ value, onChange, profiles, tr }: {
   return (
     <select
       aria-label={tr ? 'Subchat ajanı' : 'Subchat agent'}
-      className="h-8 max-w-full rounded-md border border-fg/15 bg-base-inset px-2 text-xs text-fg focus-visible:outline focus-visible:outline-ring"
+      className="h-[30px] max-w-[200px] rounded-[8px] border border-fg/[0.1] bg-popover px-2 text-[13px] text-zinc-200 outline-none focus-visible:border-fg/[0.25]"
       value={value} onChange={(event) => onChange(event.target.value)}
     >
       <option value="">{tr ? 'Varsayılan ajan' : 'Default agent'}</option>
@@ -42,6 +42,10 @@ const statusLabels: Record<string, [string, string]> = {
   stale: ['Güncel değil', 'Stale'],
 };
 
+const when = (date: string, tr: boolean) => new Date(date).toLocaleString(tr ? 'tr' : 'en', { dateStyle: 'medium', timeStyle: 'short' });
+/** The number before a title, quieter than the title. */
+const Tag = ({ children }: { children: React.ReactNode }) => <span className="mr-1.5 text-zinc-500">{children}</span>;
+
 function RunStatus({ status, conclusion, tr }: { status: string; conclusion: string | null; tr: boolean }) {
   const label = statusLabels[conclusion || status]?.[tr ? 0 : 1] || (conclusion || status).replaceAll('_', ' ');
   const icon = conclusion === 'success'
@@ -51,15 +55,14 @@ function RunStatus({ status, conclusion, tr }: { status: string; conclusion: str
       : status === 'in_progress'
         ? <LoaderCircle size={15} className="animate-spin text-amber-500 motion-reduce:animate-none" />
         : <CircleDot size={15} className={conclusion ? 'text-fg/50' : 'text-amber-500'} />;
-  return <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-fg/70">{icon}{label}</span>;
+  return <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-zinc-400">{icon}{label}</span>;
 }
 
 function GitHubLink({ url, tr }: { url: string; tr: boolean }) {
   return (
-    <Button type="button" size="icon-sm" variant="ghost" title={tr ? 'GitHub’da aç' : 'Open on GitHub'}
-      aria-label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => void window.warpApi.openGitHubProfile(url)}>
+    <ToolIconButton label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => void window.warpApi.openGitHubProfile(url)}>
       <ExternalLink size={14} />
-    </Button>
+    </ToolIconButton>
   );
 }
 
@@ -89,45 +92,39 @@ function WorkflowRow({ run, cwd, repository, tr, canDelegate, delegate }: {
   }, 'CI #' + run.number, run.name + (job ? ' · ' + job.name : ''));
 
   return (
-    <li className="rounded-lg border border-fg/10 bg-base-inset">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-          className="flex min-w-40 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-fg/5">
-          <ChevronRight size={15} className={'shrink-0 text-fg/45 transition-transform ' + (open ? 'rotate-90' : '')} />
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-medium">{run.name} <span className="font-normal text-fg/50">#{run.number}</span></span>
-            <span className="block truncate font-mono text-[11px] text-fg/55">
-              {run.branch || 'HEAD'} · {run.sha.slice(0, 7)} · {new Date(run.updatedAt).toLocaleString()}
-            </span>
-          </span>
-        </button>
+    <li>
+      <ToolRow
+        title={
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 text-left outline-none focus-visible:underline">
+            <ChevronRight size={14} className={'shrink-0 text-zinc-500 transition-transform ' + (open ? 'rotate-90' : '')} />
+            <span className="min-w-0 truncate"><Tag>#{run.number}</Tag>{run.name}</span>
+          </button>
+        }
+        note={<span className="truncate pl-[22px]">{run.branch || 'HEAD'} · {run.sha.slice(0, 7)} · {when(run.updatedAt, tr)}</span>}
+      >
         <RunStatus status={run.status} conclusion={run.conclusion} tr={tr} />
-        {canDelegate && workflowFailed(run.conclusion) && (
-          <Button type="button" size="sm" variant="outline" onClick={() => send()}>{tr ? 'Ajana devret' : 'Delegate'}</Button>
-        )}
+        {canDelegate && workflowFailed(run.conclusion) && <ToolButton onClick={() => send()}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
         <GitHubLink url={run.url} tr={tr} />
-      </div>
+      </ToolRow>
       {open && (
-        <div className="border-t border-fg/10 px-3 py-2 text-xs text-fg/65">
+        <div className="border-t border-fg/[0.07] bg-fg/[0.02] py-1 pl-[34px] pr-3 text-[12px] text-zinc-400">
           {error ? (
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 py-1">
               <span role="alert">{error}</span>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setReload((n) => n + 1)}>{tr ? 'Yeniden dene' : 'Retry'}</Button>
+              <ToolButton variant="ghost" onClick={() => setReload((n) => n + 1)}>{tr ? 'Yeniden dene' : 'Retry'}</ToolButton>
             </div>
-          ) : !jobs ? <p role="status">{tr ? 'CI işleri yükleniyor…' : 'Loading jobs…'}</p>
-            : !jobs.length ? <p>{tr ? 'Henüz bir CI işi yok.' : 'No jobs yet.'}</p>
+          ) : !jobs ? <p role="status" className="py-1.5">{tr ? 'CI işleri yükleniyor…' : 'Loading jobs…'}</p>
+            : !jobs.length ? <p className="py-1.5">{tr ? 'Henüz bir CI işi yok.' : 'No jobs yet.'}</p>
               : (
-                <ul className="divide-y divide-fg/10">
+                <ul>
                   {jobs.map((job) => (
-                    <li key={job.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <li key={job.id} className="flex min-h-[32px] flex-wrap items-center gap-2 py-1">
                       <div className="min-w-36 flex-1">
-                        <div className="break-words font-medium text-fg">{job.name}</div>
-                        {!!job.failedSteps.length && <div className="break-words text-rose-500">{job.failedSteps.join(' · ')}</div>}
+                        <div className="break-words text-zinc-200">{job.name}</div>
+                        {!!job.failedSteps.length && <div className="break-words text-red-400 light:text-red-600">{job.failedSteps.join(' · ')}</div>}
                       </div>
                       <RunStatus status={job.status} conclusion={job.conclusion} tr={tr} />
-                      {canDelegate && workflowFailed(job.conclusion) && (
-                        <Button type="button" size="sm" variant="ghost" onClick={() => send(job)}>{tr ? 'Ajana devret' : 'Delegate'}</Button>
-                      )}
+                      {canDelegate && workflowFailed(job.conclusion) && <ToolButton variant="ghost" onClick={() => send(job)}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
                     </li>
                   ))}
                 </ul>
@@ -178,61 +175,59 @@ function LinearPanel({ tr, canDelegate, delegate }: { tr: boolean; canDelegate: 
     setIssues(null);
   };
 
-  if (!status) return <p role="status" className="text-sm text-fg/60">{tr ? 'Linear yükleniyor…' : 'Loading Linear…'}</p>;
+  if (!status) return <ToolEmpty title={tr ? 'Linear yükleniyor…' : 'Loading Linear…'} />;
   if (!status.connected) {
     return (
-      <form className="space-y-3 text-sm" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-        <p className="text-fg/70">
-          {tr
-            ? 'Sana atanmış Linear işlerini görmek ve ajana devretmek için bir Linear kişisel API anahtarı ekle. Anahtar bu bilgisayarın anahtar zincirinde saklanır.'
-            : 'Add a Linear personal API key to see the issues assigned to you and hand them to an agent. The key stays in this computer’s keychain.'}
-        </p>
-        <Button type="button" size="sm" variant="ghost"
-          onClick={() => void window.warpApi.openGitHubProfile('https://linear.app/settings/account/security')}>
-          <ExternalLink size={14} />{tr ? 'Linear’da anahtar oluştur' : 'Create a key in Linear'}
-        </Button>
-        <div className="flex flex-wrap gap-2">
-          <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(event) => setKey(event.target.value)}
-            placeholder="lin_api_…" aria-label={tr ? 'Linear API anahtarı' : 'Linear API key'}
-            className="h-8 min-w-48 flex-1 rounded-md border border-fg/15 bg-base-inset px-2 font-mono text-xs text-fg focus-visible:outline focus-visible:outline-ring" />
-          <Button type="submit" size="sm" disabled={busy || !key.trim()}>
-            <KeyRound size={14} />{busy ? (tr ? 'Kontrol ediliyor…' : 'Checking…') : (tr ? 'Bağlan' : 'Connect')}
-          </Button>
+      <form className="mx-auto max-w-md space-y-3 py-8" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+        <div>
+          <p className="text-zinc-100">{tr ? 'Linear’ı bağla' : 'Connect Linear'}</p>
+          <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
+            {tr
+              ? 'Sana atanmış Linear işlerini görmek ve ajana devretmek için bir Linear kişisel API anahtarı ekle. Anahtar bu bilgisayarın anahtar zincirinde saklanır.'
+              : 'Add a Linear personal API key to see the issues assigned to you and hand them to an agent. The key stays in this computer’s keychain.'}
+          </p>
         </div>
-        {error && <p role="alert" className="text-rose-500">{error}</p>}
+        <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(event) => setKey(event.target.value)}
+          placeholder="lin_api_…" aria-label={tr ? 'Linear API anahtarı' : 'Linear API key'} className={toolField} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ToolButton variant="ghost" className="-ml-2.5 text-zinc-400" onClick={() => void window.warpApi.openGitHubProfile('https://linear.app/settings/account/security')}>
+            <ExternalLink />{tr ? 'Linear’da anahtar oluştur' : 'Create a key in Linear'}
+          </ToolButton>
+          <ToolButton type="submit" variant="default" disabled={busy || !key.trim()}>
+            <KeyRound />{busy ? (tr ? 'Kontrol ediliyor…' : 'Checking…') : (tr ? 'Bağlan' : 'Connect')}
+          </ToolButton>
+        </div>
+        {error && <ToolError>{error}</ToolError>}
       </form>
     );
   }
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg/60">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-zinc-500">
         <span>{tr ? 'Bağlı hesap: ' : 'Connected as '}{status.user}</span>
         <span className="flex gap-1">
-          <Button type="button" size="sm" variant="ghost" onClick={() => setRefresh((n) => n + 1)}><RefreshCw size={14} />{tr ? 'Yenile' : 'Refresh'}</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => void disconnect()}>{tr ? 'Bağlantıyı kes' : 'Disconnect'}</Button>
+          <ToolButton variant="ghost" onClick={() => setRefresh((n) => n + 1)}><RefreshCw />{tr ? 'İşleri yenile' : 'Refresh issues'}</ToolButton>
+          <ToolButton variant="ghost" onClick={() => void disconnect()}>{tr ? 'Bağlantıyı kes' : 'Disconnect'}</ToolButton>
         </span>
       </div>
-      {error && <p role="alert" className="flex gap-2 rounded-md border border-rose-500/20 bg-rose-500/5 p-3 text-sm text-fg"><AlertCircle size={16} className="mt-0.5 shrink-0 text-rose-500" />{error}</p>}
-      {!issues && !error && <p role="status" className="text-sm text-fg/60">{tr ? 'İşler yükleniyor…' : 'Loading issues…'}</p>}
-      {issues && !issues.length && <p className="text-sm text-fg/60">{tr ? 'Sana atanmış açık iş yok.' : 'No open issues assigned to you.'}</p>}
+      {error && <ToolError>{error}</ToolError>}
+      {!issues && !error && <ToolEmpty title={tr ? 'İşler yükleniyor…' : 'Loading issues…'} />}
+      {issues && !issues.length && <ToolEmpty icon={<ListTodo />} title={tr ? 'Sana atanmış açık iş yok' : 'No open issues assigned to you'} />}
       {issues && !!issues.length && (
-        <ul className="space-y-2">
+        <ToolList>
           {issues.map((issue) => (
-            <li key={issue.identifier} className="flex flex-wrap items-center gap-2 rounded-lg border border-fg/10 bg-base-inset p-2 pl-3">
-              <div className="min-w-40 flex-1">
-                <p className="break-words text-sm font-medium"><span className="text-fg/50">{issue.identifier}</span> {issue.title}</p>
-                <p className="text-[11px] text-fg/55">{issue.state} · {new Date(issue.updatedAt).toLocaleString()}</p>
-              </div>
-              {canDelegate && <Button type="button" size="sm" variant="outline" onClick={() => delegate(
-                { kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title,
-              )}>{tr ? 'Ajana devret' : 'Delegate'}</Button>}
-              <Button type="button" size="icon-sm" variant="ghost" title={tr ? 'Linear’da aç' : 'Open in Linear'}
-                aria-label={tr ? 'Linear’da aç' : 'Open in Linear'} onClick={() => void window.warpApi.openGitHubProfile(issue.url)}>
-                <ExternalLink size={14} />
-              </Button>
+            <li key={issue.identifier}>
+              <ToolRow title={<><Tag>{issue.identifier}</Tag>{issue.title}</>} note={<span>{issue.state} · {when(issue.updatedAt, tr)}</span>}>
+                {canDelegate && <ToolButton onClick={() => delegate(
+                  { kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title,
+                )}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
+                <ToolIconButton label={tr ? 'Linear’da aç' : 'Open in Linear'} onClick={() => void window.warpApi.openGitHubProfile(issue.url)}>
+                  <ExternalLink size={14} />
+                </ToolIconButton>
+              </ToolRow>
             </li>
           ))}
-        </ul>
+        </ToolList>
       )}
     </div>
   );
@@ -278,91 +273,85 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
   const delegate = useCallback<Delegate>((source, title, summary) => {
     onDelegate(source, title, summary, profiles.find((item) => item.id === profileId));
   }, [onDelegate, profileId, profiles]);
-  const section = tab === 'workflows' || tab === 'issues' || tab === 'pulls' ? snapshot?.[tab] : undefined;
+  const section = tab === 'linear' ? undefined : snapshot?.[tab];
+  const problem = tab === 'linear' ? '' : error || (section?.error ? subchatError(section.error, tr) : '');
+  const empty = {
+    workflows: tr ? 'GitHub Actions çalıştırması yok' : 'No GitHub Actions runs',
+    issues: tr ? 'Açık issue yok' : 'No open issues',
+    pulls: tr ? 'Açık pull request yok' : 'No open pull requests',
+    linear: '',
+  }[tab];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-medium">{snapshot?.repository || cwd || (tr ? 'Proje seçilmedi' : 'No project selected')}</div>
-          {snapshot?.branch && <div className="mt-1 flex items-center gap-1.5 text-xs text-fg/55"><GitBranch size={13} />{snapshot.branch}</div>}
-        </div>
-        <Button type="button" size="sm" variant="outline" disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
-          <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />{tr ? 'Yenile' : 'Refresh'}
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fg/10 pb-2">
-        <div className="flex flex-wrap gap-1" aria-label={tr ? 'Depo görünümleri' : 'Repository views'}>
-          <Button type="button" size="sm" variant={tab === 'workflows' ? 'secondary' : 'ghost'} aria-pressed={tab === 'workflows'} onClick={() => setTab('workflows')}>
-            <Workflow size={15} />CI/CD
-          </Button>
-          <Button type="button" size="sm" variant={tab === 'issues' ? 'secondary' : 'ghost'} aria-pressed={tab === 'issues'} onClick={() => setTab('issues')}>
-            <CircleDot size={15} />Issues
-          </Button>
-          <Button type="button" size="sm" variant={tab === 'pulls' ? 'secondary' : 'ghost'} aria-pressed={tab === 'pulls'} onClick={() => setTab('pulls')}>
-            <GitPullRequest size={15} />{tr ? 'PR’lar' : 'Pull requests'}
-          </Button>
-          <Button type="button" size="sm" variant={tab === 'linear' ? 'secondary' : 'ghost'} aria-pressed={tab === 'linear'} onClick={() => setTab('linear')}>
-            <ListTodo size={15} />Linear
-          </Button>
-        </div>
+    <>
+      <ToolHeader
+        icon={<FolderGit2 />}
+        title={tr ? 'Depo' : 'Repository'}
+        detail={[snapshot?.repository || cwd || (tr ? 'Proje seçilmedi' : 'No project selected'), snapshot?.branch].filter(Boolean).join(' · ')}
+        closeLabel={tr ? 'Kapat' : 'Close'}
+      >
+        <ToolIconButton label={tr ? 'Yenile' : 'Refresh'} disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
+          <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />
+        </ToolIconButton>
+      </ToolHeader>
+      <ToolBar>
+        <ToolTabs
+          label={tr ? 'Depo görünümleri' : 'Repository views'}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'workflows', label: 'CI/CD', icon: <Workflow /> },
+            { id: 'issues', label: tr ? 'Issue’lar' : 'Issues', icon: <CircleDot /> },
+            { id: 'pulls', label: tr ? 'PR’lar' : 'Pull requests', icon: <GitPullRequest /> },
+            { id: 'linear', label: 'Linear', icon: <ListTodo /> },
+          ]}
+        />
         {canDelegate && <SubchatProfileSelect value={profileId} onChange={setProfileId} profiles={profiles} tr={tr} />}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+      </ToolBar>
+      <div className={TOOL_BODY}>
         {tab === 'linear' && <LinearPanel tr={tr} canDelegate={canDelegate} delegate={delegate} />}
-        {(tab === 'workflows' || tab === 'issues' || tab === 'pulls') && (error || section?.error) && (
-          <p role="alert" className="mb-3 flex gap-2 rounded-md border border-rose-500/20 bg-rose-500/5 p-3 text-sm text-fg">
-            <AlertCircle size={16} className="mt-0.5 shrink-0 text-rose-500" />{error || subchatError(section?.error, tr)}
-          </p>
-        )}
-        {(tab === 'workflows' || tab === 'issues' || tab === 'pulls') && !snapshot && loading && <p role="status" className="text-sm text-fg/60">{tr ? 'Depo durumu yükleniyor…' : 'Loading repository status…'}</p>}
-        {snapshot && section && !section.error && !section.items.length && (
-          <p className="text-sm text-fg/60">{tab === 'workflows' ? (tr ? 'GitHub Actions çalıştırması bulunamadı.' : 'No GitHub Actions runs found.')
-            : tab === 'pulls' ? (tr ? 'Açık pull request yok.' : 'No open pull requests.')
-              : (tr ? 'Açık Issue bulunamadı.' : 'No open issues found.')}</p>
-        )}
-        {snapshot && tab === 'pulls' && (
-          <ul className="space-y-2">
-            {(snapshot.pulls?.items ?? []).map((pull) => (
-              <li key={pull.number} className="flex flex-wrap items-center gap-2 rounded-lg border border-fg/10 bg-base-inset p-2 pl-3">
-                <div className="min-w-40 flex-1">
-                  <p className="break-words text-sm font-medium"><span className="text-fg/50">#{pull.number}</span> {pull.title}</p>
-                  <p className="truncate font-mono text-[11px] text-fg/55">
-                    {pull.branch}{pull.draft ? (tr ? ' · taslak' : ' · draft') : ''} · {new Date(pull.updatedAt).toLocaleString()}
-                  </p>
-                </div>
-                {canDelegate && <Button type="button" size="sm" variant="outline" title={tr ? 'Review yorumlarını ve düşen kontrolleri ajana gönder' : 'Send review comments and failing checks to an agent'}
-                  onClick={() => delegate({ kind: 'pull', repository: snapshot.repository, number: pull.number }, 'PR #' + pull.number, pull.title)}>
-                  {tr ? 'Yorumları düzelt' : 'Fix feedback'}
-                </Button>}
-                <GitHubLink url={pull.url} tr={tr} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {snapshot && tab === 'workflows' && (
-          <ul className="space-y-2">
+        {problem && <div className="mb-3"><ToolError>{problem}</ToolError></div>}
+        {tab !== 'linear' && !snapshot && loading && <ToolEmpty title={tr ? 'Depo durumu yükleniyor…' : 'Loading repository status…'} />}
+        {section && !section.error && !section.items.length && <ToolEmpty title={empty} />}
+        {snapshot && tab === 'workflows' && !!snapshot.workflows.items.length && (
+          <ToolList>
             {snapshot.workflows.items.map((run) => <WorkflowRow key={run.id + ':' + run.attempt} run={run} cwd={cwd}
               repository={snapshot.repository} canDelegate={canDelegate} tr={tr} delegate={delegate} />)}
-          </ul>
+          </ToolList>
         )}
-        {snapshot && tab === 'issues' && (
-          <ul className="space-y-2">
+        {snapshot && tab === 'issues' && !!snapshot.issues.items.length && (
+          <ToolList>
             {snapshot.issues.items.map((issue) => (
-              <li key={issue.number} className="flex flex-wrap items-center gap-2 rounded-lg border border-fg/10 bg-base-inset p-2 pl-3">
-                <div className="min-w-40 flex-1">
-                  <p className="break-words text-sm font-medium"><span className="text-fg/50">#{issue.number}</span> {issue.title}</p>
-                  <p className="text-[11px] text-fg/55">{new Date(issue.updatedAt).toLocaleString()}</p>
-                </div>
-                {canDelegate && <Button type="button" size="sm" variant="outline" onClick={() => delegate(
-                  { kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title,
-                )}>{tr ? 'Ajana devret' : 'Delegate'}</Button>}
-                <GitHubLink url={issue.url} tr={tr} />
+              <li key={issue.number}>
+                <ToolRow title={<><Tag>#{issue.number}</Tag>{issue.title}</>} note={<span>{when(issue.updatedAt, tr)}</span>}>
+                  {canDelegate && <ToolButton onClick={() => delegate(
+                    { kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title,
+                  )}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
+                  <GitHubLink url={issue.url} tr={tr} />
+                </ToolRow>
               </li>
             ))}
-          </ul>
+          </ToolList>
+        )}
+        {snapshot && tab === 'pulls' && !!snapshot.pulls?.items.length && (
+          <ToolList>
+            {snapshot.pulls.items.map((pull) => (
+              <li key={pull.number}>
+                <ToolRow
+                  title={<><Tag>#{pull.number}</Tag>{pull.title}</>}
+                  note={<span className="truncate">{pull.branch}{pull.draft ? (tr ? ' · taslak' : ' · draft') : ''} · {when(pull.updatedAt, tr)}</span>}
+                >
+                  {canDelegate && <ToolButton title={tr ? 'Review yorumlarını ve düşen kontrolleri ajana gönder' : 'Send review comments and failing checks to an agent'}
+                    onClick={() => delegate({ kind: 'pull', repository: snapshot.repository, number: pull.number }, 'PR #' + pull.number, pull.title)}>
+                    {tr ? 'Yorumları düzelt' : 'Fix feedback'}
+                  </ToolButton>}
+                  <GitHubLink url={pull.url} tr={tr} />
+                </ToolRow>
+              </li>
+            ))}
+          </ToolList>
         )}
       </div>
-    </div>
+    </>
   );
 }

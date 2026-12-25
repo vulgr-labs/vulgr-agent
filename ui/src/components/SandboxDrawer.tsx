@@ -1,27 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { GitBranchIcon, GitMergeIcon, Trash2Icon, TerminalIcon, CheckIcon, AlertTriangleIcon } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
-import { Badge } from '@/components/ui/badge.js';
-import { Button } from '@/components/ui/button.js';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty.js';
+import { Check, GitFork, GitMerge, Terminal, Trash2 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area.js';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet.js';
+import { Sheet, SheetContent } from '@/components/ui/sheet.js';
 import { Spinner } from '@/components/ui/spinner.js';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group.js';
 import { DiffViewer } from './DiffViewer.js';
+import { ToolBar, ToolButton, ToolEmpty, ToolError, ToolHeader, ToolTabs } from './ToolParts.js';
 import type { SandboxSession, SandboxMergeResult } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { ipcErrorText } from '../utils/ipcError.js';
@@ -174,121 +157,75 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
     }
   };
 
+  const w = t.modals.sandbox;
+  const mergedText = !mergeResult?.success
+    ? ''
+    : applyOnly
+      ? (tr ? 'Değişiklikler uygulandı. Commit & Push menüsünden gönderebilirsin.' : 'Changes applied. Use Commit & Push to publish them.')
+      : `${w.mergedCleanly}. ${w.branchUpdated(mergeResult.mergedCommit?.substring(0, 7) ?? '')}`;
+
   return (
     <Sheet open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:sm:max-w-2xl">
-        <SheetHeader className="border-b pr-12">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge>
-              <GitBranchIcon data-icon="inline-start" />
-              {t.modals.sandbox.badge}
-            </Badge>
-            <Badge variant="secondary">{t.modals.sandbox.active(sandboxes.length)}</Badge>
-          </div>
-          <SheetTitle>{t.modals.sandbox.title}</SheetTitle>
-          <SheetDescription>{t.modals.sandbox.description}</SheetDescription>
-        </SheetHeader>
+      <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 text-[13px] data-[side=right]:sm:max-w-2xl">
+        <ToolHeader icon={<GitFork />} title={w.title} detail={w.description} closeLabel={t.common.close} />
 
-        {sandboxes.length > 0 ? (
-          <div className="border-b px-4 py-3">
-            <ToggleGroup
-              value={selectedId ? [selectedId] : []}
-              onValueChange={(value) => {
+        <ToolBar>
+          {sandboxes.length > 0 && (
+            <ToolTabs
+              label={w.title}
+              value={selectedId}
+              tabs={sandboxes.map((s) => ({ id: s.id, label: s.branchName.replace(/^vulgr-agent\//, ''), title: s.branchName }))}
+              onChange={(id) => {
                 if (merging || discarding) return;
-                const next = value[0];
-                if (next) {
-                  setSelectedId(next);
-                  setMergeResult(null);
-                }
+                setSelectedId(id);
+                setMergeResult(null);
               }}
-              spacing={2}
-              className="flex-wrap"
-            >
-              {sandboxes.map((sandbox) => (
-                <ToggleGroupItem key={sandbox.id} value={sandbox.id} className="max-w-48 font-mono">
-                  <GitBranchIcon data-icon="inline-start" />
-                  <span className="truncate">{sandbox.branchName}</span>
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-        ) : (
-          <Empty className="m-4">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <GitBranchIcon />
-              </EmptyMedia>
-              <EmptyTitle>{t.modals.sandbox.emptyTitle}</EmptyTitle>
-              <EmptyDescription>
-                {t.modals.sandbox.emptyHint}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
+            />
+          )}
+        </ToolBar>
 
         {mergeResult && (
           <div className="px-4 pt-4">
-            <Alert variant={mergeResult.success ? 'default' : 'destructive'}>
-              {mergeResult.success ? <CheckIcon /> : <AlertTriangleIcon />}
-              <AlertTitle>{mergeResult.success && applyOnly
-                ? (tr ? 'Değişiklikler uygulandı' : 'Changes applied')
-                : mergeResult.success ? t.modals.sandbox.mergedCleanly : t.modals.sandbox.mergeFailed}</AlertTitle>
-              <AlertDescription>
-                {mergeResult.success
-                  ? applyOnly
-                    ? (tr ? 'Commit & Push menüsünden bu değişiklikleri gönderebilirsin.' : 'Use Commit & Push to publish these changes.')
-                    : t.modals.sandbox.branchUpdated(mergeResult.mergedCommit?.substring(0, 7) ?? '')
-                  : mergeResult.conflict
-                    ? t.modals.sandbox.conflict(mergeResult.conflictFiles?.join(', ') ?? '')
-                    : mergeResult.error || t.modals.sandbox.mergeFailed}
-              </AlertDescription>
-            </Alert>
+            {mergeResult.success ? (
+              <div role="status" className="flex items-center gap-2.5 rounded-[10px] bg-emerald-500/[0.09] px-3 py-2.5 text-zinc-200">
+                <Check size={15} className="flex-shrink-0 text-emerald-400" aria-hidden />
+                <span className="min-w-0 flex-1">{mergedText}</span>
+              </div>
+            ) : (
+              <ToolError>{mergeResult.conflict ? w.conflict(mergeResult.conflictFiles?.join(', ') ?? '') : mergeResult.error || w.mergeFailed}</ToolError>
+            )}
           </div>
         )}
 
-        {selectedSandbox && (
-          <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 font-mono text-xs">
-              <span className="truncate text-muted-foreground">
-                {t.modals.sandbox.path} <span className="text-foreground">{selectedSandbox.worktreePath}</span>
-              </span>
-              <Badge variant="outline">
-                {t.modals.sandbox.files(filesChanged.length)}
-              </Badge>
+        {!selectedSandbox ? (
+          <ToolEmpty icon={<GitFork />} title={w.emptyTitle} hint={w.emptyHint} />
+        ) : (
+          <>
+            <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+              <div className="flex items-center justify-between gap-4 text-[12px] text-zinc-500">
+                <span className="min-w-0 truncate" title={selectedSandbox.worktreePath}>{selectedSandbox.worktreePath}</span>
+                <span className="flex-shrink-0 tabular-nums">{w.files(filesChanged.length)}</span>
+              </div>
+              <ScrollArea className="min-h-0 flex-1">
+                {diffError ? <ToolError>{diffError}</ToolError>
+                  : diff.trim().length > 0 ? <DiffViewer diff={diff} />
+                    : <ToolEmpty title={w.noChanges} hint={w.noChangesHint} />}
+              </ScrollArea>
             </div>
-
-            <ScrollArea className="min-h-0 flex-1 rounded-lg ring-1 ring-foreground/10">
-              {diffError ? <p role="alert" className="p-3 text-sm text-destructive">{diffError}</p> : diff.trim().length > 0 ? (
-                <DiffViewer diff={diff} />
-              ) : (
-                <Empty className="border-0">
-                  <EmptyHeader>
-                    <EmptyTitle>{t.modals.sandbox.noChanges}</EmptyTitle>
-                    <EmptyDescription>{t.modals.sandbox.noChangesHint}</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </ScrollArea>
-          </div>
-        )}
-
-        {selectedSandbox && (
-          <SheetFooter className="border-t sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={() => onOpenTerminalInSandbox(selectedSandbox.worktreePath)}>
-                <TerminalIcon data-icon="inline-start" />
-                {t.modals.sandbox.openTerminal}
-              </Button>
-              <Button variant="destructive" disabled={discarding || merging} onClick={handleDiscard}>
-                {discarding ? <Spinner data-icon="inline-start" /> : <Trash2Icon data-icon="inline-start" />}
-                {discarding ? t.modals.sandbox.discarding : confirmDiscard ? (tr ? 'Emin misin? Dalı ve işi siler' : 'Sure? Deletes the branch and its work') : t.modals.sandbox.discard}
-              </Button>
+            <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-fg/[0.08] px-4 py-3">
+              <ToolButton onClick={() => onOpenTerminalInSandbox(selectedSandbox.worktreePath)}>
+                <Terminal />{w.openTerminal}
+              </ToolButton>
+              <ToolButton variant="destructive" disabled={discarding || merging} onClick={handleDiscard}>
+                {discarding ? <Spinner /> : <Trash2 />}
+                {discarding ? w.discarding : confirmDiscard ? (tr ? 'Emin misin? Dalı ve işi siler' : 'Sure? Deletes the branch and its work') : w.discard}
+              </ToolButton>
+              <ToolButton variant="default" className="ml-auto" disabled={merging || discarding || !!diffError || (applyOnly && (!diff.trim() || !!mergeResult?.success))} onClick={handleMerge}>
+                {merging ? <Spinner /> : <GitMerge />}
+                {applyOnly ? (tr ? 'Çalışma alanına uygula' : 'Apply to workspace') : merging ? w.merging : w.merge}
+              </ToolButton>
             </div>
-            <Button disabled={merging || discarding || !!diffError || (applyOnly && (!diff.trim() || !!mergeResult?.success))} onClick={handleMerge}>
-              {merging ? <Spinner data-icon="inline-start" /> : <GitMergeIcon data-icon="inline-start" />}
-              {applyOnly ? (tr ? 'Çalışma alanına uygula' : 'Apply to workspace') : merging ? t.modals.sandbox.merging : t.modals.sandbox.merge}
-            </Button>
-          </SheetFooter>
+          </>
         )}
       </SheetContent>
     </Sheet>

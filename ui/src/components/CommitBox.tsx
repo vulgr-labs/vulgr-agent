@@ -100,14 +100,14 @@ export const CommitBox: React.FC<{
   const over = subject.length > SUBJECT_MAX;
 
   return (
-    <div className="flex flex-col gap-3 text-[12px]">
+    <div className="flex flex-col gap-3 text-[13px]">
       {(branch || fileCount != null) && (
         <div className="flex items-center justify-between text-zinc-500">
           <span className="flex items-center gap-1.5">
             {isTr ? 'Commit hedefi' : 'Committing to'}
             {branch && (
-              <span className="flex items-center gap-1 font-mono text-[11px] text-zinc-300">
-                <GitBranch size={11} /> {branch}
+              <span className="flex items-center gap-1 text-zinc-200">
+                <GitBranch size={13} /> {branch}
               </span>
             )}
           </span>
@@ -134,10 +134,10 @@ export const CommitBox: React.FC<{
             placeholder={isTr ? 'Özet' : 'Summary'}
             aria-label={isTr ? 'Commit özeti' : 'Commit summary'}
             disabled={writing}
-            className="flex-1 min-w-0 h-9 px-3 bg-transparent text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none"
+            className="flex-1 min-w-0 h-9 px-3 bg-transparent text-[13px] text-zinc-100 placeholder:text-zinc-500 outline-none"
           />
           {subject.length > 50 && (
-            <span className={`text-[11px] tabular-nums ${over ? 'text-amber-400' : 'text-zinc-600'}`} title={isTr ? 'Özet en fazla 72 karakter olmalı' : 'Keep the summary within 72 characters'}>
+            <span className={`text-[12px] tabular-nums ${over ? 'text-amber-400' : 'text-zinc-600'}`} title={isTr ? 'Özet en fazla 72 karakter olmalı' : 'Keep the summary within 72 characters'}>
               {SUBJECT_MAX - subject.length}
             </span>
           )}
@@ -154,11 +154,11 @@ export const CommitBox: React.FC<{
           placeholder={isTr ? 'Açıklama (isteğe bağlı)' : 'Description (optional)'}
           aria-label={isTr ? 'Commit açıklaması' : 'Commit description'}
           disabled={writing}
-          className="block w-full resize-none px-3 py-2 bg-transparent text-[12px] leading-relaxed text-zinc-300 placeholder:text-zinc-600 outline-none"
+          className="block w-full resize-none px-3 py-2 bg-transparent text-[13px] leading-relaxed text-zinc-300 placeholder:text-zinc-500 outline-none"
         />
       </div>
 
-      {aiNote && <p className="-mt-1 text-[11px] text-zinc-500">{aiNote}</p>}
+      {aiNote && <p className="-mt-1 text-[12px] text-zinc-500">{aiNote}</p>}
 
       <div className="flex items-center gap-2">
         <button
@@ -196,8 +196,8 @@ export const CommitBox: React.FC<{
       </div>
 
       {!compact && (
-        <p className="-mt-1 text-right text-[11px] text-zinc-600">
-          <kbd className="font-mono">{mod}↵</kbd> commit · <kbd className="font-mono">{mod}⇧↵</kbd> commit &amp; push
+        <p className="-mt-1 text-right text-[12px] text-zinc-500">
+          <kbd className="font-sans">{mod}↵</kbd> commit · <kbd className="font-sans">{mod}⇧↵</kbd> commit &amp; push
         </p>
       )}
     </div>

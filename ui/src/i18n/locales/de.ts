@@ -538,9 +538,7 @@ export const de: Messages = {
   },
   modals: {
     sandbox: {
-      badge: 'Sandbox',
-      active: (n: number) => `${n} aktiv`,
-      title: 'Agenten-Sandboxes prüfen',
+      title: 'Worktrees',
       description: 'Isolierte Änderungen der Agenten vor dem Zusammenführen prüfen',
       emptyTitle: 'Keine aktiven Sandboxes',
       emptyHint: 'Autonome Agenten laufen automatisch in Sandboxes.',
@@ -548,7 +546,6 @@ export const de: Messages = {
       mergeFailed: 'Zusammenführen fehlgeschlagen',
       branchUpdated: (commit: string) => `Branch aktualisiert (${commit})`,
       conflict: (files: string) => `Konflikt in: ${files}`,
-      path: 'Pfad',
       files: (n: number) => `${n} Datei${n === 1 ? '' : 'en'}`,
       noChanges: 'Keine nicht committeten Änderungen',
       noChangesHint: 'In dieser Sandbox gibt es noch nichts zu prüfen.',

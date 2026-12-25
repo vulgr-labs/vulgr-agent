@@ -551,9 +551,7 @@ export const zh: Messages = {
   },
   modals: {
     sandbox: {
-      badge: '沙盒',
-      active: (n: number) => `${n} 个活动`,
-      title: '智能体 worktree 沙盒审查',
+      title: 'Worktrees',
       description: '在合并到你的工作副本之前，查看智能体在隔离环境中的修改',
       emptyTitle: '没有活动的沙盒',
       emptyHint: '自主智能体会自动在沙盒中运行。',
@@ -561,7 +559,6 @@ export const zh: Messages = {
       mergeFailed: '合并失败',
       branchUpdated: (commit: string) => `工作分支已更新（${commit}）`,
       conflict: (files: string) => `合并冲突：${files}`,
-      path: '路径',
       files: (n: number) => `${n} 个文件`,
       noChanges: '没有未提交的更改',
       noChangesHint: '这个沙盒还没有可查看的内容。',

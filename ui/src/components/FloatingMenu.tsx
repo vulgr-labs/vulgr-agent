@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 
 export interface FloatingMenuItem {
   icon: React.ReactNode;
@@ -12,6 +13,8 @@ export interface FloatingMenuItem {
   disabled?: boolean;
   /** Something new behind it. */
   mark?: boolean;
+  /** A setting that is on now. */
+  on?: boolean;
 }
 
 /** Where a menu opens: at the pointer, or along a row or button (`start`/`end`: which edge they share). */
@@ -144,13 +147,14 @@ export const FloatingMenu: React.FC<{ groups: FloatingMenuItem[][]; place: MenuP
                   onClose();
                   item.run();
                 }}
-                className={`w-full h-[30px] flex items-center gap-2.5 pl-2 pr-2.5 rounded-[8px] text-left disabled:opacity-40 ${
+                className={`w-full h-[32px] flex items-center gap-2.5 px-2 rounded-[8px] text-left disabled:opacity-40 ${
                   item.danger ? `text-red-400 ${on ? 'bg-red-500/[0.12]' : ''}` : on ? 'bg-fg/[0.09] text-zinc-50' : ''
                 }`}
               >
-                <span className={`w-4 flex-shrink-0 flex justify-center ${item.danger ? '' : on ? 'text-zinc-200' : 'text-zinc-400'}`}>{item.icon}</span>
+                <span className={`flex-shrink-0 [&>svg]:h-[15px] [&>svg]:w-[15px] ${item.danger ? '' : 'text-zinc-300'}`}>{item.icon}</span>
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 {item.keys && <span className="pl-4 flex-shrink-0 text-[11.5px] tracking-wide text-zinc-500" aria-hidden>{item.keys}</span>}
+                {item.on && <Check size={15} className="flex-shrink-0 text-signal" aria-hidden />}
                 {item.mark && <span className="w-1.5 h-1.5 flex-shrink-0 rounded-full bg-signal" aria-hidden />}
               </button>
             );

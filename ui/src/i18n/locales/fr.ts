@@ -538,9 +538,7 @@ export const fr: Messages = {
   },
   modals: {
     sandbox: {
-      badge: 'Bac à sable',
-      active: (n: number) => `${n} actif${n === 1 ? '' : 's'}`,
-      title: 'Relecture des bacs à sable des agents',
+      title: 'Worktrees',
       description: 'Relisez les modifications isolées des agents avant de les fusionner',
       emptyTitle: 'Aucun bac à sable actif',
       emptyHint: 'Les agents autonomes travaillent automatiquement dans des bacs à sable.',
@@ -548,7 +546,6 @@ export const fr: Messages = {
       mergeFailed: 'La fusion a échoué',
       branchUpdated: (commit: string) => `Branche mise à jour (${commit})`,
       conflict: (files: string) => `Conflit dans : ${files}`,
-      path: 'Chemin',
       files: (n: number) => `${n} fichier${n === 1 ? '' : 's'}`,
       noChanges: 'Aucune modification en attente',
       noChangesHint: 'Ce bac à sable n’a encore rien à relire.',

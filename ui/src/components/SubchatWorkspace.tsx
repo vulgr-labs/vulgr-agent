@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Bot, ChevronDown, ChevronUp, CircleAlert, FolderGit2, Maximize2, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, Bot, ChevronDown, ChevronUp, CircleAlert, Maximize2, Plus, Square, X } from 'lucide-react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { ChatAttachment } from '../../../src/types/parallelSession.js';
@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectGroup, SelectItem } from './ui/select.js';
 import { ThinkingMark } from './micro/ThinkingMark.js';
 import { TeamOrbit } from './micro/TeamStage.js';
 import { RepositoryPanel } from './RepositoryPanel.js';
+import { TOOL_WINDOW } from './ToolParts.js';
 import { subchatError } from './subchatCopy.js';
 import { useI18n } from '../i18n/index.js';
 
@@ -391,10 +392,7 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
         )}
       </div>
       <Dialog open={repositoryOpen} onOpenChange={onRepositoryOpen}>
-        <DialogContent className="flex h-[min(38rem,83vh)] w-[calc(100%-2rem)] max-w-3xl flex-col gap-3 p-4 sm:max-w-3xl">
-          <DialogTitle className="flex items-center gap-2 pr-8"><FolderGit2 size={18} />
-            {tr ? 'Depo' : 'Repository'}
-          </DialogTitle>
+        <DialogContent showCloseButton={false} className={TOOL_WINDOW}>
           {repositoryOpen && <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} canDelegate={canDelegate} onDelegate={delegate} />}
         </DialogContent>
       </Dialog>

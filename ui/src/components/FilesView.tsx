@@ -27,9 +27,9 @@ import { useI18n } from '../i18n/index.js';
 
 /*
  * The project's files on the left, open files as tabs on the right. Like the
- * review, it covers the area under a column's header. Both columns share one
- * 40px row grid (title / tabs, search / path, footer / status) so their rules
- * run as single lines. Edits are kept per file until saved.
+ * review, it covers the area under a column's header, and its list looks the
+ * same: names 13px, side notes 12px, only the code itself monospaced. Edits are
+ * kept per file until saved.
  */
 
 interface Entry {
@@ -57,10 +57,10 @@ interface FilesViewProps {
 }
 
 const STATUS: Record<DiffFile['status'], { tone: string; tr: string; en: string }> = {
-  M: { tone: 'text-amber-400/70', tr: 'Değişti', en: 'Modified' },
-  A: { tone: 'text-emerald-400/70', tr: 'Eklendi', en: 'Added' },
-  D: { tone: 'text-red-400/70', tr: 'Silindi', en: 'Deleted' },
-  R: { tone: 'text-sky-400/70', tr: 'Yeniden adlandırıldı', en: 'Renamed' },
+  M: { tone: 'text-amber-400/80 light:text-amber-700', tr: 'Değişti', en: 'Modified' },
+  A: { tone: 'text-emerald-400/80 light:text-emerald-700', tr: 'Eklendi', en: 'Added' },
+  D: { tone: 'text-red-400/80 light:text-red-600', tr: 'Silindi', en: 'Deleted' },
+  R: { tone: 'text-sky-400/80 light:text-sky-700', tr: 'Yeniden adlandırıldı', en: 'Renamed' },
 };
 
 const splitPath = (p: string) => {
@@ -77,17 +77,17 @@ const isMarkdown = (p: string) => /\.(md|mdx|markdown)$/i.test(p);
 
 /** One muted glyph per kind of file; the name carries the rest. */
 const FileGlyph: React.FC<{ name: string; className?: string }> = ({ name, className = '' }) => {
-  const cls = `flex-shrink-0 text-zinc-600 ${className}`;
-  if (/\.(json|jsonc|lock)$/i.test(name)) return <FileJson size={12} className={cls} />;
-  if (/\.(md|mdx|markdown|txt|rst)$/i.test(name)) return <FileText size={12} className={cls} />;
-  if (/\.(png|jpe?g|gif|svg|webp|ico|icns)$/i.test(name)) return <FileImage size={12} className={cls} />;
+  const cls = `flex-shrink-0 text-zinc-500 ${className}`;
+  if (/\.(json|jsonc|lock)$/i.test(name)) return <FileJson size={14} className={cls} />;
+  if (/\.(md|mdx|markdown|txt|rst)$/i.test(name)) return <FileText size={14} className={cls} />;
+  if (/\.(png|jpe?g|gif|svg|webp|ico|icns)$/i.test(name)) return <FileImage size={14} className={cls} />;
   if (/\.(tsx?|jsx?|mjs|cjs|css|scss|html?|vue|svelte|py|rs|go|rb|java|kt|swift|c|h|cpp|cs|php|sh|zsh|ya?ml|toml|sql)$/i.test(name))
-    return <FileCode2 size={12} className={cls} />;
-  return <File size={12} className={cls} />;
+    return <FileCode2 size={14} className={cls} />;
+  return <File size={14} className={cls} />;
 };
 
 const iconBtn =
-  'w-7 h-7 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors disabled:opacity-30 disabled:hover:bg-transparent';
+  'w-7 h-7 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors disabled:opacity-30 disabled:hover:bg-transparent';
 
 export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose, onSaved }) => {
   const { lang } = useI18n();
@@ -350,14 +350,14 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
     return (
       <div key={key} className="relative">
         {Array.from({ length: depth }, (_, i) => (
-          <span key={i} className="absolute top-0 bottom-0 w-px bg-line" style={{ left: 13 + i * 12 }} aria-hidden="true" />
+          <span key={i} className="absolute top-0 bottom-0 w-px bg-line" style={{ left: 14 + i * 12 }} aria-hidden="true" />
         ))}
         <button
           type="button"
           {...rest}
           style={{ paddingLeft: 8 + depth * 12 }}
-          className={`relative w-full h-7 flex items-center gap-1.5 pr-2 rounded-md text-left text-[12px] transition-colors ${
-            active ? 'bg-white/[0.06] text-zinc-100' : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
+          className={`relative w-full h-7 flex items-center gap-1.5 pr-1.5 rounded-[8px] text-left text-[13px] transition-colors ${
+            active ? 'bg-fg/[0.09] text-zinc-50' : 'text-zinc-300 hover:bg-fg/[0.04] hover:text-zinc-200'
           }`}
         >
           {content}
@@ -372,14 +372,14 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
       path,
       depth,
       <>
-        <span className="w-[11px] flex-shrink-0" />
+        {!filter.trim() && <span className="w-[13px] flex-shrink-0" />}
         <FileGlyph name={splitPath(path).name} />
-        <span className={`truncate flex-1 ${st === 'M' || st === 'A' ? 'text-zinc-200' : ''}`}>{label}</span>
+        <span className="truncate flex-1">{label}</span>
         {isDirty(path) ? (
           <span className="size-1.5 flex-shrink-0 rounded-full bg-zinc-300" title={isTr ? 'Kaydedilmedi' : 'Unsaved'} />
         ) : (
           st && (
-            <span className={`flex-shrink-0 text-[10px] ${STATUS[st].tone}`} title={isTr ? STATUS[st].tr : STATUS[st].en}>
+            <span className={`flex-shrink-0 text-[12px] ${STATUS[st].tone}`} title={isTr ? STATUS[st].tr : STATUS[st].en}>
               {st}
             </span>
           )
@@ -398,8 +398,8 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
           e.path,
           depth,
           <>
-            <ChevronRight size={11} className={`flex-shrink-0 text-zinc-600 transition-transform duration-150 ${isOpen ? 'rotate-90' : ''}`} />
-            {isOpen ? <FolderOpen size={12} className="flex-shrink-0 text-zinc-500" /> : <Folder size={12} className="flex-shrink-0 text-zinc-500" />}
+            <ChevronRight size={13} className={`flex-shrink-0 text-zinc-500 transition-transform duration-150 ${isOpen ? 'rotate-90' : ''}`} />
+            {isOpen ? <FolderOpen size={14} className="flex-shrink-0 text-zinc-500" /> : <Folder size={14} className="flex-shrink-0 text-zinc-500" />}
             <span className="truncate flex-1">{e.name}</span>
             {!isOpen && changedDirs.has(e.path) && <span className="size-1 flex-shrink-0 rounded-full bg-amber-400/60" aria-hidden="true" />}
           </>,
@@ -419,7 +419,7 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
   const crumbs = selected ? selected.split('/') : [];
   const kbd = (k: string, label: string) => (
     <span className="flex items-center gap-1.5">
-      <kbd className="font-mono text-zinc-500">{k}</kbd>
+      <kbd className="font-sans text-zinc-400">{k}</kbd>
       {label}
     </span>
   );
@@ -428,17 +428,17 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
     // z-30: above the terminal's command dock (z-20), which comes later in the DOM.
     <div className="absolute inset-0 z-30 flex bg-base-app animate-in fade-in duration-150">
       {/* ── Files ── */}
-      <aside className="w-[264px] flex-shrink-0 flex flex-col border-r border-line">
-        <div className="h-10 flex-shrink-0 flex items-center justify-between gap-2 pl-3 pr-2 border-b border-line">
-          <span className="min-w-0 flex items-baseline gap-2 text-[12px]">
-            <span className="font-medium text-zinc-200">{isTr ? 'Dosyalar' : 'Files'}</span>
-            <span className="truncate font-mono text-[11px] text-zinc-500" title={cwd}>
+      <aside className="@container w-[clamp(180px,42%,264px)] flex-shrink-0 flex flex-col border-r border-line">
+        <div className="h-10 flex-shrink-0 flex items-center justify-between gap-2 pl-3.5 pr-1.5">
+          <span className="min-w-0 flex items-baseline gap-2 text-[13px]">
+            <span className="text-zinc-200">{isTr ? 'Dosyalar' : 'Files'}</span>
+            <span className="truncate text-[12px] text-zinc-500" title={cwd}>
               {projectName}
             </span>
           </span>
           <span className="flex items-center flex-shrink-0">
             <button type="button" onClick={() => setCreating('')} className={iconBtn} title={isTr ? 'Yeni dosya' : 'New file'} aria-label={isTr ? 'Yeni dosya' : 'New file'}>
-              <FilePlus size={13} />
+              <FilePlus size={15} />
             </button>
             <button
               type="button"
@@ -447,12 +447,12 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
               title={isTr ? 'Tüm klasörleri kapat' : 'Collapse all folders'}
               aria-label={isTr ? 'Tüm klasörleri kapat' : 'Collapse all folders'}
             >
-              <ChevronsDownUp size={13} />
+              <ChevronsDownUp size={15} />
             </button>
           </span>
         </div>
-        <label className="h-10 flex-shrink-0 flex items-center gap-2 px-3 border-b border-line cursor-text">
-          <Search size={12} className="text-zinc-500 flex-shrink-0" />
+        <label className="mx-2 h-8 flex-shrink-0 flex items-center gap-2 px-1.5 rounded-lg cursor-text hover:bg-fg/[0.05] focus-within:bg-fg/[0.05] transition-colors">
+          <Search size={14} className="text-zinc-500 flex-shrink-0" />
           <input
             ref={search}
             value={filter}
@@ -465,20 +465,20 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
             }}
             placeholder={isTr ? 'Dosya ara…' : 'Find a file…'}
             aria-label={isTr ? 'Dosya ara' : 'Find a file'}
-            className="flex-1 min-w-0 bg-transparent text-[12px] text-zinc-200 placeholder:text-zinc-600 outline-none"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-zinc-200 placeholder:text-zinc-500 outline-none"
           />
-          {!filter && <kbd className="font-mono text-[10px] text-zinc-600">{mod}P</kbd>}
+          {!filter && <kbd className="font-sans text-[12px] text-zinc-500">{mod}P</kbd>}
         </label>
-        <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2 font-mono" role="tree" aria-label={isTr ? 'Proje dosyaları' : 'Project files'}>
+        <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2" role="tree" aria-label={isTr ? 'Proje dosyaları' : 'Project files'}>
           {creating != null && (
             <form
-              className="h-7 mb-1 flex items-center gap-1.5 px-2 rounded-md border border-zinc-800 bg-white/[0.02]"
+              className="h-7 mb-1 flex items-center gap-1.5 px-2 rounded-[8px] border border-fg/[0.12] bg-fg/[0.03]"
               onSubmit={(e) => {
                 e.preventDefault();
                 void createFile(creating);
               }}
             >
-              <FilePlus size={12} className="flex-shrink-0 text-zinc-500" />
+              <FilePlus size={14} className="flex-shrink-0 text-zinc-500" />
               <input
                 autoFocus
                 value={creating}
@@ -486,7 +486,7 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                 onBlur={() => !creating.trim() && setCreating(null)}
                 placeholder={isTr ? 'klasor/dosya.ts' : 'folder/file.ts'}
                 aria-label={isTr ? 'Yeni dosyanın yolu' : 'New file path'}
-                className="flex-1 min-w-0 bg-transparent text-[12px] text-zinc-100 placeholder:text-zinc-600 outline-none"
+                className="flex-1 min-w-0 bg-transparent text-[13px] text-zinc-100 placeholder:text-zinc-500 outline-none"
               />
             </form>
           )}
@@ -498,21 +498,21 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                   0,
                   <>
                     <span className="text-zinc-200">{name}</span>
-                    {dir && <span className="ml-1.5 text-[11px] text-zinc-600">{dir}</span>}
+                    {dir && <span className="ml-1.5 text-[12px] text-zinc-500">{dir}</span>}
                   </>
                 );
               })
             : tree('', 0)}
-          {filter.trim() && !found.length && <p className="px-2 py-4 text-[11px] text-zinc-600">{isTr ? 'Eşleşen dosya yok' : 'No matching files'}</p>}
+          {filter.trim() && !found.length && <p className="px-1.5 py-4 text-[13px] text-zinc-500">{isTr ? 'Eşleşen dosya yok' : 'No matching files'}</p>}
         </div>
-        <div className="h-8 flex-shrink-0 flex items-center gap-3 px-3 border-t border-line text-[11px] text-zinc-600">
+        <div className="h-8 flex-shrink-0 flex items-center gap-4 overflow-hidden whitespace-nowrap px-3.5 border-t border-line text-[12px] text-zinc-500">
           {kbd(`${mod}S`, isTr ? 'kaydet' : 'save')}
-          {kbd(`${mod}F`, isTr ? 'dosyada bul' : 'find in file')}
+          <span className="hidden @min-[210px]:inline">{kbd(`${mod}F`, isTr ? 'dosyada bul' : 'find in file')}</span>
         </div>
       </aside>
 
       {/* ── Editor ── */}
-      <section className="flex-1 min-w-0 flex flex-col">
+      <section className="@container flex-1 min-w-0 flex flex-col">
         {/* Tabs */}
         <div className="h-10 flex-shrink-0 flex items-stretch border-b border-line">
           <div ref={tabStrip} className="flex-1 min-w-0 flex items-stretch overflow-x-auto [scrollbar-width:none]" role="tablist">
@@ -527,22 +527,22 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                   title={p}
                   onClick={() => void open(p)}
                   onAuxClick={(e) => e.button === 1 && closeTab(p)}
-                  className={`group relative flex-shrink-0 max-w-[200px] flex items-center gap-2 pl-3 pr-1.5 border-r border-line cursor-default text-[12px] transition-colors ${
-                    active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.02]'
+                  className={`group relative flex-shrink-0 max-w-[200px] flex items-center gap-2 pl-3 pr-1.5 border-r border-line cursor-default text-[13px] transition-colors ${
+                    active ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-200 hover:bg-fg/[0.03]'
                   }`}
                 >
                   {/* The active tab opens into the editor: its share of the row's rule is covered */}
                   {active && <span className="absolute inset-x-0 -bottom-px h-px bg-base-app" aria-hidden="true" />}
                   {active && <span className="absolute inset-x-0 top-0 h-px bg-zinc-400" aria-hidden="true" />}
                   <FileGlyph name={splitPath(p).name} className={active ? 'text-zinc-400' : ''} />
-                  <span className="truncate font-mono">{splitPath(p).name}</span>
+                  <span className="truncate">{splitPath(p).name}</span>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       closeTab(p);
                     }}
-                    className="relative size-5 flex-shrink-0 flex items-center justify-center rounded text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.08]"
+                    className="relative size-5 flex-shrink-0 flex items-center justify-center rounded text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.08]"
                     title={isTr ? 'Kapat' : 'Close'}
                     aria-label={isTr ? `${splitPath(p).name} sekmesini kapat` : `Close ${splitPath(p).name}`}
                   >
@@ -555,7 +555,7 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
           </div>
           <div className="flex items-center flex-shrink-0 px-3 border-l border-line">
             <button type="button" onClick={close} className={iconBtn} title={isTr ? 'Kapat (Esc)' : 'Close (Esc)'} aria-label={isTr ? 'Dosyaları kapat' : 'Close files'}>
-              <X size={14} />
+              <X size={15} />
             </button>
           </div>
         </div>
@@ -564,13 +564,14 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
           <>
             {/* Path and file actions, level with the search row */}
             <div className="h-10 flex-shrink-0 flex items-center justify-between gap-3 px-3 border-b border-line">
-              <nav className="min-w-0 flex items-center gap-1 font-mono text-[12px] overflow-hidden" aria-label={isTr ? 'Dosya yolu' : 'File path'}>
+              <nav className="min-w-0 flex items-center gap-1 text-[13px] overflow-hidden" title={selected} aria-label={isTr ? 'Dosya yolu' : 'File path'}>
                 {crumbs.map((c, i) => {
                   const last = i === crumbs.length - 1;
                   return (
                     <React.Fragment key={i}>
-                      {i > 0 && <ChevronRight size={11} className="flex-shrink-0 text-zinc-700" />}
-                      <span className={last ? 'truncate text-zinc-100' : 'flex-shrink min-w-0 truncate text-zinc-500'}>{c}</span>
+                      {i > 0 && <ChevronRight size={12} className="hidden flex-shrink-0 text-zinc-600 @xs:block" />}
+                      {/* A narrow pane has room for the name only */}
+                      <span className={last ? 'truncate text-zinc-100' : 'hidden min-w-0 truncate text-zinc-500 @xs:inline'}>{c}</span>
                     </React.Fragment>
                   );
                 })}
@@ -581,22 +582,22 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                     type="button"
                     onClick={() => setPreview((v) => !v)}
                     aria-pressed={preview}
-                    className={`${iconBtn} ${preview ? 'text-zinc-100 bg-white/[0.07]' : ''}`}
+                    className={`${iconBtn} ${preview ? 'text-zinc-100 bg-fg/[0.08]' : ''}`}
                     title={isTr ? 'Önizleme' : 'Preview'}
                     aria-label={isTr ? 'Önizleme' : 'Preview'}
                   >
-                    <Eye size={13} />
+                    <Eye size={15} />
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setWrap((v) => !v)}
                   aria-pressed={wrap}
-                  className={`${iconBtn} ${wrap ? 'text-zinc-100 bg-white/[0.07]' : ''}`}
+                  className={`${iconBtn} ${wrap ? 'text-zinc-100 bg-fg/[0.08]' : ''}`}
                   title={isTr ? 'Satırları kaydır' : 'Wrap lines'}
                   aria-label={isTr ? 'Satırları kaydır' : 'Wrap lines'}
                 >
-                  <WrapText size={13} />
+                  <WrapText size={15} />
                 </button>
                 <button
                   type="button"
@@ -606,7 +607,7 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                   title={isTr ? 'Değişiklikleri at' : 'Discard changes'}
                   aria-label={isTr ? 'Değişiklikleri at' : 'Discard changes'}
                 >
-                  <RotateCcw size={13} />
+                  <RotateCcw size={15} />
                 </button>
                 <div className="w-px h-4 bg-line mx-2" />
                 <button
@@ -614,7 +615,7 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                   onClick={() => void save()}
                   disabled={!isDirty(selected) || saving}
                   title={`${mod}S`}
-                  className="h-7 flex items-center gap-1.5 px-3 rounded-md border border-zinc-800 text-[12px] text-zinc-300 hover:text-zinc-100 hover:bg-white/[0.04] transition-colors disabled:opacity-30 disabled:hover:bg-transparent"
+                  className="h-7 flex items-center gap-1.5 px-2.5 rounded-[8px] border border-fg/[0.12] text-[13px] text-zinc-200 hover:text-zinc-100 hover:bg-fg/[0.05] transition-colors disabled:opacity-30 disabled:hover:bg-transparent"
                 >
                   {saving && <Spinner />}
                   {isTr ? 'Kaydet' : 'Save'}
@@ -623,15 +624,15 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
             </div>
 
             {conflict === selected && (
-              <div className="h-10 flex-shrink-0 flex items-center justify-between gap-3 px-3 border-b border-line bg-amber-500/[0.06] text-[12px]">
-                <span className="text-amber-200/90 truncate">
+              <div className="h-10 flex-shrink-0 flex items-center justify-between gap-3 px-3 border-b border-line bg-amber-500/[0.06] text-[13px]">
+                <span className="text-amber-200/90 light:text-amber-800 truncate">
                   {isTr ? 'Dosya sen açtıktan sonra diskte değişti (bir ajan düzenlemiş olabilir).' : 'The file changed on disk since you opened it (an agent may have edited it).'}
                 </span>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <button type="button" onClick={() => void reloadFromDisk()} className="h-7 px-2.5 rounded-md text-zinc-300 hover:text-zinc-100 hover:bg-white/[0.06]">
+                  <button type="button" onClick={() => void reloadFromDisk()} className="h-7 px-2.5 rounded-md text-zinc-300 hover:text-zinc-100 hover:bg-fg/[0.06]">
                     {isTr ? 'Diskteki hali yükle' : 'Load disk version'}
                   </button>
-                  <button type="button" onClick={() => void save(true)} className="h-7 px-2.5 rounded-md text-amber-200 hover:bg-amber-500/10">
+                  <button type="button" onClick={() => void save(true)} className="h-7 px-2.5 rounded-md text-amber-200 light:text-amber-800 hover:bg-amber-500/10">
                     {isTr ? 'Benimkini kaydet' : 'Keep mine'}
                   </button>
                 </div>
@@ -668,12 +669,12 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
                 </div>
               )}
               {load?.kind === 'error' && (
-                <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-[12px] text-zinc-500">{errorText}</div>
+                <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-[13px] text-zinc-500">{errorText}</div>
               )}
             </div>
 
-            {/* Status, level with the files footer */}
-            <div className="h-8 flex-shrink-0 flex items-center justify-between gap-3 px-3 border-t border-line font-mono text-[11px] text-zinc-500 tabular-nums">
+            {/* Status, level with the files footer; the window's corner button stands over its end */}
+            <div className="h-8 flex-shrink-0 flex items-center justify-between gap-3 pl-3 pr-12 whitespace-nowrap border-t border-line text-[12px] text-zinc-500 tabular-nums">
               <span className="flex items-center gap-3 min-w-0">
                 {git[selected] && <span className={STATUS[git[selected]].tone}>{isTr ? STATUS[git[selected]].tr : STATUS[git[selected]].en}</span>}
                 {isDirty(selected) && <span className="text-zinc-400">{isTr ? 'Kaydedilmedi' : 'Unsaved'}</span>}
@@ -681,9 +682,9 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
               {load?.kind === 'ready' && (
                 <span className="flex items-center gap-4 flex-shrink-0">
                   <span>{isTr ? `Sa ${cursor.line}, Sü ${cursor.col}` : `Ln ${cursor.line}, Col ${cursor.col}`}</span>
-                  {buffer && <span>{buffer.text.includes('\r\n') ? 'CRLF' : 'LF'}</span>}
-                  <span>UTF-8</span>
-                  <span className="text-zinc-400">{langName ?? (isTr ? 'Düz metin' : 'Plain text')}</span>
+                  {buffer && <span className="hidden @md:inline">{buffer.text.includes('\r\n') ? 'CRLF' : 'LF'}</span>}
+                  <span className="hidden @md:inline">UTF-8</span>
+                  <span className="hidden text-zinc-400 @xs:inline">{langName ?? (isTr ? 'Düz metin' : 'Plain text')}</span>
                 </span>
               )}
             </div>
@@ -691,14 +692,14 @@ export const FilesView: React.FC<FilesViewProps> = ({ cwd, initialPath, onClose,
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6">
             <p className="text-[13px] text-zinc-300">{isTr ? 'Soldan bir dosya aç' : 'Open a file from the left'}</p>
-            <div className="grid grid-cols-[auto_auto] gap-x-6 gap-y-2 text-[12px] text-zinc-500">
-              <kbd className="font-mono text-right text-zinc-400">{mod}P</kbd>
+            <div className="grid grid-cols-[auto_auto] gap-x-6 gap-y-2 text-[13px] text-zinc-500">
+              <kbd className="font-sans text-right text-zinc-400">{mod}P</kbd>
               <span>{isTr ? 'Dosya ara' : 'Find a file'}</span>
-              <kbd className="font-mono text-right text-zinc-400">{mod}S</kbd>
+              <kbd className="font-sans text-right text-zinc-400">{mod}S</kbd>
               <span>{isTr ? 'Kaydet' : 'Save'}</span>
-              <kbd className="font-mono text-right text-zinc-400">{mod}F</kbd>
+              <kbd className="font-sans text-right text-zinc-400">{mod}F</kbd>
               <span>{isTr ? 'Dosyada bul' : 'Find in file'}</span>
-              <kbd className="font-mono text-right text-zinc-400">Esc</kbd>
+              <kbd className="font-sans text-right text-zinc-400">Esc</kbd>
               <span>{isTr ? 'Kapat' : 'Close'}</span>
             </div>
           </div>
