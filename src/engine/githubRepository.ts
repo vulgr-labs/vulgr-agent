@@ -5,6 +5,8 @@ import {
   workflowFailed,
   type GitHubRepositoryStatus,
   type GitHubSource,
+  type PullChecks,
+  type PullDetail,
   type RepositoryIssue,
   type RepositoryPull,
   type WorkflowJob,
@@ -16,6 +18,11 @@ const API = 'https://api.github.com';
 const PAGE_SIZE = 25;
 const LOG_BYTES = 512 * 1024;
 const LOG_EXCERPT = 4500;
+/** Pull requests whose checks are asked for at a time, and how long finished checks are taken as final. */
+const CHECKED_PULLS = 12;
+const CHECKS_KEPT_MS = 5 * 60_000;
+const DIFF_CHARS = 3 * 1024 * 1024;
+const SHA = /^[a-f0-9]{40}$/i;
 
 interface LocalRepository {
   root: string;
@@ -39,8 +46,21 @@ interface RemotePull {
   draft?: boolean;
   state: string;
   updated_at: string;
+  created_at?: string;
+  user?: { login: string; avatar_url?: string } | null;
   head: { ref: string; sha: string };
   base: { ref: string };
+}
+
+/** What GitHub adds when one pull request is asked for by itself. */
+interface RemotePullDetail extends RemotePull {
+  mergeable?: boolean | null;
+  commits?: number;
+  additions?: number;
+  deletions?: number;
+  changed_files?: number;
+  requested_teams?: Array<{ name: string }>;
+  requested_reviewers?: Array<{ login: string }>;
 }
 
 interface RemoteComment {
@@ -134,8 +154,38 @@ function mapPull(repository: string, row: RemotePull): RepositoryPull {
   return {
     number: row.number, title: row.title, branch: row.head.ref, draft: !!row.draft, updatedAt: row.updated_at,
     url: 'https://github.com/' + repository + '/pull/' + row.number,
+    author: row.user?.login, base: row.base?.ref, createdAt: row.created_at, sha: row.head.sha,
+    avatar: row.user?.avatar_url?.startsWith('https://avatars.githubusercontent.com/') ? row.user.avatar_url : undefined,
   };
 }
+
+/** The hints a template leaves in comments, which GitHub doesn't show either. */
+const withoutNotes = (body: string) => body.replace(/<!--[\s\S]*?-->/g, '');
+
+/** The start of a description without its Markdown: the text up to the second heading, on one line. */
+export function pullSummary(body: string): string {
+  const lines: string[] = [];
+  const text = withoutNotes(body).replace(/^(```|~~~)[\s\S]*?^\1.*$/gm, '');
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s{0,3}#{1,6}\s/.test(line)) {
+      if (lines.length) break;
+      continue;
+    }
+    // Pictures, tables, rules, and the lines tools sign with.
+    if (/^\s*(?:!\[|\||<|[-*_]{3,}\s*$|🤖|[A-Z][\w-]*-(?:By|Session|Id):)/.test(line)) continue;
+    const plain = line
+      .replace(/^\s*(?:>\s*)*(?:[-*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2')
+      .trim();
+    if (plain) lines.push(plain);
+  }
+  const whole = lines.join(' ');
+  return whole.length > 420 ? whole.slice(0, 420).replace(/\s+\S*$/, '') + '…' : whole;
+}
+
+/** Finished checks by repository and commit, so a list that refreshes every minute doesn't ask for them each time. */
+const settledChecks = new Map<string, { at: number; checks: PullChecks }>();
 
 async function section<T>(request: Promise<T[]>): Promise<{ items: T[]; error?: string }> {
   try {
@@ -155,12 +205,12 @@ export class GitHubRepositoryClient {
     private readonly getCliToken: () => Promise<string | null> = localGhToken,
   ) {}
 
-  private async request(path: string, signal?: AbortSignal, acceptRedirect = false): Promise<Response> {
+  private async request(path: string, signal?: AbortSignal, acceptRedirect = false, accept = 'application/vnd.github+json'): Promise<Response> {
     const send = async (token: string | null) => {
       const timeout = AbortSignal.timeout(12_000);
       const options: RequestInit = {
         headers: {
-          Accept: 'application/vnd.github+json',
+          Accept: accept,
           'X-GitHub-Api-Version': '2022-11-28',
           'User-Agent': 'Vulgr',
           ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -218,6 +268,54 @@ export class GitHubRepositoryClient {
         .then((data) => data.map((pull) => mapPull(repo.name, pull)))),
     ]);
     return { repository: repo.name, branch: repo.branch, workflows, issues, pulls };
+  }
+
+  /** How far the checks of these commits (pull requests' newest) are; one without checks, or that can't be read, is left out. */
+  async pullChecks(repo: LocalRepository, shas: string[]): Promise<Record<string, PullChecks>> {
+    const found: Record<string, PullChecks> = {};
+    await Promise.all([...new Set(shas)].filter((sha) => SHA.test(sha)).slice(0, CHECKED_PULLS).map(async (sha) => {
+      const key = repo.name + ' ' + sha;
+      const settled = settledChecks.get(key);
+      if (settled && Date.now() - settled.at < CHECKS_KEPT_MS) {
+        found[sha] = settled.checks;
+        return;
+      }
+      const runs = await this.json<{ check_runs: Array<{ status: string; conclusion: string | null }> }>(
+        '/repos/' + repo.name + '/commits/' + sha + '/check-runs?per_page=100').then((data) => data.check_runs, () => []);
+      if (!runs.length) return;
+      const checks = {
+        total: runs.length,
+        done: runs.filter((run) => run.status === 'completed').length,
+        failed: runs.filter((run) => workflowFailed(run.conclusion) || run.conclusion === 'action_required').length,
+      };
+      found[sha] = checks;
+      if (checks.done === checks.total) settledChecks.set(key, { at: Date.now(), checks });
+    }));
+    return found;
+  }
+
+  /** A pull request with its description and diff, for reading it in the app. */
+  async pullDetail(repo: LocalRepository, number: number): Promise<PullDetail> {
+    if (!validId(number)) throw new Error('invalid-pull');
+    const path = '/repos/' + repo.name + '/pulls/' + number;
+    const [row, diff] = await Promise.all([
+      this.json<RemotePullDetail>(path),
+      // GitHub refuses diffs past its own limit; the rest of the pull request is still worth showing.
+      this.request(path, undefined, false, 'application/vnd.github.diff').then((res) => res.text(), () => null),
+    ]);
+    if (row.state !== 'open') throw new Error('pull-not-open');
+    return {
+      pull: mapPull(repo.name, row),
+      body: withoutNotes(row.body || '').trim().slice(0, 60_000),
+      summary: pullSummary(row.body || ''),
+      commits: row.commits ?? 0,
+      additions: row.additions ?? 0,
+      deletions: row.deletions ?? 0,
+      files: row.changed_files ?? 0,
+      reviewers: [...(row.requested_teams ?? []).map((team) => team.name), ...(row.requested_reviewers ?? []).map((person) => person.login)],
+      diff: diff !== null && diff.length <= DIFF_CHARS ? diff : null,
+      mergeable: typeof row.mergeable === 'boolean' ? row.mergeable : null,
+    };
   }
 
   async jobs(repo: LocalRepository, runId: number, attempt: number, signal?: AbortSignal): Promise<WorkflowJob[]> {

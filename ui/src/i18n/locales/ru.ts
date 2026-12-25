@@ -1145,6 +1145,7 @@ export const ru: Messages = {
     create: 'Создать pull request',
     viaGh: 'Откроется через GitHub CLI (gh).',
     viaBrowser: 'Здесь gh не авторизован, поэтому GitHub откроется в браузере с заполненными полями; нажмите там Create.',
+    commits: (n: number) => `Коммитов: ${n}`,
     created: 'Pull request открыт',
     openedBrowser: 'GitHub открыт в браузере',
     onBase: (base: string) => `Вы на ${base}. Сначала переключитесь на ветку с изменениями.`,

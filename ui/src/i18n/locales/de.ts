@@ -1116,6 +1116,7 @@ export const de: Messages = {
     create: 'Pull Request erstellen',
     viaGh: 'Wird mit der GitHub CLI (gh) geöffnet.',
     viaBrowser: 'gh ist hier nicht angemeldet, daher öffnet sich GitHub ausgefüllt im Browser; dort auf Create drücken.',
+    commits: (n: number) => (n === 1 ? '1 Commit' : `${n} Commits`),
     created: 'Pull Request geöffnet',
     openedBrowser: 'GitHub im Browser geöffnet',
     onBase: (base: string) => `Du bist auf ${base}. Wechsle zuerst auf den Branch mit deinen Änderungen.`,

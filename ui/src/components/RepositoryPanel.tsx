@@ -1,9 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { AlertCircle, CheckCircle2, ChevronRight, CircleDot, ExternalLink, FolderGit2, GitPullRequest, KeyRound, ListTodo, LoaderCircle, RefreshCw, Workflow } from 'lucide-react';
-import type { GitHubRepositoryStatus, LinearIssue, LinearStatus, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
+import type { GitHubRepositoryStatus, LinearIssue, LinearStatus, PullChecks, PullDetail, RepositoryActivity, RepositoryPull, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
 import { workflowFailed } from '../../../src/types/subchat.js';
 import { TOOL_BODY, ToolBar, ToolButton, ToolEmpty, ToolError, ToolHeader, ToolIconButton, ToolList, ToolRow, ToolTabs, toolField } from './ToolParts.js';
+import { LANE_COLORS } from './GitParts.js';
+import type { PullState } from './PullRequestCard.js';
+import { PullRequestReview } from './PullRequestReview.js';
+import { PullRequestTimeline } from './PullRequestTimeline.js';
 import { subchatError } from './subchatCopy.js';
+
+/** Pull requests returned with a note, by repository, number and commit; new commits take them off the list. */
+const returned = new Set<string>();
+/** Pull requests merged from here, by repository and number: GitHub's list can still have them for a moment. */
+const merged = new Map<string, RepositoryPull>();
+/** What was read of a pull request is good for this long. */
+const DETAIL_KEPT_MS = 30_000;
 
 type Delegate = (source: SubchatSource, title: string, summary: string, profile?: SubchatProfile) => void;
 
@@ -233,14 +245,24 @@ function LinearPanel({ tr, canDelegate, delegate }: { tr: boolean; canDelegate: 
   );
 }
 
-export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: {
+export function RepositoryPanel({ cwd, profiles, tr, canDelegate, working, onDelegate, onCreatePull }: {
   cwd: string;
   profiles: SubchatProfile[];
   tr: boolean;
   canDelegate: boolean;
+  /** Agents at work on the project right now. */
+  working: number;
   onDelegate: Delegate;
+  onCreatePull?: () => void;
 }) {
-  const [tab, setTab] = useState<'workflows' | 'issues' | 'pulls' | 'linear'>('workflows');
+  const [tab, setTab] = useState<'pulls' | 'workflows' | 'issues' | 'linear'>('pulls');
+  const [activity, setActivity] = useState<RepositoryActivity | null>(null);
+  const [checks, setChecks] = useState<Record<string, PullChecks>>({});
+  /** The pull request whose card is open, and the one whose changes fill the window. */
+  const [openPull, setOpenPull] = useState<number | null>(null);
+  const [reading, setReading] = useState<{ pull: RepositoryPull; file?: string } | null>(null);
+  const [details, setDetails] = useState<Record<number, PullState>>({});
+  const [mergedCount, setMergedCount] = useState(merged.size);
   const [profileId, setProfileId] = useState('');
   const [snapshot, setSnapshot] = useState<GitHubRepositoryStatus | null>(null);
   const [error, setError] = useState('');
@@ -255,6 +277,9 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
       if (loading) return;
       loading = true;
       setLoading(true);
+      // The branches come from this computer alone, so they are there before GitHub has answered.
+      void window.warpApi.getRepositoryActivity(cwd)
+        .then((next: RepositoryActivity) => { if (active) setActivity(next); }, () => {});
       try {
         const next: GitHubRepositoryStatus = await window.warpApi.getRepositoryStatus(cwd);
         if (active) { setSnapshot(next); setError(''); }
@@ -270,26 +295,128 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
     return () => { active = false; window.clearInterval(timer); };
   }, [cwd, refresh, tr]);
 
+  const listed = snapshot?.pulls?.items;
+  const repository = snapshot?.repository;
+  // The oldest first, as they lead up to now.
+  const pulls = useMemo(() => {
+    const opened = (pull: RepositoryPull) => Date.parse(pull.createdAt ?? pull.updatedAt);
+    return (listed ?? []).filter((pull) => !merged.has(repository + '#' + pull.number)).sort((a, b) => opened(a) - opened(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mergedCount stands for `merged`
+  }, [listed, mergedCount, repository]);
+  // A branch squashed into the base looks unfinished to git, as its own commits never got there.
+  const shownActivity = useMemo(() => {
+    const over = new Set([...merged].filter(([key]) => key.startsWith(repository + '#')).map(([, pull]) => pull.branch));
+    return activity && over.size
+      ? { ...activity, branches: activity.branches.filter(({ name }) => !over.has(name) || name === activity.base || name === activity.current) }
+      : activity;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
+  }, [activity, mergedCount, repository]);
+  const heads = useMemo(() => pulls.flatMap((pull) => pull.sha ?? []).join(' '), [pulls]);
+  useEffect(() => {
+    if (tab !== 'pulls' || !heads || !repository) return;
+    let active = true;
+    const load = () => void window.warpApi.getPullChecks({ cwd, repository, shas: heads.split(' ') })
+      .then((next: Record<string, PullChecks>) => { if (active) setChecks(next); }, () => {});
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [cwd, heads, refresh, repository, tab]);
+
   const delegate = useCallback<Delegate>((source, title, summary) => {
     onDelegate(source, title, summary, profiles.find((item) => item.id === profileId));
   }, [onDelegate, profileId, profiles]);
+  const fixPull = useCallback((pull: RepositoryPull) => {
+    if (repository) delegate({ kind: 'pull', repository, number: pull.number }, 'PR #' + pull.number, pull.title);
+  }, [delegate, repository]);
+  const openUrl = useCallback((url: string) => void window.warpApi.openGitHubProfile(url), []);
+  const back = useCallback(() => setReading(null), []);
+
+  const asked = useRef(new Map<number, { sha?: string; at: number }>());
+  const readDetail = useCallback((pull: RepositoryPull, again = false) => {
+    const before = asked.current.get(pull.number);
+    if (!repository || (!again && before && before.sha === pull.sha && Date.now() - before.at < DETAIL_KEPT_MS)) return;
+    asked.current.set(pull.number, { sha: pull.sha, at: Date.now() });
+    if (again) setDetails((all) => ({ ...all, [pull.number]: { detail: all[pull.number]?.detail } }));
+    void window.warpApi.getPullDetail({ cwd, repository, number: pull.number })
+      .then((detail: PullDetail) => setDetails((all) => ({ ...all, [pull.number]: { detail } })))
+      .catch((err: unknown) => {
+        asked.current.delete(pull.number);
+        setDetails((all) => ({ ...all, [pull.number]: { detail: all[pull.number]?.detail, error: subchatError(err, tr) } }));
+      });
+  }, [cwd, repository, tr]);
+  const retryDetail = useCallback((pull: RepositoryPull) => readDetail(pull, true), [readDetail]);
+  const showPull = useCallback((pull: RepositoryPull | null) => {
+    setOpenPull(pull?.number ?? null);
+    if (pull) readDetail(pull);
+  }, [readDetail]);
+  // New commits while it is open: what it says and changes is read again.
+  const opened = pulls.find((pull) => pull.number === openPull);
+  const openedSha = opened?.sha;
+  useEffect(() => {
+    if (opened) readDetail(opened);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another pull request or commit
+  }, [openPull, openedSha]);
+
+  // The commit that was read is the one that is merged, not one that came in since.
+  const merge = useCallback(async (pull: RepositoryPull) => {
+    const sha = details[pull.number]?.detail?.pull.sha ?? pull.sha;
+    if (!repository || !sha) throw new Error('invalid-pull');
+    await window.warpApi.mergePull({ cwd, repository, number: pull.number, sha });
+  }, [cwd, details, repository]);
+  const afterMerge = useCallback((pull: RepositoryPull) => {
+    setReading(null);
+    setOpenPull(null);
+    merged.set(repository + '#' + pull.number, pull);
+    setMergedCount(merged.size);
+    setRefresh((count) => count + 1);
+  }, [repository]);
+  const returnKey = useCallback((pull: RepositoryPull) => `${repository}#${pull.number}:${pull.sha}`, [repository]);
+  const isReturned = useCallback((pull: RepositoryPull) => returned.has(returnKey(pull)), [returnKey]);
+  const sendBack = useCallback(async (pull: RepositoryPull, note: string) => {
+    if (!repository) throw new Error('invalid-pull');
+    const as: 'review' | 'comment' = await window.warpApi.sendBackPull({ cwd, repository, number: pull.number, note });
+    returned.add(returnKey(pull));
+    setOpenPull(null);
+    toast.success(as === 'review' ? (tr ? 'Değişiklik istendi' : 'Changes requested') : (tr ? 'Not yorum olarak eklendi' : 'Note added as a comment'), {
+      description: as === 'comment' ? (tr ? 'GitHub kendi pull request’inde değişiklik istemene izin vermiyor.' : 'GitHub doesn’t let you request changes on your own pull request.') : undefined,
+      action: canDelegate ? { label: tr ? 'Ajana düzelttir' : 'Fix with an agent', onClick: () => fixPull(pull) } : undefined,
+    });
+  }, [canDelegate, cwd, fixPull, repository, returnKey, tr]);
+  const readPull = useCallback((pull: RepositoryPull, file?: string) => setReading({ pull, file }), []);
   const section = tab === 'linear' ? undefined : snapshot?.[tab];
   const problem = tab === 'linear' ? '' : error || (section?.error ? subchatError(section.error, tr) : '');
   const empty = {
     workflows: tr ? 'GitHub Actions çalıştırması yok' : 'No GitHub Actions runs',
     issues: tr ? 'Açık issue yok' : 'No open issues',
-    pulls: tr ? 'Açık pull request yok' : 'No open pull requests',
+    pulls: '',
     linear: '',
   }[tab];
+  const { current, base } = activity ?? {};
+  const canCreate = !!onCreatePull && !!repository && !!current && !!base && current !== base && !pulls.some((pull) => pull.branch === current);
+
+  if (reading && repository) {
+    return (
+      <PullRequestReview pull={reading.pull} file={reading.file} state={details[reading.pull.number]} checks={reading.pull.sha ? checks[reading.pull.sha] : undefined} tr={tr}
+        canDelegate={canDelegate} onRetry={retryDetail} onMerge={merge} onMerged={afterMerge} onFix={fixPull} onOpen={openUrl} onBack={back} />
+    );
+  }
 
   return (
     <>
       <ToolHeader
         icon={<FolderGit2 />}
-        title={tr ? 'Depo' : 'Repository'}
-        detail={[snapshot?.repository || cwd || (tr ? 'Proje seçilmedi' : 'No project selected'), snapshot?.branch].filter(Boolean).join(' · ')}
+        title={(repository ?? cwd).split(/[\\/]/).pop() || (tr ? 'Depo' : 'Repository')}
+        detail={[repository || cwd || (tr ? 'Proje seçilmedi' : 'No project selected'), snapshot?.branch ?? current].filter(Boolean).join(' · ')}
         closeLabel={tr ? 'Kapat' : 'Close'}
       >
+        {working > 0 && (
+          <span className="mr-1 flex flex-shrink-0 items-center gap-2 text-[12px] text-zinc-400">
+            <span className="flex gap-1" aria-hidden>
+              {LANE_COLORS.slice(0, Math.min(working, 5)).map((color) => <span key={color} className="size-1.5 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: color }} />)}
+            </span>
+            {tr ? `${working} ajan çalışıyor` : `${working} ${working === 1 ? 'agent' : 'agents'} working`}
+          </span>
+        )}
         <ToolIconButton label={tr ? 'Yenile' : 'Refresh'} disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
           <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />
         </ToolIconButton>
@@ -300,9 +427,9 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
           value={tab}
           onChange={setTab}
           tabs={[
+            { id: 'pulls', label: tr ? 'Pull request’ler' : 'Pull requests', icon: <GitPullRequest /> },
             { id: 'workflows', label: 'CI/CD', icon: <Workflow /> },
             { id: 'issues', label: tr ? 'Issue’lar' : 'Issues', icon: <CircleDot /> },
-            { id: 'pulls', label: tr ? 'PR’lar' : 'Pull requests', icon: <GitPullRequest /> },
             { id: 'linear', label: 'Linear', icon: <ListTodo /> },
           ]}
         />
@@ -310,9 +437,15 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
       </ToolBar>
       <div className={TOOL_BODY}>
         {tab === 'linear' && <LinearPanel tr={tr} canDelegate={canDelegate} delegate={delegate} />}
-        {problem && <div className="mb-3"><ToolError>{problem}</ToolError></div>}
-        {tab !== 'linear' && !snapshot && loading && <ToolEmpty title={tr ? 'Depo durumu yükleniyor…' : 'Loading repository status…'} />}
-        {section && !section.error && !section.items.length && <ToolEmpty title={empty} />}
+        {problem && !(tab === 'pulls' && activity) && <div className="mb-3"><ToolError>{problem}</ToolError></div>}
+        {tab !== 'linear' && !snapshot && loading && !(tab === 'pulls' && activity) && <ToolEmpty title={tr ? 'Depo durumu yükleniyor…' : 'Loading repository status…'} />}
+        {section && !section.error && !section.items.length && tab !== 'pulls' && <ToolEmpty title={empty} />}
+        {tab === 'pulls' && shownActivity && (
+          <PullRequestTimeline activity={shownActivity} pulls={pulls} checks={checks} repository={repository} tr={tr} canDelegate={canDelegate}
+            problem={problem || (!snapshot ? (tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…') : undefined)}
+            open={openPull} states={details} sentBack={isReturned} onOpenPull={showPull} onNear={readDetail} onRetry={retryDetail}
+            onMerge={merge} onMerged={afterMerge} onSendBack={sendBack} onRead={readPull} onFix={fixPull} onOpen={openUrl} onCreate={canCreate ? onCreatePull : undefined} />
+        )}
         {snapshot && tab === 'workflows' && !!snapshot.workflows.items.length && (
           <ToolList>
             {snapshot.workflows.items.map((run) => <WorkflowRow key={run.id + ':' + run.attempt} run={run} cwd={cwd}
@@ -328,24 +461,6 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
                     { kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title,
                   )}>{tr ? 'Ajana devret' : 'Delegate'}</ToolButton>}
                   <GitHubLink url={issue.url} tr={tr} />
-                </ToolRow>
-              </li>
-            ))}
-          </ToolList>
-        )}
-        {snapshot && tab === 'pulls' && !!snapshot.pulls?.items.length && (
-          <ToolList>
-            {snapshot.pulls.items.map((pull) => (
-              <li key={pull.number}>
-                <ToolRow
-                  title={<><Tag>#{pull.number}</Tag>{pull.title}</>}
-                  note={<span className="truncate">{pull.branch}{pull.draft ? (tr ? ' · taslak' : ' · draft') : ''} · {when(pull.updatedAt, tr)}</span>}
-                >
-                  {canDelegate && <ToolButton title={tr ? 'Review yorumlarını ve düşen kontrolleri ajana gönder' : 'Send review comments and failing checks to an agent'}
-                    onClick={() => delegate({ kind: 'pull', repository: snapshot.repository, number: pull.number }, 'PR #' + pull.number, pull.title)}>
-                    {tr ? 'Yorumları düzelt' : 'Fix feedback'}
-                  </ToolButton>}
-                  <GitHubLink url={pull.url} tr={tr} />
                 </ToolRow>
               </li>
             ))}

@@ -25,6 +25,9 @@ type ParallelRepository = import('../src/types/parallelSession.js').ParallelRepo
 type ParallelRun = import('../src/types/parallelSession.js').ParallelRun;
 type ParallelReview = import('../src/types/parallelSession.js').ParallelReview;
 type GitHubRepositoryStatus = import('../src/types/subchat.js').GitHubRepositoryStatus;
+type RepositoryActivity = import('../src/types/subchat.js').RepositoryActivity;
+type PullChecks = import('../src/types/subchat.js').PullChecks;
+type PullDetail = import('../src/types/subchat.js').PullDetail;
 type LinearIssue = import('../src/types/subchat.js').LinearIssue;
 type LinearStatus = import('../src/types/subchat.js').LinearStatus;
 type BotHook = import('../src/engine/botInbox.js').BotHook;
@@ -124,6 +127,15 @@ interface WarpApi {
   deleteChat: (id: string) => Promise<boolean>;
   onTeamChatEvent: (callback: (payload: { id: string; event: any }) => void) => () => void;
   getRepositoryStatus: (cwd: string) => Promise<GitHubRepositoryStatus>;
+  /** What happened on the project's branches lately, from local git alone. */
+  getRepositoryActivity: (cwd: string) => Promise<RepositoryActivity>;
+  /** How far the checks of these commits are, by commit. */
+  getPullChecks: (options: { cwd: string; repository: string; shas: string[] }) => Promise<Record<string, PullChecks>>;
+  getPullDetail: (options: { cwd: string; repository: string; number: number }) => Promise<PullDetail>;
+  /** Squash-merges a pull request with gh, if `sha` is still its newest commit. */
+  mergePull: (options: { cwd: string; repository: string; number: number; sha: string }) => Promise<void>;
+  /** Asks for changes with a note; on one's own pull request, where GitHub won't have that, the note is a comment. */
+  sendBackPull: (options: { cwd: string; repository: string; number: number; note: string }) => Promise<'review' | 'comment'>;
   getWorkflowJobs: (options: { cwd: string; repository: string; runId: number; attempt: number }) => Promise<WorkflowJob[]>;
   getLinearStatus: () => Promise<LinearStatus>;
   connectLinear: (key: string) => Promise<LinearStatus>;
@@ -510,6 +522,11 @@ const api: WarpApi = {
   getEntitlements: () => ipcRenderer.invoke('entitlements:get'),
   runTeamChat: (options) => ipcRenderer.invoke('teamchat:run', options),
   getRepositoryStatus: (cwd) => ipcRenderer.invoke('repository:status', cwd),
+  getRepositoryActivity: (cwd) => ipcRenderer.invoke('repository:activity', cwd),
+  getPullChecks: (options) => ipcRenderer.invoke('repository:pull-checks', options),
+  getPullDetail: (options) => ipcRenderer.invoke('repository:pull', options),
+  mergePull: (options) => ipcRenderer.invoke('repository:merge-pull', options),
+  sendBackPull: (options) => ipcRenderer.invoke('repository:send-back-pull', options),
   getWorkflowJobs: (options) => ipcRenderer.invoke('repository:jobs', options),
   getLinearStatus: () => ipcRenderer.invoke('linear:status'),
   connectLinear: (key) => ipcRenderer.invoke('linear:connect', key),

@@ -1115,6 +1115,7 @@ export const fr: Messages = {
     create: 'Créer la pull request',
     viaGh: 'S’ouvre avec la CLI GitHub (gh).',
     viaBrowser: 'gh n’est pas connecté ici : GitHub s’ouvre dans le navigateur avec ces champs remplis ; clique sur Create là-bas.',
+    commits: (n: number) => (n === 1 ? '1 commit' : `${n} commits`),
     created: 'Pull request ouverte',
     openedBrowser: 'GitHub ouvert dans le navigateur',
     onBase: (base: string) => `Tu es sur ${base}. Passe d’abord sur la branche avec tes modifications.`,

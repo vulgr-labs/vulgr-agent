@@ -1132,6 +1132,7 @@ export const ja: Messages = {
     create: 'プルリクエストを作成',
     viaGh: 'GitHub CLI（gh）で作成します。',
     viaBrowser: 'ここでは gh にログインしていないため、入力済みの GitHub がブラウザで開きます。そこで Create を押してください。',
+    commits: (n: number) => `${n} 件のコミット`,
     created: 'プルリクエストを作成しました',
     openedBrowser: 'GitHub をブラウザで開きました',
     onBase: (base: string) => `${base} にいます。先に変更のあるブランチに切り替えてください。`,

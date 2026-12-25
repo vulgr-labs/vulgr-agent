@@ -60,12 +60,16 @@ test('repository status lists open pull requests', async () => {
   const client = github({
     '/actions/runs?per_page=25': { workflow_runs: [] },
     '/issues?state=open&sort=updated&per_page=50': [],
-    '/pulls?state=open&sort=updated&direction=desc&per_page=25': [{ ...pull, draft: true }],
+    '/pulls?state=open&sort=updated&direction=desc&per_page=25': [{
+      ...pull, draft: true, created_at: '2026-12-17T08:00:00Z', user: { login: 'maya', avatar_url: 'https://elsewhere.test/maya.png' },
+    }],
   });
   const status = await client.status(repo);
   assert.deepEqual(status.pulls.items, [{
     number: 5, title: 'Add search', branch: 'search', draft: true, updatedAt: pull.updated_at,
     url: 'https://github.com/owner/project/pull/5',
+    // Only GitHub's own pictures are passed on.
+    author: 'maya', avatar: undefined, base: 'main', createdAt: '2026-12-17T08:00:00Z', sha: pull.head.sha,
   }]);
 });
 

@@ -25,6 +25,10 @@ interface ReviewViewProps {
   onReviewWithAgent?: () => void;
   /** Opens the file in the editor. */
   onEditFile?: (file: string) => void;
+  /** Someone else's changes, shown inside a window of its own: nothing to commit, and no close button. */
+  readOnly?: boolean;
+  /** The file shown first. */
+  startFile?: string;
 }
 
 const STATUS: Record<DiffFile['status'], { label: string; tone: string; tr: string; en: string }> = {
@@ -94,11 +98,13 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   onCommitted,
   onReviewWithAgent,
   onEditFile,
+  readOnly,
+  startFile,
 }) => {
   const { t, lang } = useI18n();
   const isTr = lang === 'tr';
   const files = useMemo(() => parseGitDiff(diff), [diff]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(startFile ?? null);
   const [filter, setFilter] = useState('');
   const [foldedDirs, setFoldedDirs] = useState<Set<string>>(new Set());
   const [wrap, setWrap] = useState(false);
@@ -168,7 +174,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const closeButton = (
+  const closeButton = !readOnly && (
     <button type="button" onClick={onClose} className={iconBtn} title={isTr ? 'Kapat (Esc)' : 'Close (Esc)'} aria-label={isTr ? 'Kapat' : 'Close'}>
       <X size={15} />
     </button>
@@ -193,7 +199,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
 
   return (
     // z-30: above the terminal's command dock (z-20), which comes later in the DOM.
-    <div className="absolute inset-0 z-30 flex bg-base-app animate-overlay-in">
+    <div className={`absolute inset-0 flex ${readOnly ? '' : 'z-30 bg-base-app animate-overlay-in'}`}>
       {files.length === 0 ? (
         <div className="relative flex-1 flex flex-col items-center justify-center text-center px-6">
           <div className="absolute top-1.5 right-3">{closeButton}</div>
@@ -274,7 +280,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               })}
               {!order.length && <p className="px-1.5 py-4 text-[13px] text-zinc-500">{isTr ? 'Eşleşen dosya yok' : 'No matching files'}</p>}
             </div>
-            <div className="relative flex-shrink-0 p-2">
+            {!readOnly && <div className="relative flex-shrink-0 p-2">
               <button
                 type="button"
                 onClick={() => setCommitOpen((v) => !v)}
@@ -302,7 +308,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   </div>
                 </>
               )}
-            </div>
+            </div>}
           </aside>
 
           {/* The selected file's diff */}

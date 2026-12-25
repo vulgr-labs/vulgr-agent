@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, GitPullRequest, Sparkles } from 'lucide-react';
+import { ExternalLink, GitPullRequest, GitPullRequestArrow, Sparkles, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button.js';
 import { Dialog, DialogContent } from '@/components/ui/dialog.js';
 import { Spinner } from '@/components/ui/spinner.js';
-import appLogo from '../assets/logo-mark.png';
-import { FLOW_DIALOG, FlowHeader, FlowInput, MONO, SectionLabel, accentStyle, closeOnlyOnRequest } from './FlowParts.js';
+import { closeOnlyOnRequest } from './FlowParts.js';
+import { BranchChip, LANE_COLORS, laneStyle } from './GitParts.js';
+import { ToolButton, ToolHeader, toolField } from './ToolParts.js';
 import { useI18n } from '../i18n/index.js';
 
 interface PrInfo {
@@ -15,6 +15,8 @@ interface PrInfo {
   commits: number;
   ghReady: boolean;
 }
+
+const LABEL = 'mb-1.5 block text-[12px] text-zinc-400';
 
 /**
  * Opens a pull request for the current branch: title and description by hand
@@ -96,59 +98,84 @@ export const PullRequestModal: React.FC<{ isOpen: boolean; onClose: () => void; 
 
   return (
     <Dialog open={isOpen} onOpenChange={closeOnlyOnRequest(onClose)}>
-      <DialogContent className={`${FLOW_DIALOG} sm:max-w-[620px]`} style={accentStyle('#a1a1aa')}>
-        <FlowHeader icon={appLogo} title={p.title} subtitle={info?.branch && base ? `${info.branch} → ${base}` : ' '} />
-        <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
+      <DialogContent showCloseButton={false} className="flex max-h-[84vh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 text-[13px] sm:max-w-[620px]">
+        <ToolHeader
+          icon={<GitPullRequestArrow />}
+          title={p.title}
+          detail={info?.github ? `${info.github.owner}/${info.github.repo}` : ' '}
+          closeLabel={t.common.close}
+        />
+        <div className="min-h-0 space-y-4 overflow-y-auto border-t border-fg/[0.08] px-4 py-4">
           {!info ? (
-            <div className="flex justify-center py-8">
+            <div className="flex justify-center py-10">
               <Spinner />
-            </div>
-          ) : prUrl ? (
-            <div className="flex items-center gap-3 rounded-[11px] border border-emerald-500/30 bg-emerald-500/[0.06] px-3.5 py-3">
-              <GitPullRequest size={16} className="text-emerald-400" />
-              <p className="min-w-0 flex-1 truncate text-[12.5px] text-zinc-100">{prUrl}</p>
-              <Button size="sm" variant="outline" onClick={() => window.open(prUrl, '_blank')}>
-                <ExternalLink data-icon="inline-start" />
-                {p.openLink}
-              </Button>
             </div>
           ) : (
             <>
-              <div>
-                <SectionLabel htmlFor="pr-base">{p.base}</SectionLabel>
-                <FlowInput id="pr-base" value={base} onChange={(e) => setBase(e.target.value.trim())} className={`max-w-56 ${MONO}`} />
+              {/* The branch on its way into the base, as in the repository window */}
+              <div className="flex items-center gap-3 rounded-[10px] bg-fg/[0.03] px-3 py-2.5" style={laneStyle(LANE_COLORS[0])}>
+                <BranchChip name={info.branch ?? '–'} color={LANE_COLORS[0]} icon />
+                <span className="flex min-w-16 flex-1 items-center text-[color:var(--lane)]" aria-hidden>
+                  <span className="size-[9px] flex-shrink-0 rounded-full border-2 border-current" />
+                  <span className="h-0 flex-1 border-t-2 border-dashed border-current opacity-60" />
+                  {info.commits > 0 && <span className="flex-shrink-0 px-2 text-[12px] tabular-nums text-zinc-400">{p.commits(info.commits)}</span>}
+                  <span className="h-0 flex-1 border-t-2 border-dashed border-current opacity-60" />
+                  <span className="size-[9px] flex-shrink-0 rounded-full bg-current" />
+                </span>
+                <label className="flex flex-shrink-0 items-center gap-2 text-[12px] text-zinc-400" htmlFor="pr-base">
+                  {p.base}
+                  <input id="pr-base" value={base} spellCheck={false} disabled={!!prUrl} onChange={(e) => setBase(e.target.value.trim())} className={`${toolField} !h-[28px] !w-32`} />
+                </label>
               </div>
-              {problem && <p className="rounded-[10px] border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[12px] text-amber-200 [.light_&]:text-amber-800">{problem}</p>}
-              <div>
-                <SectionLabel htmlFor="pr-title">{p.titleLabel}</SectionLabel>
-                <FlowInput id="pr-title" value={title} onChange={(e) => setTitle(e.target.value)} disabled={writing} />
-              </div>
-              <div>
-                <SectionLabel htmlFor="pr-body">{p.bodyLabel}</SectionLabel>
-                <textarea
-                  id="pr-body"
-                  value={body}
-                  rows={10}
-                  onChange={(e) => setBody(e.target.value)}
-                  disabled={writing}
-                  className="w-full resize-y rounded-[10px] border border-zinc-800 bg-base-app px-3 py-2 font-mono text-[12px] leading-relaxed text-zinc-100 outline-none focus:border-zinc-600 disabled:opacity-60"
-                />
-                {aiNote && <p className="mt-1 text-[10.5px] text-zinc-500">{aiNote}</p>}
-              </div>
-              <p className="text-[11px] text-zinc-500">{info.ghReady ? p.viaGh : p.viaBrowser}</p>
+              {prUrl ? (
+                <div className="flex items-center gap-3 rounded-[10px] bg-emerald-500/[0.09] px-3 py-2.5">
+                  <GitPullRequest size={15} className="flex-shrink-0 text-emerald-400 light:text-emerald-700" />
+                  <p className="min-w-0 flex-1 truncate text-zinc-100" title={prUrl}>{prUrl}</p>
+                  <ToolButton onClick={() => window.open(prUrl, '_blank')} title={p.openLink}>
+                    <ExternalLink />
+                    GitHub
+                  </ToolButton>
+                </div>
+              ) : (
+                <>
+                  {problem && (
+                    <p className="flex items-center gap-2.5 rounded-[10px] bg-amber-500/[0.09] px-3 py-2.5 text-zinc-200" role="status">
+                      <TriangleAlert size={15} className="flex-shrink-0 text-amber-400 light:text-amber-700" aria-hidden />
+                      {problem}
+                    </p>
+                  )}
+                  <div>
+                    <label className={LABEL} htmlFor="pr-title">{p.titleLabel}</label>
+                    <input id="pr-title" value={title} onChange={(e) => setTitle(e.target.value)} disabled={writing} className={`${toolField} disabled:opacity-60`} />
+                  </div>
+                  <div>
+                    <label className={LABEL} htmlFor="pr-body">{p.bodyLabel}</label>
+                    <textarea
+                      id="pr-body"
+                      value={body}
+                      rows={9}
+                      onChange={(e) => setBody(e.target.value)}
+                      disabled={writing}
+                      className={`${toolField} !h-auto resize-y py-2 leading-relaxed disabled:opacity-60`}
+                    />
+                    {aiNote && <p className="mt-1.5 text-[12px] text-zinc-500">{aiNote}</p>}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
         {!prUrl && info && (
-          <div className="flex items-center gap-2 border-t border-zinc-900 px-5 py-3">
-            <Button size="sm" variant="ghost" disabled={writing || creating || !!problem} onClick={() => void write()}>
-              {writing ? <Spinner data-icon="inline-start" /> : <Sparkles data-icon="inline-start" />}
+          <div className="flex flex-shrink-0 items-center gap-3 border-t border-fg/[0.08] px-4 py-3">
+            <ToolButton variant="ghost" className="-ml-1.5" disabled={writing || creating || !!problem} onClick={() => void write()}>
+              {writing ? <Spinner /> : <Sparkles />}
               {writing ? c.aiWriting : p.aiWrite}
-            </Button>
-            <Button size="sm" className="ml-auto" disabled={!title.trim() || writing || creating || !!problem} onClick={() => void create()}>
-              {creating ? <Spinner data-icon="inline-start" /> : <GitPullRequest data-icon="inline-start" />}
+            </ToolButton>
+            <p className="min-w-0 flex-1 text-right text-[12px] leading-snug text-zinc-500">{info.ghReady ? p.viaGh : p.viaBrowser}</p>
+            <ToolButton variant="default" className="flex-shrink-0" disabled={!title.trim() || writing || creating || !!problem} onClick={() => void create()}>
+              {creating ? <Spinner /> : <GitPullRequest />}
               {p.create}
-            </Button>
+            </ToolButton>
           </div>
         )}
       </DialogContent>

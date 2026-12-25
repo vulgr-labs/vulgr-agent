@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GitHubRepositoryClient, githubRepositoryName } from '../engine/githubRepository.js';
+import { GitHubRepositoryClient, githubRepositoryName, pullSummary } from '../engine/githubRepository.js';
 
 const repo = { name: 'owner/project', root: '/project', branch: 'main', remote: 'origin' };
 const api = 'https://api.github.com/repos/owner/project';
@@ -104,4 +104,55 @@ test('CI task uses the selected attempt and downloads redacted logs without pass
   assert.match(result.context, /\[redacted\]/);
   assert.doesNotMatch(result.context, new RegExp(secret));
   await assert.rejects(client.task(repo, { ...task, jobId: 99 }, new AbortController().signal), /workflow-not-failed/);
+});
+
+const pullRow = {
+  number: 9, title: 'Dark mode', body: '<!-- What changed? -->\nNight colours.', draft: false, state: 'open', updated_at, created_at: '2026-11-17T09:00:00Z',
+  user: { login: 'leo', avatar_url: 'https://avatars.githubusercontent.com/u/7?v=4' }, head: { ref: 'dark-mode', sha }, base: { ref: 'main' },
+};
+
+test('pull request checks are counted, and finished ones are not asked for again', async () => {
+  const [busy, done] = ['5'.repeat(40), '6'.repeat(40)];
+  const asked: string[] = [];
+  const fetcher: typeof fetch = async (input) => {
+    const commit = /commits\/([a-f0-9]+)\/check-runs/.exec(String(input))?.[1] ?? assert.fail('Unexpected endpoint ' + String(input));
+    asked.push(commit);
+    return Response.json({ check_runs: commit === busy
+      ? [{ status: 'completed', conclusion: 'success' }, { status: 'in_progress', conclusion: null }]
+      : [{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'failure' }] });
+  };
+  const client = new GitHubRepositoryClient(async () => null, fetcher, async () => null);
+  const expected = { [busy]: { total: 2, done: 1, failed: 0 }, [done]: { total: 2, done: 2, failed: 1 } };
+  assert.deepEqual(await client.pullChecks(repo, [busy, done, done, '../../user']), expected);
+  assert.deepEqual(await client.pullChecks(repo, [busy, done]), expected);
+  assert.deepEqual(asked, [busy, done, busy]);
+});
+
+test('a pull request opens with its description and diff, or without a diff GitHub finds too large', async () => {
+  let tooLarge = false;
+  const fetcher: typeof fetch = async (input, init) => {
+    assert.equal(String(input), api + '/pulls/9');
+    if (new Headers(init?.headers).get('accept') !== 'application/vnd.github.diff') return Response.json({
+      ...pullRow, mergeable: true, commits: 3, additions: 154, deletions: 42, changed_files: 2, requested_teams: [{ name: 'Engineering' }], requested_reviewers: [{ login: 'maya' }],
+    });
+    return tooLarge ? new Response(null, { status: 406 }) : new Response('diff --git a/a.ts b/a.ts\n');
+  };
+  const client = new GitHubRepositoryClient(async () => null, fetcher, async () => null);
+  const detail = await client.pullDetail(repo, 9);
+  assert.equal(detail.body, 'Night colours.');
+  assert.equal(detail.diff, 'diff --git a/a.ts b/a.ts\n');
+  assert.equal(detail.mergeable, true);
+  assert.deepEqual([detail.commits, detail.additions, detail.deletions, detail.files, detail.reviewers], [3, 154, 42, 2, ['Engineering', 'maya']]);
+  assert.deepEqual([detail.pull.author, detail.pull.base, detail.pull.sha], ['leo', 'main', sha]);
+  assert.equal(detail.pull.avatar, pullRow.user.avatar_url);
+  tooLarge = true;
+  assert.equal((await client.pullDetail(repo, 9)).diff, null);
+});
+
+test('a description is summed up by how it starts, without its Markdown', () => {
+  assert.equal(pullSummary('## Summary\n- Bikes close together become **one marker**.\n- [Tapping](https://x.test) it zooms in.\n\n## Testing\n`npm test`'),
+    'Bikes close together become one marker. Tapping it zooms in.');
+  assert.equal(pullSummary('<!-- What changed? -->\nNight colours.\n\n```ts\n# not a heading\n```\nClaude-Session: https://x.test\n\n# Checklist\n- [ ] Tests'), 'Night colours.');
+  assert.equal(pullSummary('## What and why\n\n<!-- nothing -->\n'), '');
+  assert.match(pullSummary('word '.repeat(200)), /^(?:word )+word…$/);
 });

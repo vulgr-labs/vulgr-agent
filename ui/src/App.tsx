@@ -2540,6 +2540,7 @@ export const App: React.FC = () => {
 
       {/* Last in the DOM so the headers' drag regions can't swallow its clicks. */}
       <SubchatWorkspace cwd={activeProjectCwd} profiles={subchatProfiles} repositoryOpen={repositoryOpen} onRepositoryOpen={setRepositoryOpen}
+        onCreatePull={() => setPrOpen(true)}
         canDelegate={canRunSubchats} canStartManual={canRunSubchats} />
       {/* The first, untouched bot is set up in place; after that, the dialog makes a new one. */}
       <BotCustomizeDialog open={botCreating} onOpenChange={setBotCreating} tr={lang === 'tr'} creating

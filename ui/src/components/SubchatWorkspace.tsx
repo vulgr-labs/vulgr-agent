@@ -220,11 +220,12 @@ function SubchatBody({ chat, tr, roomy, patch, submit, stop }: {
   );
 }
 
-export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOpen, canDelegate, canStartManual }: {
+export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOpen, onCreatePull, canDelegate, canStartManual }: {
   cwd: string;
   profiles: SubchatProfile[];
   repositoryOpen: boolean;
   onRepositoryOpen: (open: boolean) => void;
+  onCreatePull: () => void;
   canDelegate: boolean;
   canStartManual: boolean;
 }) {
@@ -391,9 +392,14 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
           </button>
         )}
       </div>
-      <Dialog open={repositoryOpen} onOpenChange={onRepositoryOpen}>
-        <DialogContent showCloseButton={false} className={TOOL_WINDOW}>
-          {repositoryOpen && <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} canDelegate={canDelegate} onDelegate={delegate} />}
+      <Dialog open={repositoryOpen} onOpenChange={(open, details) => {
+        // A menu opened from the window is drawn over it, not in it: a click there is no click outside.
+        if (!open && (details.event.target as Element | null)?.closest?.('.floating-menu')) return;
+        onRepositoryOpen(open);
+      }}>
+        <DialogContent showCloseButton={false} className={TOOL_WINDOW + ' h-[min(48rem,88vh)] sm:max-w-5xl'}>
+          {repositoryOpen && <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} canDelegate={canDelegate} onDelegate={delegate}
+            working={chats.filter((chat) => chat.running).length} onCreatePull={() => { onRepositoryOpen(false); onCreatePull(); }} />}
         </DialogContent>
       </Dialog>
       <Dialog open={!!expandedChat} onOpenChange={(open) => { if (!open) setExpanded(undefined); }}>

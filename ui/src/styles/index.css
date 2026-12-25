@@ -798,6 +798,49 @@ body.split-dragging .app-panel {
   [style*="activity-cell-in"] { animation: none !important; }
 }
 
+/* The branches beside the pull requests (PullRequestTimeline): faded out at the foot, where they go on; a line moves while its checks run. */
+.git-lanes {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+}
+.git-lane-flows { animation: git-lane-flow 900ms linear infinite; }
+@keyframes git-lane-flow {
+  to { stroke-dashoffset: 11; }
+}
+/* What moves there glides: the lines when a pull request goes, and the rows under them. */
+.git-line {
+  transition: d 480ms, cx 480ms, cy 480ms, left 480ms, padding-left 480ms, transform 480ms, stroke-width 300ms, stroke-opacity 300ms, fill 300ms, opacity 300ms;
+  transition-timing-function: cubic-bezier(0.3, 1, 0.4, 1);
+}
+.git-enter { animation: git-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+@keyframes git-enter {
+  from { opacity: 0; translate: 0 10px; }
+}
+/* A light that runs along a pull request's line: to its card when it opens, back to the base branch once merged. */
+.git-pulse {
+  stroke-dasharray: 0.16 2;
+  stroke-dashoffset: -1.1;
+  animation: git-pulse 620ms cubic-bezier(0.45, 0, 0.3, 1) backwards;
+}
+.git-pulse-home { animation-direction: reverse; animation-fill-mode: forwards; }
+@keyframes git-pulse {
+  from { stroke-dashoffset: 0.18; }
+  to { stroke-dashoffset: -1.1; }
+}
+.git-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: git-ripple 700ms 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes git-ripple {
+  from { transform: scale(1); opacity: 0.9; }
+  to { transform: scale(3.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .git-lane-flows, .git-enter { animation: none; }
+  .git-pulse, .git-ripple { display: none; }
+  .git-line { transition: none; }
+}
+
 /* Backdrops (WallpaperLayer): marked surfaces and their base-colored children paint the same viewport-fixed picture under the theme's veil. */
 .has-chat-backdrop [data-backdrop="chat"],
 .has-chat-backdrop [data-backdrop="chat"] .bg-base-app {

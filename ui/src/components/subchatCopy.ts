@@ -1,5 +1,7 @@
+import { ipcErrorText } from '../utils/ipcError.js';
+
 export function subchatError(error: unknown, tr: boolean): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = ipcErrorText(error);
   const messages: Record<string, [string, string]> = {
     'not-a-git-repository': ['Seçili klasörde bir Git deposu bulunamadı.', 'The selected folder is outside a Git repository.'],
     'no-github-remote': ['Bu depoya bir GitHub remote’u ekleyin.', 'Add a GitHub remote to this repository.'],

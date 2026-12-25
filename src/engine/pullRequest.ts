@@ -40,7 +40,7 @@ export interface PrInfo {
 }
 
 /** The base the repository's remote points HEAD at, else main or master. */
-async function detectBase(cwd: string): Promise<string | null> {
+export async function detectBase(cwd: string): Promise<string | null> {
   try {
     return (await git(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).trim().replace(/^origin\//, '');
   } catch {

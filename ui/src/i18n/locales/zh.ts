@@ -1132,6 +1132,7 @@ export const zh: Messages = {
     create: '创建拉取请求',
     viaGh: '将通过 GitHub CLI（gh）创建。',
     viaBrowser: '此处 gh 未登录，GitHub 会在浏览器中打开并已填好内容；请在那里点击 Create。',
+    commits: (n: number) => `${n} 个提交`,
     created: '已创建拉取请求',
     openedBrowser: '已在浏览器中打开 GitHub',
     onBase: (base: string) => `你在 ${base} 上。请先切换到包含更改的分支。`,

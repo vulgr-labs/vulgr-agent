@@ -50,6 +50,70 @@ export interface RepositoryPull {
   draft: boolean;
   updatedAt: string;
   url: string;
+  author?: string;
+  avatar?: string;
+  /** The branch it goes into. */
+  base?: string;
+  createdAt?: string;
+  /** Its newest commit. */
+  sha?: string;
+}
+
+/** The checks of a pull request's newest commit, counted. */
+export interface PullChecks {
+  total: number;
+  done: number;
+  failed: number;
+}
+
+/** A pull request opened for reading: what it says and what it changes. */
+export interface PullDetail {
+  pull: RepositoryPull;
+  body: string;
+  /** How the description starts, as plain text. */
+  summary: string;
+  commits: number;
+  additions: number;
+  deletions: number;
+  /** How many files it changes. */
+  files: number;
+  /** Teams asked to review it, then people. */
+  reviewers: string[];
+  /** Unified diff; null when GitHub won't send one this large. */
+  diff: string | null;
+  /** Whether it merges without conflicts; null while GitHub is still working that out. */
+  mergeable: boolean | null;
+}
+
+/** One thing that happened on a branch. `sync`: the base was taken in; `start`: the branch was made. */
+export interface ActivityCommit {
+  sha: string;
+  title: string;
+  author: string;
+  avatar?: string;
+  at: string;
+  branch: string;
+  kind: 'commit' | 'merge' | 'sync' | 'start';
+  /** The pull request a merge brought in. */
+  pull?: number;
+  /** Null where there is no remote to push to. */
+  pushed: boolean | null;
+}
+
+export interface ActivityBranch {
+  name: string;
+  /** All its commits are listed, so its line can go back to where it left the base. */
+  whole: boolean;
+  /** The folder it is checked out in, beside the project's own. */
+  worktree?: string;
+}
+
+/** What happened in a repository lately, newest first; the base branch comes first in `branches`. */
+export interface RepositoryActivity {
+  base: string | null;
+  current: string | null;
+  branches: ActivityBranch[];
+  commits: ActivityCommit[];
 }
 
 /** Linear issue assigned to the signed-in Linear user. */

@@ -24,6 +24,7 @@ import { BotInbox, type BotProvider } from '../src/engine/botInbox.js';
 import { MobileBridge } from '../src/engine/mobileBridge.js';
 import { SubchatRunner } from './subchatRunner.js';
 import { GitHubRepositoryClient, localGitHubRepository } from '../src/engine/githubRepository.js';
+import { repositoryActivity } from '../src/engine/repositoryActivity.js';
 import type { SubchatTurn } from '../src/types/subchat.js';
 import { chatFilePath } from '../src/types/chatReferences.js';
 import { GitUtils, excludeFromGit, parsePorcelainChanges } from '../src/git/gitUtils.js';
@@ -47,7 +48,8 @@ import { onAgentUsage } from '../src/adapters/usageEvents.js';
 import { AdapterFactory } from '../src/adapters/factory.js';
 import { generateShellCommand } from '../src/engine/commandGenerator.js';
 import { suggestCommitMessage } from '../src/engine/commitMessage.js';
-import { createPullRequest, pullRequestInfo, suggestPullRequest } from '../src/engine/pullRequest.js';
+import { createPullRequest, detectBase, pullRequestInfo, suggestPullRequest } from '../src/engine/pullRequest.js';
+import { mergePull, sendBackPull } from '../src/engine/pullActions.js';
 import { withVulgrCoAuthor } from '../src/git/coAuthor.js';
 import { SharedSkillsRegistry, interpolateSkillCommand } from '../src/engine/sharedSkills.js';
 import { getAgentCommands } from '../src/engine/agentCommands.js';
@@ -691,6 +693,30 @@ function setupIpcHandlers() {
     if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
     const repo = await localGitHubRepository(lockCwd(cwd));
     return githubRepository().status(repo);
+  });
+  ipcMain.handle('repository:activity', async (_, cwd?: string) => {
+    if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
+    return repositoryActivity(lockCwd(cwd));
+  });
+  /** The repository the window shows; `cwd` may have moved to another project since. */
+  const shownRepository = async (cwd: unknown, repository: unknown) => {
+    if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
+    const repo = await localGitHubRepository(lockCwd(cwd));
+    if (repo.name !== repository) throw new Error('repository-changed');
+    return repo;
+  };
+  ipcMain.handle('repository:pull-checks', async (_, { cwd, repository, shas }) =>
+    githubRepository().pullChecks(await shownRepository(cwd, repository), Array.isArray(shas) ? shas.filter((sha) => typeof sha === 'string') : []));
+  ipcMain.handle('repository:pull', async (_, { cwd, repository, number }) =>
+    githubRepository().pullDetail(await shownRepository(cwd, repository), number));
+  ipcMain.handle('repository:merge-pull', async (_, { cwd, repository, number, sha }) => {
+    if (workSession && !canRunAgent(workSession.shared, workSession.actorUserId)) throw new Error('subchat-session-restricted');
+    const repo = await shownRepository(cwd, repository);
+    await mergePull(repo, number, String(sha), await detectBase(repo.root));
+  });
+  ipcMain.handle('repository:send-back-pull', async (_, { cwd, repository, number, note }) => {
+    if (workSession && !canRunAgent(workSession.shared, workSession.actorUserId)) throw new Error('subchat-session-restricted');
+    return sendBackPull(await shownRepository(cwd, repository), number, String(note ?? ''));
   });
   ipcMain.handle('repository:jobs', async (_, { cwd, repository, runId, attempt }) => {
     if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
