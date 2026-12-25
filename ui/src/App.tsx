@@ -84,13 +84,14 @@ import { ReviewView } from './components/ReviewView.js';
 import { WhatsNewSheet } from './components/WhatsNewSheet.js';
 import { hasUnseenNotes, markNotesSeen, OPEN_WHATS_NEW_EVENT, type WhatsNewAction } from './whatsNew.js';
 import { ClaudeChatView } from './components/ClaudeChatView.js';
-import { BotCustomizeDialog, botRunning, botWaiting, untouchedBot, useBots } from './components/BotChat.js';
-import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE } from '../../src/engine/bot.js';
+import { BotCustomizeDialog, untouchedBot, useBots } from './components/BotChat.js';
+import { BOT_FACES, DEFAULT_PROFILE } from '../../src/engine/bot.js';
 import { ApprovalsDialog, useApprovals } from './components/ApprovalsDialog.js';
 import { SubchatWorkspace } from './components/SubchatWorkspace.js';
 import type { RepositoryTarget } from './components/RepositoryPanel.js';
 import type { SubchatEvent, SubchatProfile } from '../../src/types/subchat.js';
 import { SIDEBAR_WIDTH } from './components/SidebarParts.js';
+import { RAIL_WIDTH } from './components/BotRail.js';
 import { AgentsView } from './components/AgentsView.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { SquadBar } from './components/SquadBar.js';
@@ -1950,9 +1951,13 @@ export const App: React.FC = () => {
   // Whether the user has made their first bot or waved the setup card away; an install with a used or renamed bot counts as made.
   const [botSetup, setBotSetup] = useState(() => { try { return localStorage.getItem('vulgr.bot.setup'); } catch { return null; } });
   const [botCreating, setBotCreating] = useState(false);
+  const [botEditing, setBotEditing] = useState<string | null>(null);
+  const editedBot = bots.bots.find((entry) => entry.id === botEditing);
   const firstBot = bots.bots.length === 1 && untouchedBot(bots.bots[0]) ? bots.bots[0] : undefined;
   const botStage: 'new' | 'created' | 'skipped' = botSetup === 'created' || (botSetup !== 'skipped' && !firstBot) ? 'created'
     : botSetup === 'skipped' ? 'skipped' : 'new';
+  // Known from the start when a bot was made here before, so the column is there on the first frame.
+  const botRail = botSetup === 'created' || (bots.bots.length > 0 && botStage === 'created');
   const markBotSetup = (stage: 'created' | 'skipped') => {
     try { localStorage.setItem('vulgr.bot.setup', stage); } catch { /* private mode: the card comes back next launch */ }
     setBotSetup(stage);
@@ -1968,10 +1973,11 @@ export const App: React.FC = () => {
     }
   };
   const botNav = {
-    bots: bots.bots.map((entry) => ({ id: entry.id, profile: entry.profile, badge: botWaiting(entry), active: botRunning(entry) > 0 })),
+    bots: bots.bots,
+    rail: botRail,
     onOpen: (id: string) => openBot(id),
     stage: botStage, onCreate: () => setBotCreating(true), onSkip: () => markBotSetup('skipped'),
-    onDelete: deleteBot,
+    onEdit: setBotEditing,
   };
   // Back and forward go through the chats, the bots and the terminals, in the order they were on screen.
   const [shownChatId, setShownChatId] = useState<string | null>(null);
@@ -2029,7 +2035,7 @@ export const App: React.FC = () => {
           className={`relative flex-1 min-w-0 min-h-0 flex ${splitView || sidebarOpen ? 'p-2' : ''} ${
             followsSidebar ? 'transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none' : ''
           }`}
-          style={{ paddingLeft: splitView ? 'calc(var(--chat-share) * 100% + 8px)' : sidebarOpen ? SIDEBAR_WIDTH : 0 }}
+          style={{ paddingLeft: splitView ? 'calc(var(--chat-share) * 100% + 8px)' : sidebarOpen ? SIDEBAR_WIDTH + (botRail ? RAIL_WIDTH : 0) : 0 }}
         >
         <div className="app-panel" data-flush={splitView ? false : !sidebarOpen} data-boxes={paneBoxes}>
           {/* Settings open as a page over the terminals, which stay mounted underneath. */}
@@ -2494,13 +2500,14 @@ export const App: React.FC = () => {
       {/* The first, untouched bot is set up in place; after that, the dialog makes a new one. */}
       <BotCustomizeDialog open={botCreating} onOpenChange={setBotCreating} tr={lang === 'tr'} creating
         botId={firstBot && botSetup !== 'created' ? firstBot.id : undefined}
-        profile={firstBot && botSetup !== 'created' ? firstBot.profile : {
+        profile={firstBot && botSetup !== 'created' ? { ...firstBot.profile, name: '' } : {
           ...DEFAULT_PROFILE, name: '',
-          // A face and color the other bots don't have yet, so new bots tell apart at a glance.
-          avatar: BOT_CHARACTERS.find((id) => !bots.bots.some((entry) => entry.profile.avatar === id)) ?? BOT_CHARACTERS[bots.bots.length % BOT_CHARACTERS.length],
-          color: BOT_COLORS.find((id) => id !== 'mono' && !bots.bots.some((entry) => entry.profile.color === id)) ?? DEFAULT_PROFILE.color,
+          // A face the other bots don't have yet, so new bots tell apart at a glance.
+          avatar: BOT_FACES.find((id) => !bots.bots.some((entry) => entry.profile.avatar === id)) ?? DEFAULT_PROFILE.avatar,
         }}
         onSaved={(id) => { markBotSetup('created'); openBot(id); }} />
+      <BotCustomizeDialog open={!!editedBot} onOpenChange={(open) => { if (!open) setBotEditing(null); }} tr={lang === 'tr'}
+        botId={editedBot?.id} profile={editedBot?.profile ?? DEFAULT_PROFILE} onDelete={async () => { if (editedBot) await deleteBot(editedBot.id); }} />
       <ApprovalsDialog open={approvalsOpen} onOpenChange={setApprovalsOpen} approvals={approvals} tr={lang === 'tr'} />
     </div>
   );

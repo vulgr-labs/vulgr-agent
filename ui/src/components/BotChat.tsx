@@ -1,16 +1,17 @@
+import { motion } from 'motion/react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUp, ChevronDown, Circle, CircleAlert, CircleCheck, CircleDot, CircleStop, ExternalLink, FolderOpen, GitMerge, GitPullRequest,
   ListChecks, LoaderCircle, MessageSquare, Settings2, Square, Timer, Trash2, Wrench, X,
 } from 'lucide-react';
 import type { BotMessage, BotProfile, BotTask } from '../../../src/engine/bot.js';
-import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE, MAX_AUTO_FIXES, needsUser, readyToMerge } from '../../../src/engine/bot.js';
+import { BOT_FACES, DEFAULT_PROFILE, MAX_AUTO_FIXES, needsUser, readyToMerge } from '../../../src/engine/bot.js';
 import { CHAT_AGENT_IDS, agentLabel, type ChatAgentId } from '../../../src/types/agents.js';
 import type { AgentModelCatalog } from '../../../src/types/agentModels.js';
 import { Button } from '@/components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
-import { AVATAR_COLORS, BotAvatar } from './BotAvatar.js';
-import { CHARACTERS, isCharacter } from './BotCharacters.js';
+import { BotAvatar } from './BotAvatar.js';
+import { faceName, faceTint } from './botFaces.js';
 import { ChatContent } from './ChatContent.js';
 import { FlowInput } from './FlowParts.js';
 import { OptionSelect } from './OptionSelect.js';
@@ -56,7 +57,7 @@ const working = (task: BotTask) => task.status === 'running' || task.status === 
 const closed = (task: BotTask) => task.status === 'merged' || task.status === 'closed';
 const clock = (at: number, tr: boolean) => new Date(at).toLocaleTimeString(tr ? 'tr-TR' : undefined, { hour: '2-digit', minute: '2-digit' });
 
-function statusIcon(task: BotTask, size = 14): ReactNode {
+export function statusIcon(task: BotTask, size = 14): ReactNode {
   if (working(task)) return <LoaderCircle size={size} className="animate-spin text-zinc-400 motion-reduce:animate-none" />;
   if (task.status === 'error') return <CircleAlert size={size} className="text-red-400" />;
   if (task.status === 'merged') return <GitMerge size={size} className="text-violet-300" />;
@@ -69,7 +70,7 @@ function statusIcon(task: BotTask, size = 14): ReactNode {
   return needsUser(task) ? <CircleDot size={size} className="text-zinc-100" /> : <CircleCheck size={size} className="text-zinc-500" />;
 }
 
-function statusText(task: BotTask, tr: boolean): string {
+export function statusText(task: BotTask, tr: boolean): string {
   switch (task.status) {
     case 'queued': return tr ? 'Sırada' : 'Queued';
     case 'running': return tr ? 'Çalışıyor' : 'Working';
@@ -227,8 +228,8 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
     // Only on opening: `profile` is a new object whenever the app around it renders, and that must not wipe what was typed.
   }, [open]);
   const set = (patch: Partial<BotProfile>) => setDraft((current) => ({ ...current, ...patch }));
-  // A new bot left unnamed takes its character's name.
-  const fallbackName = !botId && isCharacter(draft.avatar) ? CHARACTERS[draft.avatar].label[tr ? 0 : 1] : DEFAULT_PROFILE.name;
+  // A new bot left unnamed takes its face's name.
+  const fallbackName = creating ? faceName(draft.avatar, tr) : DEFAULT_PROFILE.name;
   const shownName = draft.name.trim() || fallbackName;
   const save = async () => {
     setSaving(true);
@@ -249,10 +250,12 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
   const modelList = draft.agent ? (models[draft.agent] ?? []).filter((model) => model.id !== 'default') : [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden border border-line bg-base-app p-0 sm:max-w-[420px]">
+      <DialogContent className="gap-0 overflow-hidden border border-line bg-base-app p-0 sm:max-w-[480px]">
         <div className="flex flex-col items-center gap-2.5 px-6 pb-4 pt-7"
-          style={{ background: `radial-gradient(120% 90% at 50% 0%, ${AVATAR_COLORS[draft.color].glow}, transparent 70%)` }}>
-          <BotAvatar profile={draft} size={64} glow />
+          style={{ background: `radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, ${faceTint(draft.avatar)} 28%, transparent), transparent 70%)` }}>
+          <motion.span key={draft.avatar} initial={{ scale: 0.82, rotate: -6 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 16 }}>
+            <BotAvatar profile={draft} size={80} glow />
+          </motion.span>
           <DialogTitle className="text-[15px] font-medium text-zinc-100">{creating ? (tr ? 'Yeni bot' : 'New bot') : shownName}</DialogTitle>
         </div>
         <div className="max-h-[60vh] space-y-4 overflow-y-auto px-6 pb-4">
@@ -262,27 +265,15 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
           </div>
           <div>
             <span className={label}>{tr ? 'Görünüm' : 'Look'}</span>
-            <div className="flex items-center justify-between gap-1.5" role="radiogroup" aria-label={tr ? 'Karakter' : 'Character'}>
-              {BOT_CHARACTERS.map((id) => {
+            <div className="-mx-1 grid grid-cols-9 justify-items-center gap-y-1" role="radiogroup" aria-label={tr ? 'Görünüm' : 'Look'}>
+              {BOT_FACES.map((id) => {
                 const on = draft.avatar === id;
-                const name = CHARACTERS[id].label[tr ? 0 : 1];
+                const name = faceName(id, tr);
                 return (
                   <button key={id} type="button" role="radio" aria-checked={on} aria-label={name} title={name} onClick={() => set({ avatar: id })}
-                    className={`rounded-xl p-1 transition ${on ? 'bg-fg/[0.08] ring-1 ring-fg/30' : 'opacity-70 hover:opacity-100'}`}>
-                    <BotAvatar profile={{ avatar: id, color: draft.color }} size={40} />
+                    className={`rounded-[13px] p-[3px] outline-none transition duration-150 focus-visible:ring-2 focus-visible:ring-ring ${on ? 'ring-2 ring-zinc-100' : 'hover:scale-110'}`}>
+                    <BotAvatar profile={{ avatar: id }} size={38} />
                   </button>
-                );
-              })}
-            </div>
-            <div className="mt-3 flex justify-center gap-2.5" role="radiogroup" aria-label={tr ? 'Renk' : 'Color'}>
-              {BOT_COLORS.map((id) => {
-                const color = AVATAR_COLORS[id];
-                const on = draft.color === id;
-                return (
-                  <button key={id} type="button" role="radio" aria-checked={on} aria-label={color.label[tr ? 0 : 1]} title={color.label[tr ? 0 : 1]}
-                    onClick={() => set({ color: id })}
-                    className={`h-5 w-5 rounded-full transition-transform ${on ? 'scale-110 ring-2 ring-zinc-100 ring-offset-2 ring-offset-[var(--base-app)]' : 'hover:scale-110'}`}
-                    style={{ background: `linear-gradient(140deg, ${color.from}, ${color.to})` }} />
                 );
               })}
             </div>

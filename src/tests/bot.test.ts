@@ -202,14 +202,15 @@ test('a second message waits for the planner to answer', async () => {
 });
 
 test('the profile is cleaned, and @Name pulls out the request', () => {
-  assert.deepEqual(cleanProfile({ name: '  Jarvis\u0007 ', avatar: 'cat', color: 'nope', persona: 'Kısa yaz', agentProfileId: '../x' }),
-    { name: 'Jarvis', avatar: 'cat', color: 'sky', persona: 'Kısa yaz', agentProfileId: '', agent: '', model: '' });
+  assert.deepEqual(cleanProfile({ name: '  Jarvis\u0007 ', avatar: 'pirate', color: 'sky', persona: 'Kısa yaz', agentProfileId: '../x' }),
+    { name: 'Jarvis', avatar: 'pirate', persona: 'Kısa yaz', agentProfileId: '', agent: '', model: '' });
   assert.deepEqual([cleanProfile({ agent: 'codex', model: 'gpt-5.5' }).agent, cleanProfile({ agent: 'codex', model: 'gpt-5.5' }).model], ['codex', 'gpt-5.5']);
   assert.equal(cleanProfile({ agent: 'rm -rf' }).agent, '');
   assert.equal(cleanProfile({ agent: 'claude', model: '--dangerous flag' }).model, '');
   assert.equal(cleanProfile({ agent: '', model: 'opus' }).model, '');
-  assert.equal(cleanProfile({ avatar: 'axolotl' }).avatar, 'axolotl');
-  assert.equal(cleanProfile({ avatar: 'dragon' }).avatar, 'fox');
+  // Faces from before the octopuses become one of them; anything else becomes the default.
+  assert.deepEqual(['axolotl', 'cat', 'rocket', 'ghost'].map((avatar) => cleanProfile({ avatar }).avatar), ['party', 'fish', 'astronaut', 'ghost']);
+  assert.deepEqual(['dragon', 'constructor', 7, undefined].map((avatar) => cleanProfile({ avatar }).avatar), ['octo', 'octo', 'octo', 'octo']);
   assert.equal(cleanProfile({}).name, 'Vulgr Bot');
   assert.equal(mentionedRequest('@jarvis fix the build', 'Jarvis'), 'fix the build');
   assert.equal(mentionedRequest('@Vulgr Bot, update deps', 'Vulgr Bot'), 'update deps');
@@ -224,11 +225,11 @@ test('the bot plans under its own name and persona', async () => {
   try {
     const fake = fakeHost({ plan: '{"reply":"ok"}' });
     const bot = new BotManager(fake.host, join(dir, 'bot.json'));
-    bot.setProfile({ name: 'Jarvis', avatar: 'rocket', color: 'sky', persona: 'Always add tests' });
+    bot.setProfile({ name: 'Jarvis', avatar: 'wizard', persona: 'Always add tests' });
     await bot.send('hi');
     assert.match(fake.prompts[0], /You are Jarvis/);
     assert.ok(fake.prompts[0].includes(JSON.stringify('Always add tests')));
-    assert.equal(new BotManager(fake.host, join(dir, 'bot.json')).view().profile.avatar, 'rocket');
+    assert.equal(new BotManager(fake.host, join(dir, 'bot.json')).view().profile.avatar, 'wizard');
 
     // With its own CLI chosen, the bot's tasks run on it.
     bot.setProfile({ name: 'Jarvis', agent: 'codex', model: 'gpt-5.5' });
@@ -252,7 +253,7 @@ test('bots are many: the old chat stays as the first, new ones get their own fil
     const fleet = new BotFleet(host, dir);
     assert.deepEqual(fleet.list().map((bot) => [bot.id, bot.profile.name]), [['main', 'Jarvis']]);
 
-    const pixel = fleet.create({ name: 'Pixel', avatar: 'axolotl', color: 'violet' });
+    const pixel = fleet.create({ name: 'Pixel', avatar: 'detective' });
     assert.match(pixel.id, /^bot-[a-f0-9]{12}$/);
     assert.ok(existsSync(join(dir, 'bots', pixel.id + '.json')));
     assert.equal(lists.at(-1)?.length, 2);

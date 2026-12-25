@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, ChevronDown, MoreVertical, Plus, Search, Trash2 } from 'lucide-react';
-import type { BotProfile } from '../../../src/engine/bot.js';
+import { Bot, ChevronDown, MoreVertical, Plus, Search } from 'lucide-react';
+import type { BotFace } from '../../../src/engine/bot.js';
 import { BotAvatar } from './BotAvatar.js';
+import type { BotView } from './BotChat.js';
 import { FloatingMenu, type FloatingMenuItem, type MenuPlace } from './FloatingMenu.js';
 
 /** On-screen width of both sidebars (terminal and chat). */
@@ -160,87 +161,25 @@ export const NavRow: React.FC<{
   </button>
 );
 
-/** One bot's row: its face, its name, and whether it needs you or is working. */
-export interface BotRow {
-  id: string;
-  profile: BotProfile;
-  badge: number;
-  active: boolean;
-}
-
-/** What the sidebar needs for its Bots section. */
+/** What the sidebar needs for the bots: the row that makes one, the setup card and the column of faces beside it. */
 export interface BotNav {
-  bots: BotRow[];
+  bots: BotView[];
+  /** Whether their column shows: from the first bot the user makes. */
+  rail: boolean;
   onOpen: (id: string) => void;
   /** The bot whose conversation is on screen. */
   selected?: string | null;
-  /** `new` shows the setup card; `skipped` leaves only the section's add button. */
+  /** `new` shows the setup card; `skipped` leaves only the section's row. */
   stage: 'new' | 'created' | 'skipped';
   onCreate: () => void;
   onSkip: () => void;
-  /** Deletes the bot; the row asks once more before calling it. */
-  onDelete: (id: string) => Promise<void>;
+  onEdit: (id: string) => void;
 }
 
 /** Faces shown together on the setup card. */
-const TEAM: Array<Pick<BotProfile, 'avatar' | 'color'>> = [
-  { avatar: 'fox', color: 'sky' },
-  { avatar: 'owl', color: 'emerald' },
-  { avatar: 'axolotl', color: 'violet' },
-];
+const TEAM: BotFace[] = ['octo', 'cool', 'wizard'];
 
-/** A bot, pinned like a conversation; hovering shows a delete button that asks once more. */
-export const BotSidebarRow: React.FC<{ bot: BotRow; selected: boolean; onOpen: () => void; onDelete: () => Promise<void>; isTr: boolean }> = ({ bot, selected, onOpen, onDelete, isTr }) => {
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // The second click has to come soon; otherwise the button goes back to asking.
-  useEffect(() => {
-    if (!confirm) return;
-    const timer = setTimeout(() => setConfirm(false), 3000);
-    return () => clearTimeout(timer);
-  }, [confirm]);
-  const deleteLabel = confirm ? (isTr ? `${bot.profile.name} silinsin mi? Tekrar tıkla` : `Delete ${bot.profile.name}? Click again`) : (isTr ? 'Botu sil' : 'Delete bot');
-  return (
-    <div
-      className={`group relative w-full ${SIDE_ROW} text-zinc-100 ${selected ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]'}`}
-      onMouseLeave={() => setConfirm(false)}
-    >
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-current={selected ? 'page' : undefined}
-        title={isTr ? 'İş ver, görevleri ve PR’ları takip etsin' : 'Hand off work; it tracks tasks and pull requests'}
-        className="flex-1 min-w-0 h-full flex items-center gap-[11px] pl-[9px] pr-1.5 text-left"
-      >
-        <BotAvatar profile={bot.profile} size={20} pulse={bot.active && !bot.badge} />
-        <span className="flex-1 min-w-0 truncate">{bot.profile.name}</span>
-        {bot.badge && !confirm ? (
-          <span className="min-w-[18px] h-[18px] px-[5px] flex items-center justify-center rounded-full bg-fg/[0.1] text-[10px] font-medium tabular-nums text-zinc-100 group-hover:hidden">
-            {bot.badge > 99 ? '99+' : bot.badge}
-          </span>
-        ) : null}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          if (!confirm) { setConfirm(true); return; }
-          setBusy(true);
-          void onDelete().finally(() => { setBusy(false); setConfirm(false); });
-        }}
-        title={deleteLabel}
-        aria-label={deleteLabel}
-        className={`mr-1 h-6 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 transition-colors focus-visible:flex ${
-          confirm ? 'flex bg-red-500/15 text-red-400 hover:bg-red-500/25' : 'hidden w-6 text-zinc-500 hover:bg-fg/[0.08] hover:text-zinc-100 group-hover:flex'}`}
-      >
-        <Trash2 size={13} />
-        {confirm && <span className="text-[11.5px]">{isTr ? 'Sil' : 'Delete'}</span>}
-      </button>
-    </div>
-  );
-};
-
-/** The sidebar's Bots section: a row that makes a new bot, then a setup card until the user makes or skips their first bot, then one row per bot. */
+/** The sidebar's Bots section: a row that makes a new bot, then a setup card until the user makes or skips their first bot. The bots themselves stand in the BotRail. */
 export const BotsSection: React.FC<{ bot: BotNav; isTr: boolean }> = ({ bot: nav, isTr }) => {
   const addLabel = isTr ? 'Yeni bot' : 'New bot';
   return (
@@ -252,19 +191,12 @@ export const BotsSection: React.FC<{ bot: BotNav; isTr: boolean }> = ({ bot: nav
         end={<Plus size={16} strokeWidth={1.75} />}
         onClick={nav.onCreate}
       />
-      {nav.stage === 'created' && (
-        <div className="max-h-[200px] overflow-y-auto">
-          {nav.bots.map((row) => (
-            <BotSidebarRow key={row.id} bot={row} selected={nav.selected === row.id} onOpen={() => nav.onOpen(row.id)} onDelete={() => nav.onDelete(row.id)} isTr={isTr} />
-          ))}
-        </div>
-      )}
       {nav.stage === 'new' && (
         <div className="mt-1 rounded-xl border border-line bg-fg/[0.025] p-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="flex shrink-0">
               {TEAM.map((face, i) => (
-                <BotAvatar key={face.avatar} profile={face} size={26} className={`rounded-[8px] ring-2 ring-[var(--base-app)] ${i ? '-ml-2' : ''}`} />
+                <BotAvatar key={face} profile={{ avatar: face }} size={26} className={`rounded-[8px] ring-2 ring-[var(--base-app)] ${i ? '-ml-2' : ''}`} />
               ))}
             </span>
             <span className="min-w-0 truncate text-[13px] font-medium text-zinc-100">{isTr ? 'Yapay zekâ takım arkadaşın' : 'Your AI teammate'}</span>

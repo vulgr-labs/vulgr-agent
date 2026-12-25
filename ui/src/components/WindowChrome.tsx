@@ -66,14 +66,14 @@ export const iconBtn = (on = false) =>
     on ? 'text-zinc-100 bg-fg/[0.08]' : 'text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06]'
   }`;
 
-/** The start of the leftmost header: room for the macOS traffic lights, then the sidebar toggle. */
+/** The start of the leftmost header: room for the macOS traffic lights (less what the bots' column, `--rail` wide, takes of it), then the sidebar toggle. */
 export const ChromeLead: React.FC<{
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
 }> = ({ onToggleSidebar }) => {
   const { t } = useI18n();
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 ${isMacWindow() ? 'pl-[80px]' : 'pl-3'}`}>
+    <div className={`flex items-center gap-2 flex-shrink-0 ${isMacWindow() ? 'pl-[calc(80px-var(--rail,0px))]' : 'pl-3'}`}>
       <button
         type="button"
         onClick={onToggleSidebar}

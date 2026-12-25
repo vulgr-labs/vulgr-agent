@@ -54,6 +54,7 @@ import { CustomEndpointsModal } from './CustomEndpointsModal.js';
 import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, NO_DRAG, PanelCloseButton, SidebarChromeRow, type ViewTrail } from './WindowChrome.js';
 import { ChatGreeting } from './ChatGreeting.js';
 import { SidebarUser } from './SidebarUser.js';
+import { BotRail, RAIL_WIDTH } from './BotRail.js';
 import { ReviewView } from './ReviewView.js';
 import { BotsSection, FADE_END, NavRow, rowAction, RowMenu, SearchRow, SIDE_ROW, SIDEBAR_WIDTH, SideSection, type BotNav } from './SidebarParts.js';
 import { BranchMenu } from './BranchMenu.js';
@@ -5206,6 +5207,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     contextMenu.open(e, groups);
   };
 
+  const railWidth = botNav?.rail ? RAIL_WIDTH : 0;
   return (
     // With the chat panel closed this is only as wide as the sidebar, and the terminal has the rest.
     <div className="absolute inset-y-0 left-0 z-30 flex bg-shell" style={isOpen ? { right: terminalInset ?? 0 } : undefined} onPaste={canAttach && isOpen ? onPaste : undefined} onContextMenu={onContextMenu}
@@ -5214,16 +5216,19 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       {/* Kept mounted so it can slide closed: the wrapper's width animates and clips it. */}
       <div
         className="relative flex-shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-        style={{ width: sidebarOpen ? SIDEBAR_WIDTH : 0 }}
+        style={{ width: sidebarOpen ? railWidth + SIDEBAR_WIDTH : 0 }}
         inert={!sidebarOpen}
         aria-hidden={!sidebarOpen}
       >
         <div
-          className={`h-full transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+          className={`flex h-full transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
             sidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'
           }`}
-          style={{ width: SIDEBAR_WIDTH }}
+          style={{ width: railWidth + SIDEBAR_WIDTH, '--rail': `${railWidth}px` } as React.CSSProperties}
         >
+          {botNav && railWidth > 0 && (
+            <BotRail bots={botNav.bots} selected={isOpen && botOpen ? bot?.id : null} tr={isTr} onOpen={botNav.onOpen} onCreate={botNav.onCreate} onEdit={botNav.onEdit} />
+          )}
           <ChatSidebar
             chats={chats}
             chatShown={isOpen}

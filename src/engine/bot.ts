@@ -53,22 +53,29 @@ export interface BotMessage {
   event?: BotEvent;
 }
 
-/** Drawn characters, shown on a tile tinted by the bot's color. */
-export const BOT_CHARACTERS = ['fox', 'owl', 'frog', 'bear', 'bunny', 'axolotl'] as const;
-/** Line icons, shown on a round badge in the bot's color. */
-export const BOT_ICONS = ['sparkles', 'bot', 'zap', 'rocket', 'brain', 'ghost', 'cat', 'flame', 'star', 'orbit', 'wand', 'cpu'] as const;
-export const BOT_AVATARS = [...BOT_CHARACTERS, ...BOT_ICONS] as const;
-export const BOT_COLORS = ['ember', 'violet', 'sky', 'emerald', 'amber', 'rose', 'mono'] as const;
-export type BotAvatar = typeof BOT_AVATARS[number];
-export type BotCharacter = typeof BOT_CHARACTERS[number];
-export type BotIcon = typeof BOT_ICONS[number];
-export type BotColor = typeof BOT_COLORS[number];
+/** The bots' faces: one octopus, many moods. The pictures are in ui/src/assets/bots, under the same names. */
+export const BOT_FACES = [
+  'octo', 'cool', 'cap', 'scholar', 'coder', 'peek', 'sweet', 'meh', 'softie', 'wow', 'grumpy', 'sleepy',
+  'chef', 'hoodie', 'detective', 'pirate', 'wizard', 'king', 'reader', 'fish', 'graduate', 'thumbs', 'boba', 'overtime',
+  'astronaut', 'party', 'shy', 'lovestruck', 'snapback', 'queasy', 'mystery', 'boss', 'hodl', 'skeptic', 'giggles', 'ghost',
+] as const;
+export type BotFace = typeof BOT_FACES[number];
+
+/** Bots saved with a character or icon from 0.6.1 and before get the octopus closest to it. */
+const OLD_FACES: Record<string, BotFace> = {
+  fox: 'octo', owl: 'scholar', frog: 'boba', bear: 'king', bunny: 'sweet', axolotl: 'party',
+  sparkles: 'giggles', bot: 'coder', zap: 'cool', rocket: 'astronaut', brain: 'reader', cat: 'fish',
+  flame: 'grumpy', star: 'graduate', orbit: 'mystery', wand: 'wizard', cpu: 'hoodie',
+};
+const faceOf = (value: unknown): BotFace => {
+  if (BOT_FACES.includes(value as BotFace)) return value as BotFace;
+  return typeof value === 'string' && Object.hasOwn(OLD_FACES, value) ? OLD_FACES[value]! : DEFAULT_PROFILE.avatar;
+};
 
 /** How the user has named and shaped their bot. */
 export interface BotProfile {
   name: string;
-  avatar: BotAvatar;
-  color: BotColor;
+  avatar: BotFace;
   /** Extra instructions: tone, habits, what to prefer. */
   persona: string;
   /** A Subchat profile id for the planner, or '' for the default agent. Used only when `agent` is empty. */
@@ -79,7 +86,7 @@ export interface BotProfile {
   model: string;
 }
 
-export const DEFAULT_PROFILE: BotProfile = { name: 'Vulgr Bot', avatar: 'fox', color: 'sky', persona: '', agentProfileId: '', agent: '', model: '' };
+export const DEFAULT_PROFILE: BotProfile = { name: 'Vulgr Bot', avatar: 'octo', persona: '', agentProfileId: '', agent: '', model: '' };
 
 export function cleanProfile(value: unknown): BotProfile {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof BotProfile, unknown>>;
@@ -87,8 +94,7 @@ export function cleanProfile(value: unknown): BotProfile {
   const agent = typeof raw.agent === 'string' && (CHAT_AGENT_IDS as string[]).includes(raw.agent) ? raw.agent as ChatAgentId : '';
   return {
     name: name || DEFAULT_PROFILE.name,
-    avatar: BOT_AVATARS.includes(raw.avatar as BotAvatar) ? raw.avatar as BotAvatar : DEFAULT_PROFILE.avatar,
-    color: BOT_COLORS.includes(raw.color as BotColor) ? raw.color as BotColor : DEFAULT_PROFILE.color,
+    avatar: faceOf(raw.avatar),
     persona: typeof raw.persona === 'string' ? raw.persona.trim().slice(0, 2000) : '',
     agentProfileId: typeof raw.agentProfileId === 'string' && /^[\w-]{0,64}$/.test(raw.agentProfileId) ? raw.agentProfileId : '',
     agent,
