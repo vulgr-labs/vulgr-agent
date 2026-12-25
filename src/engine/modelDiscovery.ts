@@ -8,6 +8,9 @@ export type { AgentModelCatalog, DiscoveredModel } from '../types/agentModels.js
 import type { CustomEndpoint } from './configManager.js';
 import { fetchModelsFromEndpoint } from './customEndpoints.js';
 import { AgyAdapter } from '../adapters/agy.js';
+import { ClaudeAdapter } from '../adapters/claude.js';
+import { CodexAdapter } from '../adapters/codex.js';
+import { listClaudeModels, listCodexModels } from './cliModelLists.js';
 import { cliInvocation } from '../utils/cliInvocation.js';
 
 const execFileAsync = promisify(execFile);
@@ -58,10 +61,12 @@ function dedupeModels(models: DiscoveredModel[]): DiscoveredModel[] {
 let cachedCatalog: AgentModelCatalog | null = null;
 let lastFetchedAt = 0;
 const CACHE_TTL_MS = 60_000;
+/** `agy models` alone takes over four seconds. The CLIs are asked at the same time, so this is the longest wait. */
+const CLI_TIMEOUT_MS = 12_000;
 
 /**
- * Dynamically queries installed CLI tools (`agy models`, `cursor-agent --list-models`, `opencode models`)
- * and merges discovered live models with the 2026 baseline catalog.
+ * Asks the installed CLIs for their models (Claude Code and Codex over stdio, `agy models`,
+ * `cursor-agent --list-models`, `opencode models`) and merges discovered live models with the 2026 baseline catalog.
  */
 export async function discoverAgentModels(
   forceRefresh = false,
@@ -76,12 +81,24 @@ export async function discoverAgentModels(
     id === 'cursor' || id === 'opencode' ? DEFAULT_2026_MODELS[id].slice(0, 1) : [...DEFAULT_2026_MODELS[id]],
   ])) as AgentModelCatalog;
 
+  const claude = async () => {
+    const bin = await new ClaudeAdapter().resolveBinaryAsync(env.PATH);
+    const models = bin ? await listClaudeModels(bin, env, CLI_TIMEOUT_MS) : [];
+    if (models.length > 0) result.claude = [result.claude[0], ...models];
+  };
+
+  const codex = async () => {
+    const bin = await new CodexAdapter().resolveBinaryAsync(env.PATH);
+    const models = bin ? await listCodexModels(bin, env, CLI_TIMEOUT_MS) : [];
+    if (models.length > 0) result.codex = [result.codex[0], ...models];
+  };
+
   // Use AGY's actual model IDs, including its low/medium/high variants.
-  try {
+  const agy = async () => { try {
     const bin = await new AgyAdapter().resolveBinaryAsync(env.PATH);
     const launch = bin ? await cliInvocation(bin, ['models'], env) : null;
     const stdout = launch ? (await execFileAsync(launch.file, launch.args, {
-      env: launch.env, timeout: 4500, windowsHide: true,
+      env: launch.env, timeout: CLI_TIMEOUT_MS, windowsHide: true,
     })).stdout : '';
     const models: DiscoveredModel[] = [];
     for (const line of stdout.split(/\r?\n/)) {
@@ -94,13 +111,12 @@ export async function discoverAgentModels(
     if (models.length > 0) result.agy = models;
   } catch {
     // Keep the built-in catalog when AGY is unavailable.
-  }
+  } };
 
-  // 1. Query `cursor-agent --list-models`
-  try {
+  const cursor = async () => { try {
     const { stdout } = await execFileAsync('cursor-agent', ['--list-models'], {
       env,
-      timeout: 4500,
+      timeout: CLI_TIMEOUT_MS,
       windowsHide: true,
     });
     const lines = stdout.split(/\r?\n/);
@@ -132,13 +148,12 @@ export async function discoverAgentModels(
     }
   } catch {
     result.cursor.push(...DEFAULT_2026_MODELS.cursor.slice(1));
-  }
+  } };
 
-  // 2. Query `opencode models`
-  try {
+  const opencode = async () => { try {
     const { stdout } = await execFileAsync('opencode', ['models'], {
       env,
-      timeout: 4500,
+      timeout: CLI_TIMEOUT_MS,
       windowsHide: true,
     });
     const lines = stdout
@@ -170,10 +185,9 @@ export async function discoverAgentModels(
     }
   } catch {
     result.opencode.push(...DEFAULT_2026_MODELS.opencode.slice(1));
-  }
+  } };
 
-  // 3. Query custom OpenAI-compatible endpoints
-  if (Array.isArray(customEndpoints) && customEndpoints.length > 0) {
+  const endpoints = async () => { if (Array.isArray(customEndpoints) && customEndpoints.length > 0) {
     const enabled = customEndpoints.filter((e) => e.enabled && e.baseUrl);
     for (const ep of enabled) {
       try {
@@ -185,7 +199,10 @@ export async function discoverAgentModels(
         // Silently keep default for unreachable endpoints
       }
     }
-  }
+  } };
+
+  // One that fails or isn't installed keeps its built-in list and doesn't hold up the others.
+  await Promise.allSettled([claude(), codex(), agy(), cursor(), opencode(), endpoints()]);
 
   for (const id of CHAT_AGENT_IDS) result[id] = dedupeModels(result[id]);
   cachedCatalog = result;

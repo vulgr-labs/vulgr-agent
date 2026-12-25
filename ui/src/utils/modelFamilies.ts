@@ -22,6 +22,8 @@ export interface RawModel {
   label: string;
   thinking?: boolean;
   fast?: boolean;
+  /** Effort levels the CLI reports for this model; then its id is a whole model, not a variant. */
+  efforts?: string[];
 }
 
 export interface ModelVariant {
@@ -44,6 +46,8 @@ export interface ModelFamily {
   thinking?: boolean;
   /** Every variant is a fast one. */
   fast?: boolean;
+  /** Effort levels the CLI reports, when it does. */
+  efforts?: string[];
 }
 
 export interface ModelFlags {
@@ -77,22 +81,22 @@ function cleanLabel(label: string): string {
 }
 
 export function groupModelFamilies(models: RawModel[]): ModelFamily[] {
-  const byId = new Map<string, { label: string; raw: Array<ModelVariant & { rawEffort?: RawEffort }> }>();
+  const byId = new Map<string, { label: string; efforts?: string[]; raw: Array<ModelVariant & { rawEffort?: RawEffort }> }>();
   const order: string[] = [];
   for (const m of models) {
     if (m.id === 'default' || m.id === 'auto') continue;
-    const v = splitVariant(m.id);
+    const v = m.efforts ? { family: m.id, thinking: false, fast: false } : splitVariant(m.id);
     let entry = byId.get(v.family);
     if (!entry) {
-      entry = { label: cleanLabel(m.label) || v.family, raw: [] };
+      entry = { label: (m.efforts ? m.label : cleanLabel(m.label)) || v.family, efforts: m.efforts, raw: [] };
       byId.set(v.family, entry);
       order.push(v.family);
     }
-    entry.raw.push({ id: m.id, rawEffort: v.effort, thinking: v.thinking, fast: v.fast });
+    entry.raw.push({ id: m.id, rawEffort: 'effort' in v ? v.effort : undefined, thinking: v.thinking, fast: v.fast });
   }
 
   return order.map((id) => {
-    const { label, raw } = byId.get(id)!;
+    const { label, efforts, raw } = byId.get(id)!;
     const variants: ModelVariant[] = [];
     for (const r of raw) {
       const sameKind = raw.filter((o) => o.thinking === r.thinking && o.fast === r.fast);
@@ -122,6 +126,7 @@ export function groupModelFamilies(models: RawModel[]): ModelFamily[] {
       fastToggle: anyFast && !allFast,
       thinking: allThinking,
       fast: allFast,
+      ...(efforts && { efforts }),
     };
   });
 }
@@ -146,7 +151,8 @@ function candidates(family: ModelFamily, flags: ModelFlags): ModelVariant[] {
 export function effortsFor(agent: string, family: ModelFamily | undefined, flags: ModelFlags): ChatEffort[] {
   // AGY exposes these session effort settings even when a model has a single catalog entry.
   if (agent === 'agy') return ['low', 'medium', 'high'];
-  if (FLAG_EFFORTS[agent]) return FLAG_EFFORTS[agent];
+  const byFlag = FLAG_EFFORTS[agent];
+  if (byFlag) return family?.efforts ? byFlag.filter((e) => family.efforts!.includes(e)) : byFlag;
   if (!family) return [];
   const have = new Set(candidates(family, flags).map((v) => v.effort).filter(Boolean));
   return have.size > 1 ? EFFORT_ORDER.filter((e) => have.has(e)) : [];

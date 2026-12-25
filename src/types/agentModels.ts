@@ -5,6 +5,8 @@ export interface DiscoveredModel {
   label: string;
   thinking?: boolean;
   fast?: boolean;
+  /** Effort levels the CLI itself reports for this model; empty when it takes none. */
+  efforts?: string[];
   source?: 'cli' | 'builtin' | 'endpoint';
 }
 
@@ -15,9 +17,9 @@ export const DEFAULT_2026_MODELS: AgentModelCatalog = {
   // Claude Code takes model aliases; effort is a separate `--effort` flag.
   claude: [
     { id: 'default', label: 'Varsayılan (CLI Default)', source: 'builtin' },
-    { id: 'fable', label: 'Claude Fable 5.1', thinking: true, source: 'builtin' },
-    { id: 'opus', label: 'Claude Opus 5.5', thinking: true, source: 'builtin' },
-    { id: 'sonnet', label: 'Claude Sonnet 5.5', source: 'builtin' },
+    { id: 'fable', label: 'Claude Fable 5.2', thinking: true, source: 'builtin' },
+    { id: 'opus', label: 'Claude Opus 5.6', thinking: true, source: 'builtin' },
+    { id: 'sonnet', label: 'Claude Sonnet 5.6', source: 'builtin' },
     { id: 'haiku', label: 'Claude Haiku 5.5', fast: true, source: 'builtin' },
   ],
   agy: [
