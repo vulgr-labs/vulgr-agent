@@ -27,8 +27,6 @@ type ParallelReview = import('../src/types/parallelSession.js').ParallelReview;
 type GitHubRepositoryStatus = import('../src/types/subchat.js').GitHubRepositoryStatus;
 type LinearIssue = import('../src/types/subchat.js').LinearIssue;
 type LinearStatus = import('../src/types/subchat.js').LinearStatus;
-type Automation = import('../src/engine/automations.js').Automation;
-type AutomationRun = import('../src/engine/automations.js').AutomationRun;
 type BotHook = import('../src/engine/botInbox.js').BotHook;
 type MobileDevice = import('../src/engine/mobileBridge.js').MobileDevice;
 type PendingApproval = import('./approvalBroker.js').PendingApproval;
@@ -131,11 +129,6 @@ interface WarpApi {
   connectLinear: (key: string) => Promise<LinearStatus>;
   disconnectLinear: () => Promise<LinearStatus>;
   getLinearIssues: () => Promise<LinearIssue[]>;
-  getAutomations: () => Promise<{ automations: Automation[]; runs: AutomationRun[] }>;
-  saveAutomations: (list: Automation[]) => Promise<Automation[]>;
-  runAutomationNow: (id: string) => Promise<AutomationRun | null>;
-  stopAutomationRun: (id: string) => Promise<void>;
-  onAutomationRuns: (callback: (runs: AutomationRun[]) => void) => () => void;
   getBots: () => Promise<{ hooks: BotHook[]; allowed: boolean; projects: Record<string, string> }>;
   createBotHook: (provider: BotHook['provider'], name: string) => Promise<{ hook: BotHook; secret: string | null }>;
   setBotSecret: (id: string, secret: string) => Promise<{ hook: BotHook }>;
@@ -521,10 +514,6 @@ const api: WarpApi = {
   connectLinear: (key) => ipcRenderer.invoke('linear:connect', key),
   disconnectLinear: () => ipcRenderer.invoke('linear:disconnect'),
   getLinearIssues: () => ipcRenderer.invoke('linear:issues'),
-  getAutomations: () => ipcRenderer.invoke('automations:get'),
-  saveAutomations: (list) => ipcRenderer.invoke('automations:save', list),
-  runAutomationNow: (id) => ipcRenderer.invoke('automations:run-now', id),
-  stopAutomationRun: (id) => ipcRenderer.invoke('automations:stop', id),
   getBots: () => ipcRenderer.invoke('bots:get'),
   createBotHook: (provider, name) => ipcRenderer.invoke('bots:create', provider, name),
   setBotSecret: (id, secret) => ipcRenderer.invoke('bots:secret', id, secret),
@@ -562,11 +551,6 @@ const api: WarpApi = {
   },
   pairMobile: (name) => ipcRenderer.invoke('mobile:pair', name),
   unpairMobile: (id) => ipcRenderer.invoke('mobile:unpair', id),
-  onAutomationRuns: (callback) => {
-    const handler = (_: unknown, runs: AutomationRun[]) => callback(runs);
-    ipcRenderer.on('automation:runs', handler);
-    return () => ipcRenderer.removeListener('automation:runs', handler);
-  },
   runSubchat: (request) => ipcRenderer.invoke('subchat:turn', request),
   stopSubchat: (id) => ipcRenderer.invoke('subchat:stop', id),
   forgetSubchat: (id) => ipcRenderer.invoke('subchat:forget', id),

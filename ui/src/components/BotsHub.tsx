@@ -1,9 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, Bell, Bot, CircleAlert, CircleCheck, CircleStop, FolderOpen, LoaderCircle, Smartphone, Timer } from 'lucide-react';
-import type { AutomationRun } from '../../../src/engine/automations.js';
-import type { SubchatProfile } from '../../../src/types/subchat.js';
+import { ArrowLeft, Bell, Bot, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
-import { AutomationsPanel } from './AutomationsPanel.js';
 import { BotsPanel } from './BotsPanel.js';
 import { PhonePanel } from './PhonePanel.js';
 import { PageEmpty, PageGroup, PageRow } from './PageParts.js';
@@ -18,23 +15,20 @@ export interface PendingApproval {
   at: number;
 }
 
-export type HubSection = 'inbox' | 'automations' | 'bots' | 'phone';
+export type HubSection = 'bots' | 'inbox' | 'phone';
 
-/** Approvals waiting and automation runs, kept live for the sidebar row and the page. */
-export function useAutomationActivity() {
+/** Approvals waiting on the user, kept live for the sidebar row and the page. */
+export function useApprovals() {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
-  const [runs, setRuns] = useState<AutomationRun[]>([]);
   useEffect(() => {
     const api = window.warpApi;
     if (!api?.listApprovals) return;
     let active = true;
     void api.listApprovals().then((list: PendingApproval[]) => { if (active) setApprovals(list); });
-    void api.getAutomations().then((data: { runs: AutomationRun[] }) => { if (active) setRuns(data.runs); });
-    const offApprovals = api.onApprovalsChanged((list: PendingApproval[]) => setApprovals(list));
-    const offRuns = api.onAutomationRuns((next: AutomationRun[]) => setRuns(next));
-    return () => { active = false; offApprovals(); offRuns(); };
+    const off = api.onApprovalsChanged((list: PendingApproval[]) => setApprovals(list));
+    return () => { active = false; off(); };
   }, []);
-  return { approvals, runs, running: runs.filter((run) => run.status === 'running').length };
+  return approvals;
 }
 
 const time = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
@@ -58,64 +52,26 @@ function ApprovalRow({ approval, tr }: { approval: PendingApproval; tr: boolean 
   );
 }
 
-function RunRow({ run, tr }: { run: AutomationRun; tr: boolean }) {
-  const icon = run.status === 'running' ? <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" />
-    : run.status === 'done' ? <CircleCheck size={14} className="text-emerald-400" />
-      : <CircleAlert size={14} className={run.status === 'error' ? 'text-red-400' : ''} />;
-  const detail = run.error || run.text;
+function Inbox({ approvals, tr }: { approvals: PendingApproval[]; tr: boolean }) {
   return (
-    <PageRow
-      icon={icon}
-      label={<>{run.name} <span className="text-zinc-500">· {run.subject}</span></>}
-      hint={<>
-        <span>{time(run.startedAt)}</span>
-        {detail && <span className={`mt-1 line-clamp-3 block whitespace-pre-wrap break-words ${run.error ? 'text-red-400' : 'text-zinc-400'}`}>{detail}</span>}
-      </>}
-    >
-      {run.status === 'running' && (
-        <Button type="button" size="sm" variant="ghost" onClick={() => void window.warpApi.stopAutomationRun(run.id)}><CircleStop size={13} />{tr ? 'Durdur' : 'Stop'}</Button>
-      )}
-      {run.worktree && run.status !== 'running' && (
-        <Button type="button" size="sm" variant="ghost" title={run.worktree} onClick={() => void window.warpApi.openPath(run.worktree!)}><FolderOpen size={13} />Worktree</Button>
-      )}
-    </PageRow>
+    <PageGroup title={tr ? 'Onay bekleyenler' : 'Waiting for approval'} hint={tr ? 'Ajanlar bir araç kullanmak için izin istediğinde burada çıkar.' : 'Shows up here when an agent asks permission to use a tool.'}>
+      {approvals.map((approval) => <ApprovalRow key={approval.requestId} approval={approval} tr={tr} />)}
+      {!approvals.length && <PageEmpty>{tr ? 'Şu an seni bekleyen bir şey yok.' : 'Nothing is waiting on you.'}</PageEmpty>}
+    </PageGroup>
   );
 }
 
-function Inbox({ approvals, runs, tr }: { approvals: PendingApproval[]; runs: AutomationRun[]; tr: boolean }) {
-  const running = runs.filter((run) => run.status === 'running');
-  const finished = runs.filter((run) => run.status !== 'running').slice(0, 15);
-  return (
-    <>
-      <PageGroup title={tr ? 'Onay bekleyenler' : 'Waiting for approval'} hint={tr ? 'Ajanlar bir araç kullanmak için izin istediğinde burada çıkar.' : 'Shows up here when an agent asks permission to use a tool.'}>
-        {approvals.map((approval) => <ApprovalRow key={approval.requestId} approval={approval} tr={tr} />)}
-        {!approvals.length && <PageEmpty>{tr ? 'Şu an seni bekleyen bir şey yok.' : 'Nothing is waiting on you.'}</PageEmpty>}
-      </PageGroup>
-      {!!running.length && (
-        <PageGroup title={tr ? 'Çalışıyor' : 'Running'}>
-          {running.map((run) => <RunRow key={run.id} run={run} tr={tr} />)}
-        </PageGroup>
-      )}
-      <PageGroup title={tr ? 'Son biten işler' : 'Recently finished'} hint={tr ? 'Otomasyonların ve bot’ların sonuçları. Her biri kendi worktree’sinde kalır.' : 'Results from automations and bots. Each stays in its own worktree.'}>
-        {finished.map((run) => <RunRow key={run.id} run={run} tr={tr} />)}
-        {!finished.length && <PageEmpty>{tr ? 'Henüz biten iş yok.' : 'Nothing has finished yet.'}</PageEmpty>}
-      </PageGroup>
-    </>
-  );
-}
-
-/** Work that runs without you, as a full-window page shaped like Settings. */
-export function AutomationHub({ open, onOpenChange, cwd, profiles, tr, section, onSection, onOpenPlan }: {
+/** Bot connections, what waits on the user and paired phones, as a full-window page shaped like Settings. */
+export function BotsHub({ open, onOpenChange, cwd, tr, section, onSection, onOpenPlan }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cwd: string;
-  profiles: SubchatProfile[];
   tr: boolean;
   section: HubSection;
   onSection: (section: HubSection) => void;
   onOpenPlan?: () => void;
 }) {
-  const { approvals, runs } = useAutomationActivity();
+  const approvals = useApprovals();
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -127,9 +83,8 @@ export function AutomationHub({ open, onOpenChange, cwd, profiles, tr, section, 
   if (!open) return null;
 
   const nav: Array<{ id: HubSection; icon: ReactNode; label: string; badge?: number }> = [
+    { id: 'bots', icon: <Bot size={14} />, label: tr ? 'Botlar' : 'Bots' },
     { id: 'inbox', icon: <Bell size={14} />, label: tr ? 'Seni bekleyenler' : 'Needs you', badge: approvals.length },
-    { id: 'automations', icon: <Timer size={14} />, label: tr ? 'Otomasyonlar' : 'Automations' },
-    { id: 'bots', icon: <Bot size={14} />, label: tr ? 'Bot’lar' : 'Bots' },
     { id: 'phone', icon: <Smartphone size={14} />, label: tr ? 'Telefon' : 'Phone' },
   ];
   const current = nav.find((item) => item.id === section) ?? nav[0];
@@ -148,7 +103,7 @@ export function AutomationHub({ open, onOpenChange, cwd, profiles, tr, section, 
             {tr ? 'Geri' : 'Back'}
           </button>
         </div>
-        <nav className="min-h-0 flex-1 overflow-y-auto px-2 pt-1" aria-label={tr ? 'Otomasyon' : 'Automation'}>
+        <nav className="min-h-0 flex-1 overflow-y-auto px-2 pt-1" aria-label={tr ? 'Botlar' : 'Bots'}>
           {nav.map((item) => (
             <button
               key={item.id}
@@ -174,8 +129,7 @@ export function AutomationHub({ open, onOpenChange, cwd, profiles, tr, section, 
           </header>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
             <div className="mx-auto max-w-[660px] px-8 py-7">
-              {current.id === 'inbox' && <Inbox approvals={approvals} runs={runs} tr={tr} />}
-              {current.id === 'automations' && <AutomationsPanel cwd={cwd} profiles={profiles} tr={tr} />}
+              {current.id === 'inbox' && <Inbox approvals={approvals} tr={tr} />}
               {current.id === 'bots' && <BotsPanel cwd={cwd} tr={tr} onOpenPlan={onOpenPlan} />}
               {current.id === 'phone' && <PhonePanel tr={tr} onOpenPlan={onOpenPlan} />}
             </div>

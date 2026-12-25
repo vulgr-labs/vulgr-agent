@@ -1,4 +1,3 @@
-import type { Automation } from './automations.js';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import type { SubchatModelSettings, SubchatProfile } from '../types/subchat.js';
@@ -88,8 +87,6 @@ export interface WarpConfig {
   customEndpoints?: CustomEndpoint[];
   subchatProfiles?: SubchatProfile[];
   subchatDefault?: SubchatModelSettings | null;
-  /** Prompts that run on a schedule or on GitHub events; see engine/automations.ts. */
-  automations?: Automation[];
   /** Bot hook id -> project folder on this computer that takes the hook's tasks. */
   botProjects?: Record<string, string>;
 

@@ -137,12 +137,6 @@ export class BotManager {
     });
   }
 
-  /** Something worth telling the user that isn't a task, such as a scheduled automation finishing. */
-  note(text: string): void {
-    this.push({ role: 'event', event: 'note', text: text.slice(0, 2000) });
-    this.save();
-  }
-
   private startTask(planned: PlannedTask, origin?: string): BotTask {
     const at = this.now();
     const task: BotTask = {

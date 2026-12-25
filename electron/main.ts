@@ -20,8 +20,6 @@ import { SystemOneCompiler } from './systemOneCompiler.js';
 import { transcribeSpeech } from './speechTranscriber.js';
 import { GitHubAuth } from './githubAuth.js';
 import { LinearAuth } from './linearAuth.js';
-import { AutomationScheduler } from './automationScheduler.js';
-import { cleanAutomations } from '../src/engine/automations.js';
 import { BotInbox, type BotProvider } from '../src/engine/botInbox.js';
 import { MobileBridge } from '../src/engine/mobileBridge.js';
 import { SubchatRunner } from './subchatRunner.js';
@@ -513,31 +511,11 @@ function setupIpcHandlers() {
   githubAuth = new GitHubAuth(join(app.getPath('userData'), 'github-auth.json'));
   const githubRepository = () => new GitHubRepositoryClient(() => githubAuth.accessToken());
   const linearAuth = new LinearAuth(join(app.getPath('userData'), 'linear-auth.json'));
-  let automations: AutomationScheduler | undefined;
   let bots: BotFleet | undefined;
   const subchats = new SubchatRunner(configManager, approvalBroker, githubRepository, (event) => {
-    if (event.type === 'workspace') { automations?.workspace(event.id, event.path); bots?.workspace(event.id, event.path); }
+    if (event.type === 'workspace') bots?.workspace(event.id, event.path);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('subchat:event', event);
   }, () => linearAuth.client());
-  automations = new AutomationScheduler({
-    automations: () => configManager.getConfig().automations ?? [],
-    run: (request) => subchats.run(request),
-    stop: (id) => subchats.stop(id),
-    repositoryStatus: async (cwd) => githubRepository().status(await localGitHubRepository(cwd)),
-    lang: () => (app.getLocale().startsWith('tr') ? 'tr' : 'en'),
-    changed: (runs) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('automation:runs', runs); },
-    notify: (run) => {
-      if (run.status === 'done' || run.status === 'error') {
-        bots?.primary().note(run.name + ' · ' + run.subject + '\n' + ((run.status === 'done' ? run.text : run.error) || '').slice(0, 600));
-      }
-      if (!Notification.isSupported() || (mainWindow?.isFocused() ?? false)) return;
-      const tr = app.getLocale().startsWith('tr');
-      const body = run.status === 'done' ? (run.text || '').slice(0, 180) : run.status === 'error' ? (run.error || '') : (tr ? 'Durduruldu' : 'Stopped');
-      new Notification({ title: run.name + ' · ' + run.subject, body }).show();
-    },
-  }, join(app.getPath('userData'), 'automations-state.json'));
-  automations.start();
-  app.once('will-quit', () => automations?.stopAll());
   // Bots: each one a chat that turns requests into tasks across projects and follows their pull requests.
   const git = (cwd: string, args: string[]) => promisify(execFile)('git', args, {
     cwd, encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 10 * 1024 * 1024,
@@ -614,13 +592,6 @@ function setupIpcHandlers() {
   ipcMain.handle('bot:pull', (_, id: unknown, task: unknown) => botCall(() => one(id).openPull(taskId(task))));
   ipcMain.handle('bot:merge', (_, id: unknown, task: unknown) => botCall(() => one(id).merge(taskId(task))));
   ipcMain.handle('bot:discard', (_, id: unknown, task: unknown) => botCall(() => one(id).discard(taskId(task))));
-  ipcMain.handle('automations:get', () => ({ automations: configManager.getConfig().automations ?? [], runs: automations!.runs() }));
-  ipcMain.handle('automations:save', (_, list: unknown) => {
-    const cleaned = cleanAutomations(list);
-    configManager.updateConfig({ automations: cleaned });
-    automations!.prune();
-    return cleaned;
-  });
   // Bots: tasks sent from GitHub, Linear or Slack through the sync server, run here in the linked project.
   const botInbox = new BotInbox({
     baseUrl: () => {
@@ -661,9 +632,6 @@ function setupIpcHandlers() {
           name: view.profile.name, subject: task.title, status: task.status === 'queued' ? 'running' as const : task.status === 'merged' || task.status === 'closed' ? 'done' as const : task.status,
           text: (task.text || '').slice(0, 1200), startedAt: task.createdAt,
         }))),
-        ...automations!.runs().slice(0, 10).map((run) => ({
-          name: run.name, subject: run.subject, status: run.status, text: (run.text || run.error || '').slice(0, 1200), startedAt: run.startedAt,
-        })),
       ].sort((a, b) => b.startedAt - a.startedAt).slice(0, 10),
       projects: getRecentProjects().slice(0, 12),
     }),
@@ -676,8 +644,8 @@ function setupIpcHandlers() {
       if (!Notification.isSupported()) return;
       const tr = app.getLocale().startsWith('tr');
       new Notification(tr
-        ? { title: 'Hesabına bir telefon eklendi', body: 'Bu telefon burada çalıştırma başlatıp onay verebilir. Sen eklemediysen Otomasyon → Telefon’dan kaldır.' }
-        : { title: 'A phone was added to your account', body: 'It can start runs and answer approvals here. If you didn’t add it, remove it in Automation → Phone.' }).show();
+        ? { title: 'Hesabına bir telefon eklendi', body: 'Bu telefon burada çalıştırma başlatıp onay verebilir. Sen eklemediysen Botlar → Telefon’dan kaldır.' }
+        : { title: 'A phone was added to your account', body: 'It can start runs and answer approvals here. If you didn’t add it, remove it in Bots → Phone.' }).show();
     },
   });
   approvalBroker.onChange = () => {
@@ -713,8 +681,6 @@ function setupIpcHandlers() {
     configManager.updateConfig({ botProjects: projects });
     return projects;
   });
-  ipcMain.handle('automations:run-now', (_, id: string) => automations!.runNow(id));
-  ipcMain.handle('automations:stop', (_, id: string) => automations!.stop(id));
   ipcMain.handle('linear:status', () => linearAuth.status());
   ipcMain.handle('linear:connect', (_, key: unknown) => linearAuth.connect(key));
   ipcMain.handle('linear:disconnect', () => linearAuth.disconnect());

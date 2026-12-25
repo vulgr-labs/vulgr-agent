@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, memo } from 'react';
-import { Plus, FolderPlus, Trash2, Pencil, X, FolderOpen, ChevronRight, Zap } from 'lucide-react';
+import { Plus, FolderPlus, Trash2, Pencil, X, FolderOpen, ChevronRight } from 'lucide-react';
 import type { WorkspaceTab, TerminalGroup, SessionType, PastProjectConversation } from '../types/warp.js';
 import { WorkspaceCard } from './WorkspaceCard.js';
 import { SidebarUser } from './SidebarUser.js';
@@ -54,8 +54,7 @@ interface SidebarProps {
   onOpenSettings?: () => void;
   pastConversations?: PastProjectConversation[];
   onSelectConversation?: (conv: PastProjectConversation) => void;
-  /** The Automation row: things waiting on the user, whether work runs, and how to open the hub. */
-  automation?: { badge: number; active: boolean; onOpen: () => void; bot?: BotNav };
+  botNav?: BotNav;
 }
 
 const COLLAPSED_GROUPS_KEY = 'vulgr.collapsedGroups';
@@ -227,7 +226,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   pastConversations = [],
   onSelectConversation,
-  automation,
+  botNav,
 }) => {
   const { t, lang } = useI18n();
   const keymap = useShortcuts();
@@ -375,17 +374,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={() => onNewTerminal?.()}
         />
         <SearchRow value={searchQuery} onChange={setSearchQuery} placeholder={t.sidebar.search.replace(/\.+$/, '')} />
-        {automation && (
-          <NavRow
-            icon={<Zap size={14} />}
-            label={lang === 'tr' ? 'Otomasyon' : 'Automation'}
-            title={lang === 'tr' ? 'Seni bekleyenler, otomasyonlar, bot’lar ve telefon' : 'Needs you, automations, bots and phone'}
-            badge={automation.badge}
-            active={automation.active}
-            onClick={automation.onOpen}
-          />
-        )}
-        {automation?.bot && <BotsSection bot={automation.bot} isTr={lang === 'tr'} />}
+        {botNav && <BotsSection bot={botNav} isTr={lang === 'tr'} />}
       </div>
 
       {/* Project heading: the open folder, its terminal count, and a new group */}

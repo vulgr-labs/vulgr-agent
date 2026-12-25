@@ -1,6 +1,6 @@
 # Running Vulgr on a server
 
-`vulgr runner` runs your automations and bot tasks without the desktop window, so agents keep
+`vulgr runner` runs automations and your bot tasks without the desktop window, so agents keep
 working on a server or any SSH host while your laptop sleeps. It uses the same agents, worktrees
 and sync server as the app.
 
@@ -33,10 +33,10 @@ vulgr runner                  # reads ~/.vulgr/runner.json
 }
 ```
 
-- `projects` links bot hooks (the app's Automation → Bots, in the sidebar, shows each hook's URL; the id is
+- `projects` links bot hooks (the app's Bots page, in the sidebar, shows each hook's URL; the id is
   its last part) to folders on this machine. Only one computer takes a given task, so a hook can
   stay linked in the app too: whichever is running first claims it.
-- `automations` takes the same triggers as the app: `daily`, `interval` (`"hours": 6`),
+- `automations` are set up here only, not in the app. Triggers: `daily`, `interval` (`"hours": 6`),
   `pull-opened` and `ci-failed`.
 - Nobody is there to approve a tool an agent asks for, so the runner declines every such request.
   Give agents the permissions they need in their own CLI settings.

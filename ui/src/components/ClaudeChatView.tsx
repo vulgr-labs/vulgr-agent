@@ -149,7 +149,7 @@ interface ClaudeChatViewProps {
   /** The terminals, for the sidebar's Terminals section. */
   terminals?: TerminalNav;
   onOpenSettings?: () => void;
-  automation?: { badge: number; active: boolean; onOpen: () => void; bot?: BotNav };
+  botNav?: BotNav;
   onBranchSwitched?: () => void;
   onOpenPullRequest?: () => void;
   /** Discard changes in a folder (the chat's may differ from the app's); the app offers Undo. */
@@ -2650,13 +2650,13 @@ const ChatSidebar: React.FC<{
   onBranchSwitched?: () => void;
   onOpenPullRequest?: () => void;
   onOpenSettings?: () => void;
-  automation?: { badge: number; active: boolean; onOpen: () => void; bot?: BotNav };
+  botNav?: BotNav;
   /** The terminals, listed with the chats so both live in this one sidebar. */
   terminals?: TerminalNav;
   onOpenProfile?: () => void;
   isTr: boolean;
 }> = ({
-  automation,
+  botNav,
   terminals,
   chats,
   currentId,
@@ -2813,17 +2813,7 @@ const ChatSidebar: React.FC<{
           placeholder={t.sidebar.search.replace(/\.+$/, '')}
           label={isTr ? 'Proje veya sohbet ara' : 'Search projects or chats'}
         />
-        {automation && (
-          <NavRow
-            icon={<Zap size={14} />}
-            label={isTr ? 'Otomasyon' : 'Automation'}
-            title={isTr ? 'Seni bekleyenler, otomasyonlar, bot’lar ve telefon' : 'Needs you, automations, bots and phone'}
-            badge={automation.badge}
-            active={automation.active}
-            onClick={automation.onOpen}
-          />
-        )}
-        {automation?.bot && <BotsSection bot={automation.bot} isTr={isTr} />}
+        {botNav && <BotsSection bot={botNav} isTr={isTr} />}
       </div>
 
       {/* Projects List */}
@@ -3191,7 +3181,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   besideMenu,
   terminals,
   onOpenSettings,
-  automation,
+  botNav,
   onBranchSwitched,
   onOpenPullRequest,
   onRevertFile,
@@ -5094,7 +5084,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             onBranchSwitched={onBranchSwitched}
             onOpenPullRequest={onOpenPullRequest}
             onOpenSettings={onOpenSettings}
-            automation={automation && { ...automation, bot: automation.bot && { ...automation.bot, selected: botOpen ? bot?.id : null } }}
+            botNav={botNav && { ...botNav, selected: botOpen ? bot?.id : null }}
             onOpenProfile={onOpenProfile}
             terminals={terminals}
             isTr={isTr}

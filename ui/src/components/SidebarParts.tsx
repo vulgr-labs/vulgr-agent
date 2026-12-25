@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { Bot, Plus, Search, Trash2 } from 'lucide-react';
 import type { BotProfile } from '../../../src/engine/bot.js';
 import { BotAvatar } from './BotAvatar.js';
 
@@ -32,13 +32,15 @@ export const NavRow: React.FC<{
   /** Things waiting on the user, as a count; `active` alone shows a quiet pulse (work under way). */
   badge?: number;
   active?: boolean;
+  /** Room at the end for a button laid over the row. */
+  endRoom?: boolean;
   onClick: () => void;
-}> = ({ icon, label, combo, title, badge, active, onClick }) => (
+}> = ({ icon, label, combo, title, badge, active, endRoom, onClick }) => (
   <button
     type="button"
     onClick={onClick}
     title={title}
-    className="group w-full h-8 flex items-center gap-2.5 pl-2.5 pr-1.5 rounded-lg text-left text-[13px] text-zinc-300 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors"
+    className={`group w-full h-8 flex items-center gap-2.5 pl-2.5 ${endRoom ? 'pr-9' : 'pr-1.5'} rounded-lg text-left text-[13px] text-zinc-300 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors`}
   >
     <span className="w-4 flex justify-center text-zinc-400 group-hover:text-zinc-200 transition-colors">{icon}</span>
     <span className="flex-1 min-w-0 truncate">{label}</span>
@@ -68,6 +70,10 @@ export interface BotRow {
 export interface BotNav {
   bots: BotRow[];
   onOpen: (id: string) => void;
+  /** Approvals waiting on the user, counted on the section's own row. */
+  waiting: number;
+  /** Opens the Bots page: connections, what waits on the user, phones. */
+  onOpenHub: () => void;
   /** The bot whose conversation is on screen. */
   selected?: string | null;
   /** `new` shows the setup card; `skipped` leaves only the section's add button. */
@@ -137,17 +143,24 @@ export const BotSidebarRow: React.FC<{ bot: BotRow; selected: boolean; onOpen: (
   );
 };
 
-/** The sidebar's Bots section: a setup card until the user makes or skips their first bot, then one row per bot. */
+/** The sidebar's Bots section: a row that opens the Bots page, then a setup card until the user makes or skips their first bot, then one row per bot. */
 export const BotsSection: React.FC<{ bot: BotNav; isTr: boolean }> = ({ bot: nav, isTr }) => {
   const addLabel = isTr ? 'Yeni bot' : 'New bot';
   return (
-    <div className="mt-3">
-      <div className="flex items-center justify-between pl-2.5 mb-1 h-6">
-        <span className="text-[12px] text-zinc-500">{isTr ? 'Botlar' : 'Bots'}</span>
+    <div>
+      <div className="relative">
+        <NavRow
+          icon={<Bot size={15} />}
+          label={isTr ? 'Botlar' : 'Bots'}
+          title={isTr ? 'Bot bağlantıları, seni bekleyenler ve telefon' : 'Bot connections, needs you and phone'}
+          badge={nav.waiting}
+          endRoom
+          onClick={nav.onOpenHub}
+        />
         <button
           type="button"
           onClick={nav.onCreate}
-          className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.08] transition-colors"
           title={addLabel}
           aria-label={addLabel}
         >

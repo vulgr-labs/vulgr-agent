@@ -142,8 +142,8 @@ export function BotsPanel({ cwd, tr, onOpenPlan }: { cwd: string; tr: boolean; o
   };
 
   const hint = tr
-    ? 'Biri @vulgr yazınca iş sync sunucusunda sıraya girer. Bu bilgisayardaki uygulama açıkken alır, bağlı projede ayrı bir worktree’de ajana yaptırır; sonuç Seni bekleyenler’de görünür. Depo kodu ve anahtarlar sunucuya gitmez.'
-    : 'When someone writes @vulgr, the task waits on the sync server. The app on this computer picks it up while open and has an agent do it in its own worktree of the linked project; the result shows under Needs you. No repository code or keys go to the server.';
+    ? 'Biri @vulgr yazınca iş sync sunucusunda sıraya girer. Bu bilgisayardaki uygulama açıkken alır, bağlı projede ayrı bir worktree’de ajana yaptırır; sonuç ilk botunun sohbetinde görünür. Depo kodu ve anahtarlar sunucuya gitmez.'
+    : 'When someone writes @vulgr, the task waits on the sync server. The app on this computer picks it up while open and has an agent do it in its own worktree of the linked project; the result shows in your first bot’s chat. No repository code or keys go to the server.';
 
   if (error && !data) {
     return (

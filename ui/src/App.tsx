@@ -85,7 +85,7 @@ import { hasUnseenNotes, markNotesSeen, OPEN_WHATS_NEW_EVENT, type WhatsNewActio
 import { ClaudeChatView } from './components/ClaudeChatView.js';
 import { BotCustomizeDialog, botRunning, botWaiting, untouchedBot, useBots } from './components/BotChat.js';
 import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE } from '../../src/engine/bot.js';
-import { AutomationHub, useAutomationActivity, type HubSection } from './components/AutomationHub.js';
+import { BotsHub, useApprovals, type HubSection } from './components/BotsHub.js';
 import { SubchatWorkspace } from './components/SubchatWorkspace.js';
 import type { SubchatEvent, SubchatProfile } from '../../src/types/subchat.js';
 import { Sidebar } from './components/Sidebar.js';
@@ -219,8 +219,8 @@ export const App: React.FC = () => {
   const collab = useCollab();
   const [teamOpen, setTeamOpen] = useState(false);
   const [repositoryOpen, setRepositoryOpen] = useState(false);
-  const [automationOpen, setAutomationOpen] = useState(false);
-  const [hubSection, setHubSection] = useState<HubSection>('inbox');
+  const [botsHubOpen, setBotsHubOpen] = useState(false);
+  const [hubSection, setHubSection] = useState<HubSection>('bots');
   const [subchatProfiles, setSubchatProfiles] = useState<SubchatProfile[]>([]);
   const canRunSubchats = !collab.sessionId || collab.role === 'host';
   // A viewer stays in the AI chat, read-only: no terminals and no agent controls.
@@ -1944,7 +1944,7 @@ export const App: React.FC = () => {
     else setSquadModalOpen(true);
   };
   const chromeLead = <ChromeLead sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((v) => !v)} />;
-  const automationActivity = useAutomationActivity();
+  const approvals = useApprovals();
   const bots = useBots();
   // Which bot's conversation is open in the AI chat, if any.
   const [botOpenId, setBotOpenId] = useState<string | null>(null);
@@ -1971,24 +1971,21 @@ export const App: React.FC = () => {
       setBotSetup(null);
     }
   };
-  const openAutomation = (section: HubSection = 'inbox') => { setHubSection(section); setAutomationOpen(true); };
-  const automationNav = {
-    badge: automationActivity.approvals.length,
-    active: automationActivity.running > 0,
-    onOpen: () => openAutomation(automationActivity.approvals.length ? 'inbox' : hubSection),
-    bot: {
-      bots: bots.bots.map((entry) => ({ id: entry.id, profile: entry.profile, badge: botWaiting(entry), active: botRunning(entry) > 0 })),
-      onOpen: (id: string) => openBot(id),
-      stage: botStage, onCreate: () => setBotCreating(true), onSkip: () => markBotSetup('skipped'),
-      onDelete: deleteBot,
-    },
+  // Straight to what waits on the user when something does; otherwise the section last open.
+  const openBotsHub = () => { if (approvals.length) setHubSection('inbox'); setBotsHubOpen(true); };
+  const botNav = {
+    bots: bots.bots.map((entry) => ({ id: entry.id, profile: entry.profile, badge: botWaiting(entry), active: botRunning(entry) > 0 })),
+    onOpen: (id: string) => openBot(id),
+    waiting: approvals.length, onOpenHub: openBotsHub,
+    stage: botStage, onCreate: () => setBotCreating(true), onSkip: () => markBotSetup('skipped'),
+    onDelete: deleteBot,
   };
   const chromeToolsProps = {
     onOpenPalette: () => setPaletteOpen(true),
     onOpenSkills: () => setSkillsModalOpen(true),
     onOpenPackages: activeProjectCwd ? () => setPackageManagerOpen(true) : undefined,
     onOpenRepository: () => setRepositoryOpen(true),
-    onOpenAutomation: () => openAutomation(),
+    onOpenBots: openBotsHub,
     onOpenBot: () => openBot(),
     onOpenWorktrees: activeProjectCwd ? openWorktrees : undefined,
     hasUnreadSandbox,
@@ -2074,7 +2071,7 @@ export const App: React.FC = () => {
             onSelectConversation={(conv) => {
               if (conv.prompt) void handleAskAgent(conv.prompt, conv.agent || 'claude');
             }}
-            automation={automationNav}
+            botNav={botNav}
           />
           </div>
           </div>
@@ -2330,7 +2327,7 @@ export const App: React.FC = () => {
           }}
           onOpenSettings={() => setSettingsModalOpen(true)}
           onOpenProfile={openProfileSettings}
-          automation={automationNav}
+          botNav={botNav}
           onBranchSwitched={() => {
             void refreshGitBranch();
             void refreshGitDiff();
@@ -2556,10 +2553,10 @@ export const App: React.FC = () => {
           color: BOT_COLORS.find((id) => id !== 'mono' && !bots.bots.some((entry) => entry.profile.color === id)) ?? DEFAULT_PROFILE.color,
         }}
         onSaved={(id) => { markBotSetup('created'); openBot(id); }} />
-      <AutomationHub open={automationOpen} onOpenChange={setAutomationOpen} cwd={activeProjectCwd} profiles={subchatProfiles}
+      <BotsHub open={botsHubOpen} onOpenChange={setBotsHubOpen} cwd={activeProjectCwd}
         tr={lang === 'tr'} section={hubSection} onSection={setHubSection}
         onOpenPlan={() => {
-          setAutomationOpen(false);
+          setBotsHubOpen(false);
           setSettingsSection({ section: 'plan', at: Date.now() });
           setSettingsModalOpen(true);
         }} />

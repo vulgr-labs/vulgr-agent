@@ -16,7 +16,7 @@ import {
   X,
   Megaphone,
   Workflow,
-  Zap, Bot,
+  Bot,
   GitFork,
 } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
@@ -138,7 +138,7 @@ export interface ChromeToolsProps {
   onOpenSkills: () => void;
   onOpenPackages?: () => void;
   onOpenRepository?: () => void;
-  onOpenAutomation?: () => void;
+  onOpenBots?: () => void;
   onOpenBot?: () => void;
   onOpenWorktrees?: () => void;
   hasUnreadSandbox?: boolean;
@@ -161,7 +161,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onOpenSkills,
   onOpenPackages,
   onOpenRepository,
-  onOpenAutomation,
+  onOpenBots,
   onOpenBot,
   onOpenWorktrees,
   hasUnreadSandbox,
@@ -219,8 +219,8 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
     ...(onOpenBot
       ? [{ icon: <Bot size={13} />, label: 'Bot', hint: lang === 'tr' ? 'İş ver, görevleri ve PR’ları takip etsin' : 'Hand off work; it tracks tasks and pull requests', run: onOpenBot }]
       : []),
-    ...(onOpenAutomation
-      ? [{ icon: <Zap size={13} />, label: lang === 'tr' ? 'Otomasyon' : 'Automation', hint: lang === 'tr' ? 'Seni bekleyenler · otomasyon · bot · telefon' : 'Needs you · automations · bots · phone', run: onOpenAutomation }]
+    ...(onOpenBots
+      ? [{ icon: <Bot size={13} />, label: lang === 'tr' ? 'Botlar' : 'Bots', hint: lang === 'tr' ? 'Bağlantılar · seni bekleyenler · telefon' : 'Connections · needs you · phone', run: onOpenBots }]
       : []),
     ...(onOpenRepository
       ? [{ icon: <Workflow size={13} />, label: lang === 'tr' ? 'Depo' : 'Repository', hint: lang === 'tr' ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: onOpenRepository }]

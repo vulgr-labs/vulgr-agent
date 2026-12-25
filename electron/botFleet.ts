@@ -78,7 +78,7 @@ export class BotFleet {
     return bot;
   }
 
-  /** Where requests from GitHub, Linear, Slack, the phone and automations go: the first bot. */
+  /** Where requests from GitHub, Linear, Slack and the phone go: the first bot. */
   primary(): BotManager {
     return this.bots.values().next().value as BotManager;
   }
