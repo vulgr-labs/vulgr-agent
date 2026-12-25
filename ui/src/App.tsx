@@ -1858,14 +1858,16 @@ export const App: React.FC = () => {
     if (!splitView || !currentTab || currentTab.chatId || seen.tab !== currentTab.id || seen.log === currentTab.workLog) return;
     if (openChatId.current) attachTerminal(currentTab.id, openChatId.current());
   }, [splitView, currentTab]);
-  /** One more terminal; beside the chat while one is open, as that chat's. Without a folder it starts in the project. */
-  const newTerminal = (dir?: string) => {
+  /** One more terminal; beside the chat while one is open, as that chat's. */
+  const newTerminal = () => {
     setReviewOpen(false);
     setFilesOpen(false);
-    createShellTab('', undefined, dir, !dir || dir === cwd ? openChatId.current?.() : undefined);
+    createShellTab('', undefined, undefined, openChatId.current?.());
   };
   /** The same in a worktree of its own, so its work stays off the project's branch until it is merged. */
   const newWorktreeTerminal = async () => {
+    setReviewOpen(false);
+    setFilesOpen(false);
     try {
       const made = await createWorktree(activeProjectCwd, 'terminal', lang === 'tr');
       createShellTab('', undefined, made.folder, openChatId.current?.());
@@ -2130,7 +2132,8 @@ export const App: React.FC = () => {
                   onSelect={setActiveTabId}
                   onClose={handleCloseTab}
                   onRename={handleRenameTab}
-                  onNew={() => newTerminal()}
+                  onNew={newTerminal}
+                  onNewInWorktree={gitBranch ? () => void newWorktreeTerminal() : undefined}
                   onNewPane={openPaneBeside}
                   onDetachPane={handleDetachPane}
                 />
@@ -2251,7 +2254,7 @@ export const App: React.FC = () => {
           initialPrompt={chatInitialPrompt}
           onClearInitialPrompt={() => setChatInitialPrompt('')}
           onWorkspaceChange={handleWorkspaceChange}
-          chromeTools={splitView ? undefined : chromeToolsProps}
+          chromeTools={splitView ? undefined : { ...chromeToolsProps, onOpenWorktrees: undefined }}
           terminalInset={splitView ? 'calc((1 - var(--chat-share)) * 100%)' : undefined}
           openChatId={openChatId}
           runningFolders={runningFolders}
@@ -2278,13 +2281,8 @@ export const App: React.FC = () => {
                 } else createShellTab('', undefined, undefined, id);
                 openPanel('terminal');
               }}
-              onNewTerminal={() => newTerminal()}
+              onNewTerminal={newTerminal}
               onNewPane={() => openPaneBeside('right')}
-              onWorktreeTerminal={gitBranch ? () => {
-                setReviewOpen(false);
-                setFilesOpen(false);
-                void newWorktreeTerminal();
-              } : undefined}
               onFiles={() => {
                 setReviewOpen(false);
                 setFilesPath(null);
@@ -2320,8 +2318,6 @@ export const App: React.FC = () => {
             },
             onAttach: attachTerminal,
             onClose: handleCloseTab,
-            onNew: newTerminal,
-            onNewPane: () => openPaneBeside('right'),
           }}
           onOpenSettings={() => setSettingsModalOpen(true)}
           onOpenProfile={openProfileSettings}

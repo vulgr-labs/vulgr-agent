@@ -26,6 +26,8 @@ import type { TerminalSession } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { useTheme } from '../theme.js';
 import { terminalTheme } from '../themes.js';
+import { type FloatingMenuItem, useContextMenu } from './FloatingMenu.js';
+import { MAC } from './textMenu.js';
 import { VulgrBrand } from './VulgrMark.js';
 import { useTerminalPrefs } from '../terminalPrefs.js';
 
@@ -112,7 +114,7 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
   // Copying: a chip over the pane while text is selected, and a right-click menu.
   const [hasSelection, setHasSelection] = useState(false);
   const [selectionCopied, setSelectionCopied] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const contextMenu = useContextMenu();
   const paneRef = useRef<HTMLDivElement>(null);
   /** The last finished command and its output, for "copy last command / output". */
   const lastBlockRef = useRef<{ command?: string; output: string } | null>(null);
@@ -777,55 +779,29 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
     return lines.join('\n').trim();
   };
 
-  // The right-click menu closes on any click, scroll or Escape.
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    window.addEventListener('mousedown', close);
-    window.addEventListener('blur', close);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('blur', close);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [menu]);
-
-  const menuItems: { label: string; icon: React.ReactNode; hint?: string; disabled?: boolean; run: () => void }[] = [
-    {
-      label: t.terminal.copySelection,
-      icon: <Copy size={12} />,
-      hint: /Mac/i.test(navigator.platform) ? '⌘C' : 'Ctrl+Shift+C',
-      disabled: !hasSelection,
-      run: copySelection,
-    },
-    {
-      label: t.terminal.paste,
-      icon: <ClipboardPaste size={12} />,
-      hint: /Mac/i.test(navigator.platform) ? '⌘V' : 'Ctrl+Shift+V',
-      run: () => void navigator.clipboard.readText().then((text) => text && xtermInstance.current?.paste(text)),
-    },
-    { label: t.terminal.selectAll, icon: <TextSelect size={12} />, run: () => xtermInstance.current?.selectAll() },
-    {
-      label: t.terminal.copyLastCommand,
-      icon: <TerminalIcon size={12} />,
-      disabled: !lastBlockRef.current?.command,
-      run: () => copyText(lastBlockRef.current?.command),
-    },
-    {
-      label: t.terminal.copyLastOutput,
-      icon: <Copy size={12} />,
-      disabled: !lastBlockRef.current?.output,
-      run: () => copyText(lastBlockRef.current?.output),
-    },
-    { label: t.terminal.copyAll, icon: <Copy size={12} />, run: () => copyText(allText()) },
-    {
+  /** The right-click menu, for the terminal as it is at that moment. */
+  const menuGroups = (): FloatingMenuItem[][] => [
+    [
+      { label: t.terminal.copySelection, icon: <Copy size={14} />, keys: MAC ? '⌘C' : 'Ctrl+Shift+C', disabled: !xtermInstance.current?.hasSelection(), run: copySelection },
+      {
+        label: t.terminal.paste,
+        icon: <ClipboardPaste size={14} />,
+        keys: MAC ? '⌘V' : 'Ctrl+Shift+V',
+        run: () => void navigator.clipboard.readText().then((text) => text && xtermInstance.current?.paste(text)),
+      },
+      { label: t.terminal.selectAll, icon: <TextSelect size={14} />, run: () => xtermInstance.current?.selectAll() },
+    ],
+    [
+      { label: t.terminal.copyLastCommand, icon: <TerminalIcon size={14} />, disabled: !lastBlockRef.current?.command, run: () => copyText(lastBlockRef.current?.command) },
+      { label: t.terminal.copyLastOutput, icon: <Copy size={14} />, disabled: !lastBlockRef.current?.output, run: () => copyText(lastBlockRef.current?.output) },
+      { label: t.terminal.copyAll, icon: <Copy size={14} />, run: () => copyText(allText()) },
+    ],
+    [{
       label: t.terminal.clearTerminal,
-      icon: <Eraser size={12} />,
+      icon: <Eraser size={14} />,
       // A shell clears through `clear`, so the command headers are re-anchored with it.
       run: () => (isShellSession && submitCommandRef.current ? submitCommandRef.current('clear') : xtermInstance.current?.clear()),
-    },
+    }],
   ];
 
   const toolButtons = (
@@ -869,14 +845,8 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
         // Agent TUIs that track the mouse get the right click themselves.
         if (!(e.target as HTMLElement).closest('.xterm')) return;
         if (xtermInstance.current?.modes.mouseTrackingMode !== 'none') return;
-        e.preventDefault();
-        const box = paneRef.current?.getBoundingClientRect();
-        if (!box) return;
         onFocus();
-        setMenu({
-          x: Math.min(e.clientX - box.left, box.width - 216),
-          y: Math.min(e.clientY - box.top, box.height - 260),
-        });
+        contextMenu.open(e, menuGroups());
       }}
       className="group relative flex flex-col h-full w-full min-h-0 min-w-0 bg-base-app overflow-hidden"
     >
@@ -885,7 +855,7 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
            are injected straight into the terminal's own scrollback instead
            (see the OSC 633 block manager), so the pane stays full-bleed. Controls float
            in the corner on hover only. */
-        <div className="absolute top-2 right-2 z-20 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-black/70 backdrop-blur-sm rounded-md border border-zinc-800/70 p-0.5">
+        <div className="absolute top-2 right-2 z-20 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-base-elevated/90 backdrop-blur-md rounded-[9px] border border-fg/10 p-0.5 shadow-lg">
           {toolButtons}
           {isSplitView && (
           <>
@@ -913,7 +883,7 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
 
           {/* Pane controls — hidden by default, appear on hover, anchored to the header
               so they don't float over live terminal content below */}
-          <div className="absolute top-1.5 right-3 z-20 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-black/70 backdrop-blur-sm rounded-md border border-zinc-800/70 p-0.5">
+          <div className="absolute top-1.5 right-3 z-20 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-base-elevated/90 backdrop-blur-md rounded-[9px] border border-fg/10 p-0.5 shadow-lg">
             {toolButtons}
             <button
               onClick={(e) => {
@@ -1019,37 +989,8 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
         </button>
       )}
 
-      {menu && (
-        <div
-          role="menu"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          style={{ left: Math.max(4, menu.x), top: Math.max(4, menu.y) }}
-          className="absolute z-40 w-[212px] rounded-[10px] border border-zinc-800 bg-base-elevated p-1 shadow-2xl animate-slide-in-up"
-        >
-          {menuItems.map((item, i) => (
-            <React.Fragment key={item.label}>
-              {(i === 3 || i === 6) && <div className="my-1 h-px bg-zinc-800" />}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={item.disabled}
-                onClick={() => {
-                  setMenu(null);
-                  item.run();
-                }}
-                className="w-full flex items-center gap-2 h-7 px-2 rounded-[6px] text-left text-[11.5px] text-zinc-200 enabled:hover:bg-white/[0.06] disabled:text-zinc-600 transition-colors"
-              >
-                <span className="text-zinc-500">{item.icon}</span>
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.hint && <span className="text-[10px] text-zinc-600">{item.hint}</span>}
-              </button>
-            </React.Fragment>
-          ))}
-        </div>
-      )}
+      {contextMenu.popup}
 
-      {/* Interactive Terminal Canvas — full-bleed, no padding */}
       <div ref={terminalRef} className="flex-1 min-h-0 min-w-0 w-full overflow-hidden bg-base-app pl-3 pr-1" />
 
       {fresh && (

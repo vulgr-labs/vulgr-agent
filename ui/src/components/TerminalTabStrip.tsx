@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { isTerminalDrag, NEW_DRAG_TYPE, PANE_DRAG_TYPE, TAB_DRAG_TYPE, type Side } from '../paneTree.js';
-import { PanelBottom, PanelLeft, PanelRight, PanelTop, Plus, X } from 'lucide-react';
+import { GitBranchPlus, PanelBottom, PanelLeft, PanelRight, PanelTop, Plus, X } from 'lucide-react';
 import type { SessionType, WorkspaceTab } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
@@ -72,6 +72,8 @@ interface TerminalTabStripProps {
   /** Names a terminal; an empty name brings back its automatic one. */
   onRename: (id: string, name: string) => void;
   onNew: () => void;
+  /** A new terminal in a worktree of its own; absent outside a Git repository. */
+  onNewInWorktree?: () => void;
   /** Opens a terminal inside the open one, on that side of its active pane. */
   onNewPane: (side: Side) => void;
   /** A pane dragged onto the strip leaves its terminal and becomes one of its own. */
@@ -85,7 +87,7 @@ interface TerminalTabStripProps {
  * the open one is dragged the terminal used before it is shown, and holding a drag over a tab
  * opens that one.
  */
-export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onRename, onNew, onNewPane, onDetachPane }) => {
+export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onRename, onNew, onNewInWorktree, onNewPane, onDetachPane }) => {
   const { t, lang } = useI18n();
   const typeLabel = t.common.sessionType;
   const stripRef = useRef<HTMLDivElement>(null);
@@ -126,7 +128,10 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
 
   const tr = lang === 'tr';
   const menu = useRowMenu([
-    [{ icon: <Plus size={14} />, label: tr ? 'Yeni sekme' : 'New tab', hint: tr ? 'Ayrı bir terminal' : 'A terminal of its own', run: onNew }],
+    [
+      { icon: <Plus size={14} />, label: tr ? 'Yeni sekme' : 'New tab', hint: tr ? 'Ayrı bir terminal' : 'A terminal of its own', run: onNew },
+      ...(onNewInWorktree ? [{ icon: <GitBranchPlus size={14} />, label: tr ? 'Worktree’de yeni sekme' : 'New tab in a worktree', hint: tr ? 'Projenin son commit’inden ayrı bir kopyada, kendi dalında' : 'In a separate copy from the project’s last commit, on its own branch', run: onNewInWorktree }] : []),
+    ],
     [
       { icon: <PanelRight size={14} />, label: tr ? 'Bunun sağına' : 'Right of this one', run: () => onNewPane('right') },
       { icon: <PanelBottom size={14} />, label: tr ? 'Bunun altına' : 'Below this one', run: () => onNewPane('bottom') },
@@ -299,10 +304,6 @@ export interface TerminalNav {
   /** Makes a terminal part of a chat, whose row then shows it. */
   onAttach: (id: string, chatId: string) => void;
   onClose: (id: string) => void;
-  /** A new terminal, in the given project's folder. */
-  onNew: (cwd?: string) => void;
-  /** A new terminal inside the open one, to the right of its active pane. */
-  onNewPane: () => void;
 }
 
 /**

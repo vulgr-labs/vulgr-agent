@@ -8,6 +8,7 @@
 @import "@xterm/xterm/css/xterm.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant light (&:is(.light *));
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -390,6 +391,17 @@
   }
 }
 
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes overlay-in {
   from {
     opacity: 0;
@@ -434,6 +446,42 @@
 
 .animate-modal-in {
   animation: modal-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-menu-in {
+  animation: menu-in 0.11s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-menu-in {
+    animation: none;
+  }
+}
+
+/* Small menus: right clicks, the three dots of a row, the terminal's plus. */
+.floating-menu {
+  padding: 5px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--base-elevated) 92%, transparent);
+  backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-overlay) 11%, transparent),
+    0 4px 10px -4px rgb(0 0 0 / 0.28),
+    0 18px 44px -12px rgb(0 0 0 / 0.55);
+}
+.light .floating-menu {
+  background: color-mix(in srgb, var(--base-overlay) 94%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-overlay) 10%, transparent),
+    0 4px 10px -4px rgb(0 0 0 / 0.1),
+    0 18px 40px -14px rgb(0 0 0 / 0.24);
+}
+/* A second panel beside its menu can't blur the page behind it, so it is solid. */
+.floating-menu .floating-menu {
+  background: var(--base-elevated);
+  backdrop-filter: none;
+}
+.light .floating-menu .floating-menu {
+  background: var(--base-overlay);
 }
 
 .animate-overlay-in {

@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bot, ChevronDown, MoreHorizontal, MoreVertical, Plus, Search, Trash2 } from 'lucide-react';
 import type { BotProfile } from '../../../src/engine/bot.js';
 import { BotAvatar } from './BotAvatar.js';
+import { FloatingMenu, type FloatingMenuItem, type MenuPlace } from './FloatingMenu.js';
 
 /** On-screen width of both sidebars (terminal and chat). */
 export const SIDEBAR_WIDTH = 272;
@@ -47,82 +47,24 @@ export const SideSection: React.FC<{
   </section>
 );
 
-export interface RowMenuItem {
-  icon: React.ReactNode;
-  label: string;
-  hint?: string;
-  run: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-  /** Something new behind it. */
-  mark?: boolean;
-}
+export type RowMenuItem = FloatingMenuItem;
 
-const ROW_MENU_WIDTH = 232;
-const ROW_MENU_ITEM = 28;
+const ROW_MENU_WIDTH = 236;
 
 /**
  * A menu of a sidebar row, over the list: `toggle` goes on the button that opens it, `popup` anywhere
- * beside it. It ends where the row ends, or with `start` begins where the row begins.
+ * beside it. It ends where the row ends, or with `start` begins where the row begins. `openAt` opens it
+ * at the pointer instead, for a right click.
  */
 export function useRowMenu(groups: RowMenuItem[][], align: 'start' | 'end' = 'end') {
-  const [style, setStyle] = useState<React.CSSProperties | null>(null);
-  useEffect(() => {
-    if (!style) return;
-    const close = () => setStyle(null);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    window.addEventListener('click', close);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [style]);
-  const shown = groups.filter((group) => group.length > 0);
+  const [place, setPlace] = useState<MenuPlace | null>(null);
   const toggle = (e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
-    if (style) return setStyle(null);
-    const row = (e.currentTarget.closest('[data-menu-row]') ?? e.currentTarget).getBoundingClientRect();
-    const height = shown.flat().length * ROW_MENU_ITEM + shown.length * 9;
-    const up = window.innerHeight - row.bottom < height + 8;
-    setStyle({
-      left: Math.max(8, Math.min(window.innerWidth - ROW_MENU_WIDTH - 8, align === 'start' ? row.left : row.right - ROW_MENU_WIDTH)),
-      width: ROW_MENU_WIDTH,
-      ...(up ? { bottom: window.innerHeight - row.top + 4 } : { top: row.bottom + 4 }),
-    });
+    const button = e.currentTarget;
+    setPlace(place ? null : { row: (button.closest('[data-menu-row]') ?? button).getBoundingClientRect(), align, button });
   };
-  const popup = style && createPortal(
-    <div role="menu" data-row-menu style={style} className="fixed z-[60] bg-base-elevated border border-fg/10 rounded-lg shadow-2xl p-1 text-[12.5px] text-zinc-300 font-sans">
-      {shown.map((group, i) => (
-        <React.Fragment key={i}>
-          {i > 0 && <div className="my-1 border-t border-fg/[0.06]" />}
-          {group.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={item.run}
-              title={item.hint}
-              className={`w-full h-7 flex items-center gap-2 px-2 rounded-md text-left disabled:opacity-50 ${
-                item.danger ? 'text-red-400 enabled:hover:bg-red-500/10 enabled:hover:text-red-300' : 'enabled:hover:bg-fg/[0.08] enabled:hover:text-white'
-              }`}
-            >
-              <span className={`w-[14px] flex-shrink-0 flex justify-center ${item.danger ? '' : 'text-zinc-400'}`}>{item.icon}</span>
-              <span className="truncate">{item.label}</span>
-              {item.mark && <span className="ml-auto mr-1 w-1.5 h-1.5 flex-shrink-0 rounded-full bg-signal" aria-hidden />}
-            </button>
-          ))}
-        </React.Fragment>
-      ))}
-    </div>,
-    document.body
-  );
-  return { open: !!style, toggle, popup };
+  const popup = place && <FloatingMenu groups={groups} place={place} width={ROW_MENU_WIDTH} onClose={() => setPlace(null)} />;
+  return { open: !!place, toggle, openAt: setPlace, popup };
 }
 
 /** A small button at the end of a sidebar row, shown while the row (a `group/row`) is hovered. */
@@ -131,12 +73,26 @@ export const rowAction = (on = false) =>
     on ? 'flex text-zinc-100 bg-fg/[0.08]' : 'hidden group-hover/row:flex group-focus-within/row:flex text-zinc-400 hover:text-zinc-100'
   }`;
 
-/** The three dots of a sidebar row, shown while the row is hovered, and their menu. */
+/** The three dots of a sidebar row, shown while the row is hovered, and their menu; a right click on the row opens it too. */
 export const RowMenu: React.FC<{ label: string; groups: RowMenuItem[][] }> = ({ label, groups }) => {
   const menu = useRowMenu(groups);
+  const button = useRef<HTMLButtonElement>(null);
+  const { openAt } = menu;
+  // A right click anywhere on the row opens the same menu.
+  useEffect(() => {
+    const row = button.current?.closest<HTMLElement>('[data-menu-row]');
+    if (!row) return;
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openAt({ x: e.clientX, y: e.clientY });
+    };
+    row.addEventListener('contextmenu', onContextMenu);
+    return () => row.removeEventListener('contextmenu', onContextMenu);
+  }, [openAt]);
   return (
     <>
-      <button type="button" onClick={menu.toggle} aria-haspopup="menu" aria-expanded={menu.open} title={label} aria-label={label} className={rowAction(menu.open)}>
+      <button ref={button} type="button" onClick={menu.toggle} aria-haspopup="menu" aria-expanded={menu.open} title={label} aria-label={label} className={rowAction(menu.open)}>
         <MoreVertical size={14} />
       </button>
       {menu.popup}

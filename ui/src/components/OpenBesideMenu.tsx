@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Columns2, FolderTree, GitBranchPlus, GitCompare, Plus, Search, Settings2, X } from 'lucide-react';
+import { ChevronRight, Columns2, FolderTree, GitCompare, Plus, Search, Settings2, X } from 'lucide-react';
 import type { SessionType } from '../types/warp.js';
 import { AgentLogo } from './AgentLogo.js';
 import { iconBtn, TerminalGlyph } from './WindowChrome.js';
@@ -26,8 +26,6 @@ export interface OpenBesideMenuProps {
   onNewTerminal: () => void;
   /** One more terminal inside the open one, beside its active pane. */
   onNewPane: () => void;
-  /** One more terminal, in a worktree of its own; absent outside a Git repository. */
-  onWorktreeTerminal?: () => void;
   onFiles: () => void;
   onChanges: () => void;
   /** Starts the agent's CLI in a new terminal beside the chat. */
@@ -40,7 +38,7 @@ export interface OpenBesideMenuProps {
  * The plus beside the chat's title: a menu of what can open beside the chat, a terminal,
  * the files, the changes or an agent's CLI, with a search over all of it.
  */
-export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTerminal, onNewTerminal, onNewPane, onWorktreeTerminal, onFiles, onChanges, onAgent, onAgentSettings, onCloseSide }) => {
+export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTerminal, onNewTerminal, onNewPane, onFiles, onChanges, onAgent, onAgentSettings, onCloseSide }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -66,9 +64,6 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
   const terminals = [
     { key: 'new-terminal', icon: <TerminalGlyph />, label: isTr ? 'Yeni terminal' : 'New terminal', hint: isTr ? 'Açık olanların yanına bir terminal daha' : 'One more terminal, next to the open ones', run: onNewTerminal },
     ...(open ? [{ key: 'new-pane', icon: <Columns2 size={15} />, label: isTr ? 'Açık terminalin içinde' : 'Inside the open terminal', hint: isTr ? 'Açık terminali böler, yenisi yanına gelir' : 'Splits the open terminal; the new one goes beside it', run: onNewPane }] : []),
-    ...(onWorktreeTerminal
-      ? [{ key: 'worktree-terminal', icon: <GitBranchPlus size={15} />, label: isTr ? 'Worktree’de yeni terminal' : 'New terminal in a worktree', hint: isTr ? 'Projenin son commit’inden ayrı bir kopyada, kendi dalında' : 'In a separate copy from the project’s last commit, on its own branch', run: onWorktreeTerminal }]
-      : []),
   ];
 
   // Search covers the tools and the agents; Enter runs the highlighted row.
