@@ -1,21 +1,23 @@
 import { motion } from 'motion/react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ArrowUp, ChevronDown, Circle, CircleAlert, CircleCheck, CircleDot, CircleStop, ExternalLink, FolderOpen, GitMerge, GitPullRequest,
-  ListChecks, LoaderCircle, MessageSquare, Settings2, Square, Timer, Trash2, Wrench, X,
+  AlarmClock, AlarmClockOff, ArrowUp, Check, ChevronDown, Circle, CircleAlert, CircleCheck, CircleDot, CircleStop, ExternalLink, FolderOpen, GitMerge, GitPullRequest,
+  ListChecks, LoaderCircle, MessageSquare, MessageSquareDot, NotebookPen, Settings2, Square, Timer, Trash2, Wrench, X,
+  type LucideIcon,
 } from 'lucide-react';
-import type { BotMessage, BotProfile, BotTask } from '../../../src/engine/bot.js';
-import { BOT_FACES, DEFAULT_PROFILE, MAX_AUTO_FIXES, needsUser, readyToMerge } from '../../../src/engine/bot.js';
+import type { BotEvent, BotMessage, BotNote, BotProfile, BotRoutine, BotTask } from '../../../src/engine/bot.js';
+import { BOT_FACES, DEFAULT_PROFILE, MAX_AUTO_FIXES, needsUser, nextRun, readyToMerge, unanswered } from '../../../src/engine/bot.js';
 import { CHAT_AGENT_IDS, agentLabel, type ChatAgentId } from '../../../src/types/agents.js';
 import type { AgentModelCatalog } from '../../../src/types/agentModels.js';
 import { Button } from '@/components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.js';
+import { Switch } from '@/components/ui/switch.js';
 import { BotAvatar } from './BotAvatar.js';
 import { faceName, faceTint } from './botFaces.js';
+import { NotesPanel, RoutinesPanel } from './BotNotebook.js';
 import { ChatContent } from './ChatContent.js';
-import { FlowInput } from './FlowParts.js';
 import { OptionSelect } from './OptionSelect.js';
-import { textareaClass } from './PageParts.js';
+import { inputClass, textareaClass } from './PageParts.js';
 import { CHROME_ROW, DRAG, NO_DRAG, PanelCloseButton, type PanelClose } from './WindowChrome.js';
 import { subchatError } from './subchatCopy.js';
 
@@ -24,6 +26,8 @@ export interface BotView {
   profile: BotProfile;
   messages: BotMessage[];
   tasks: BotTask[];
+  notes: BotNote[];
+  routines: BotRoutine[];
   thinking: boolean;
 }
 
@@ -57,12 +61,28 @@ const working = (task: BotTask) => task.status === 'running' || task.status === 
 const closed = (task: BotTask) => task.status === 'merged' || task.status === 'closed';
 const clock = (at: number, tr: boolean) => new Date(at).toLocaleTimeString(tr ? 'tr-TR' : undefined, { hour: '2-digit', minute: '2-digit' });
 
+/** "bugün 09:00", "yarın 09:00" or "Pzt 09:00": when a routine runs next. */
+export function whenNext(routine: BotRoutine, tr: boolean): string {
+  const at = nextRun(routine, Date.now());
+  if (at === null) return tr ? 'Duraklatıldı' : 'Paused';
+  const midnight = (value: number) => new Date(value).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(at) - midnight(Date.now())) / 86_400_000);
+  const day = days === 0 ? (tr ? 'bugün' : 'today') : days === 1 ? (tr ? 'yarın' : 'tomorrow') : new Date(at).toLocaleDateString(tr ? 'tr-TR' : undefined, { weekday: 'long' });
+  return `${day} ${clock(at, tr)}`;
+}
+/** The routine that runs first, if any is on. */
+export const nextRoutine = (routines: BotRoutine[]) => {
+  const now = Date.now();
+  return routines.filter((routine) => routine.enabled).sort((a, b) => nextRun(a, now)! - nextRun(b, now)!)[0];
+};
+
 export function statusIcon(task: BotTask, size = 14): ReactNode {
   if (working(task)) return <LoaderCircle size={size} className="animate-spin text-zinc-400 motion-reduce:animate-none" />;
   if (task.status === 'error') return <CircleAlert size={size} className="text-red-400" />;
   if (task.status === 'merged') return <GitMerge size={size} className="text-violet-300" />;
   if (task.status === 'closed' || task.status === 'stopped') return <Circle size={size} className="text-zinc-600" />;
   if (task.pull?.state === 'open') {
+    if (unanswered(task)) return <MessageSquareDot size={size} className="text-zinc-100" />;
     if (readyToMerge(task.pull)) return <GitMerge size={size} className="text-emerald-400" />;
     if (task.pull.checks === 'failing') return <CircleAlert size={size} className="text-red-400" />;
     return <GitPullRequest size={size} className="text-zinc-300" />;
@@ -80,6 +100,7 @@ export function statusText(task: BotTask, tr: boolean): string {
     case 'closed': return tr ? 'Kapatıldı' : 'Closed';
   }
   if (task.pull?.state === 'open') {
+    if (unanswered(task)) return tr ? 'PR’a yorum geldi' : 'New review comments';
     if (readyToMerge(task.pull)) return tr ? 'Birleştirmeye hazır' : 'Ready to merge';
     if (task.pull.checks === 'failing') return task.fixes >= MAX_AUTO_FIXES ? (tr ? 'CI düşüyor, sana kaldı' : 'Checks fail, over to you') : (tr ? 'CI düştü' : 'Checks failed');
     if (task.pull.checks === 'pending') return tr ? 'PR açık, CI bekleniyor' : 'Pull request open, checks running';
@@ -109,6 +130,9 @@ function TaskActions({ task, tr, onError, onReply }: { task: BotTask; tr: boolea
       {working(task) && <button type="button" className={pillGhost} onClick={() => act('stop', () => api.stopBotTask(botId, task.id))}>{spin('stop', <CircleStop size={13} />)}{tr ? 'Durdur' : 'Stop'}</button>}
       {task.status === 'done' && !task.pull && task.changed !== false && (
         <button type="button" className={pillPrimary} disabled={!!busy} onClick={() => act('pull', () => api.openBotPull(botId, task.id))}>{spin('pull', <GitPullRequest size={13} />)}{tr ? 'PR aç' : 'Open pull request'}</button>
+      )}
+      {!working(task) && unanswered(task) && (
+        <button type="button" className={pillPrimary} disabled={!!busy} onClick={() => act('review', () => api.answerBotReview(botId, task.id))}>{spin('review', <MessageSquareDot size={13} />)}{tr ? 'Yorumları yap' : 'Address comments'}</button>
       )}
       {open && task.pull && readyToMerge(task.pull) && (
         <button type="button" className={pillPrimary} disabled={!!busy} onClick={() => act('merge', () => api.mergeBotTask(botId, task.id))}>{spin('merge', <GitMerge size={13} />)}{tr ? 'Birleştir' : 'Merge'}</button>
@@ -149,6 +173,9 @@ function eventLabel(message: BotMessage, tr: boolean): string {
     case 'ready': return tr ? 'Birleştirmeye hazır' : 'Ready to merge';
     case 'checks-failed': return tr ? 'CI düştü' : 'Checks failed';
     case 'fixing': return tr ? 'CI düştü, düzeltiyorum' : 'Checks failed, fixing it';
+    case 'commented': return tr ? 'PR’a yorum geldi' : 'New review comments';
+    case 'answering': return tr ? 'PR’a yorum geldi, üzerinde çalışıyorum' : 'New review comments, working on them';
+    case 'pull-failed': return tr ? 'PR’ı açamadım' : 'Couldn’t open the pull request';
     case 'merged': return tr ? 'Birleştirildi' : 'Merged';
     case 'closed': return tr ? 'Görev kapandı' : 'Task closed';
     default: return message.text;
@@ -159,7 +186,8 @@ function eventLabel(message: BotMessage, tr: boolean): string {
 function TaskCard({ message, task, latest, tr, onError, onReply, onOpen }: {
   message: BotMessage; task: BotTask; latest: boolean; tr: boolean; onError: (text: string) => void; onReply: () => void; onOpen: () => void;
 }) {
-  const showText = (message.event === 'done' || message.event === 'failed') && message.text;
+  const failed = message.event === 'failed' || message.event === 'pull-failed';
+  const showText = (message.event === 'done' || failed) && message.text;
   if (!latest) {
     return (
       <button type="button" onClick={onOpen} className="flex w-full items-center gap-2 py-0.5 text-left text-[12px] text-zinc-500 hover:text-zinc-300">
@@ -179,14 +207,25 @@ function TaskCard({ message, task, latest, tr, onError, onReply, onOpen }: {
         <span className="shrink-0 rounded-full bg-fg/[0.06] px-2 py-0.5 text-[11px] text-zinc-400">{statusText(task, tr)}</span>
       </button>
       {showText && (
-        <div className={`line-clamp-6 px-3.5 pt-2 text-[12.5px] leading-relaxed ${message.event === 'failed' ? 'text-red-400' : 'text-zinc-400'}`}>
-          <ChatContent text={message.event === 'failed' ? subchatError(message.text, tr) : message.text} markdown={message.event === 'done'} />
+        <div className={`line-clamp-6 px-3.5 pt-2 text-[12.5px] leading-relaxed ${failed ? 'text-red-400' : 'text-zinc-400'}`}>
+          <ChatContent text={failed ? subchatError(message.text, tr) : message.text} markdown={message.event === 'done'} />
         </div>
       )}
       <div className="px-2.5 pb-2.5 pt-2"><TaskActions task={task} tr={tr} onError={onError} onReply={onReply} /></div>
     </div>
   );
 }
+
+type DrawerTab = 'tasks' | 'notes' | 'routines';
+
+/** What the bot did to its notebook or schedule, as one quiet line that opens the matching list. */
+const KEPT: Partial<Record<BotEvent, { icon: LucideIcon; tab: DrawerTab; tr: string; en: string }>> = {
+  noted: { icon: NotebookPen, tab: 'notes', tr: 'Not aldım', en: 'Noted' },
+  forgot: { icon: NotebookPen, tab: 'notes', tr: 'Notu sildim', en: 'Forgot' },
+  'routine-set': { icon: AlarmClock, tab: 'routines', tr: 'Rutin kurdum', en: 'Set a routine' },
+  'routine-off': { icon: AlarmClockOff, tab: 'routines', tr: 'Rutini kaldırdım', en: 'Ended a routine' },
+  routine: { icon: AlarmClock, tab: 'routines', tr: 'Rutin başladı', en: 'Routine started' },
+};
 
 /** One block from the bot: its face once, then what it said and the task updates that followed. */
 type Block = { kind: 'user'; message: BotMessage } | { kind: 'bot'; at: number; items: BotMessage[] };
@@ -202,7 +241,29 @@ function groupMessages(messages: BotMessage[]): Block[] {
   return blocks;
 }
 
-/** Choosing the bot's name, face, character and agent. */
+function ProjectChip({ on, title, onClick, children }: { on: boolean; title?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} title={title} onClick={onClick}
+      className={`flex h-7 max-w-[200px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${on
+        ? 'border-transparent bg-zinc-100 text-zinc-900' : 'border-line text-zinc-400 hover:border-fg/20 hover:text-zinc-100'}`}>
+      {on && <Check size={12} className="shrink-0" />}<span className="truncate">{children}</span>
+    </button>
+  );
+}
+
+function SwitchRow({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-4 py-2.5">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-zinc-100">{label}</span>
+        <span className="mt-0.5 block text-[12px] leading-[17px] text-zinc-500">{hint}</span>
+      </span>
+      <Switch checked={on} onCheckedChange={onChange} aria-label={label} />
+    </label>
+  );
+}
+
+/** Choosing the bot's name, face, agent, projects and how far it goes on its own. */
 export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, creating = false, onSaved, onDelete }: {
   open: boolean; onOpenChange: (open: boolean) => void; profile: BotProfile; tr: boolean;
   /** The bot being changed; without one, saving makes a new bot. */
@@ -218,12 +279,14 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
   const [models, setModels] = useState<Partial<AgentModelCatalog>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
+  const [projects, setProjects] = useState<string[]>([]);
   useEffect(() => {
     if (!open) return;
     setDraft(profile);
     setConfirmDelete(false);
     setError('');
     void window.warpApi?.getAvailableAgents?.().then((found: Record<string, boolean>) => setInstalled(found ?? {})).catch(() => setInstalled({}));
+    void window.warpApi?.getRecentProjects?.().then((found: string[]) => setProjects(found ?? [])).catch(() => {});
     void window.warpApi?.getAgentModels?.().then((found: AgentModelCatalog) => setModels(found ?? {})).catch(() => {});
     // Only on opening: `profile` is a new object whenever the app around it renders, and that must not wipe what was typed.
   }, [open]);
@@ -261,7 +324,7 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
         <div className="max-h-[60vh] space-y-4 overflow-y-auto px-6 pb-4">
           <div>
             <label className={label} htmlFor="bot-name">{tr ? 'Ad' : 'Name'}</label>
-            <FlowInput id="bot-name" value={draft.name} maxLength={32} onChange={(event) => set({ name: event.target.value })} placeholder={fallbackName} />
+            <input id="bot-name" value={draft.name} maxLength={32} onChange={(event) => set({ name: event.target.value })} placeholder={fallbackName} className={inputClass} />
           </div>
           <div>
             <span className={label}>{tr ? 'Görünüm' : 'Look'}</span>
@@ -301,6 +364,32 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
                 : (tr ? 'Ayarlar’daki Subchat varsayılanı kullanılır.' : 'Uses the Subchat default from Settings.')}
             </p>
           </div>
+          <div>
+            <span className={label}>{tr ? 'Baktığı projeler' : 'Projects it looks after'}</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={tr ? 'Baktığı projeler' : 'Projects it looks after'}>
+              <ProjectChip on={!draft.projects.length} onClick={() => set({ projects: [] })}>{tr ? 'Hepsi' : 'All'}</ProjectChip>
+              {/* One picked before stays listed after it leaves the recent projects. */}
+              {[...new Set([...projects, ...draft.projects])].map((path) => {
+                const on = draft.projects.includes(path);
+                return (
+                  <ProjectChip key={path} on={on} title={path} onClick={() => set({ projects: on ? draft.projects.filter((entry) => entry !== path) : [...draft.projects, path] })}>
+                    {baseName(path)}
+                  </ProjectChip>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[12px] leading-[17px] text-zinc-500">
+              {draft.projects.length
+                ? (tr ? 'Yalnız bunlarda çalışır. GitHub, Linear, Slack ve telefondan bu projelere gelen işleri de o alır.' : 'Works only in these, and takes the requests about them from GitHub, Linear, Slack and your phone.')
+                : (tr ? 'Uygulamadaki bütün projelerde çalışır.' : 'Works in every project in the app.')}
+            </p>
+          </div>
+          <div className="divide-y divide-line border-y border-line">
+            <SwitchRow label={tr ? 'PR’ı kendi açsın' : 'Open pull requests itself'} on={draft.autoPull} onChange={(autoPull) => set({ autoPull })}
+              hint={tr ? 'Biten görevin dalını GitHub’a gönderir ve PR açar. Kapalıyken düğmeye sen basarsın.' : 'Pushes a finished task’s branch to GitHub and opens the pull request. Off, you press the button.'} />
+            <SwitchRow label={tr ? 'PR yorumlarını kendi yapsın' : 'Address review comments itself'} on={draft.autoReview} onChange={(autoReview) => set({ autoReview })}
+              hint={tr ? 'Depoda yazma izni olanlar yorum yazınca düzeltip PR’a gönderir.' : 'When someone who can write to the repository comments, it makes the change and pushes it.'} />
+          </div>
           <details className="group" open={!!draft.persona}>
             <summary className="flex cursor-pointer select-none list-none items-center gap-1 text-[12px] text-zinc-400 hover:text-zinc-200">
               <ChevronDown size={13} className="-rotate-90 transition-transform group-open:rotate-0" />{tr ? 'Talimatlar (isteğe bağlı)' : 'Instructions (optional)'}
@@ -331,8 +420,41 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
   );
 }
 
-function TaskDrawer({ tasks, tr, selected, onSelect, onClose, onError, onReply }: {
-  tasks: BotTask[]; tr: boolean; selected: string | null; onSelect: (id: string | null) => void; onClose: () => void;
+/** The bot's side drawer: its tasks, its notebook and its routines. */
+function BotDrawer({ view, tab, tr, onTab, onClose, onExample, ...tasks }: {
+  view: BotView; tab: DrawerTab; tr: boolean; onTab: (tab: DrawerTab) => void; onClose: () => void; onExample: (text: string) => void;
+  selected: string | null; onSelect: (id: string | null) => void; onError: (text: string) => void; onReply: (id: string) => void;
+}) {
+  const tabs: Array<{ id: DrawerTab; label: string; count: number }> = [
+    { id: 'tasks', label: tr ? 'Görevler' : 'Tasks', count: view.tasks.filter((task) => !closed(task)).length },
+    { id: 'notes', label: tr ? 'Notlar' : 'Notes', count: view.notes.length },
+    { id: 'routines', label: tr ? 'Rutinler' : 'Routines', count: view.routines.length },
+  ];
+  return (
+    <motion.aside aria-label={tabs.find((entry) => entry.id === tab)!.label} className="flex w-[340px] max-w-[60%] shrink-0 flex-col border-l border-line" style={NO_DRAG}
+      initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18, ease: 'easeOut' }}>
+      <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-line pl-2 pr-2.5" role="tablist" aria-label={view.profile.name}>
+        {tabs.map((entry) => (
+          <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} onClick={() => onTab(entry.id)}
+            className={`relative flex h-7 items-center gap-1.5 rounded-[8px] px-2.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${tab === entry.id ? 'text-zinc-100' : 'text-zinc-500 hover:text-zinc-200'}`}>
+            {tab === entry.id && <motion.span layoutId="bot-drawer-tab" className="absolute inset-0 rounded-[8px] bg-fg/[0.08]" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+            <span className="relative">{entry.label}</span>
+            {entry.count > 0 && <span className="relative text-[12px] tabular-nums text-zinc-500">{entry.count}</span>}
+          </button>
+        ))}
+        <button type="button" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 hover:bg-fg/[0.05] hover:text-zinc-200" onClick={onClose} aria-label={tr ? 'Kapat' : 'Close'}><X size={14} /></button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === 'tasks' && <TaskList tasks={view.tasks} tr={tr} {...tasks} />}
+        {tab === 'notes' && <NotesPanel botId={view.id} notes={view.notes} tr={tr} onError={tasks.onError} onExample={onExample} />}
+        {tab === 'routines' && <RoutinesPanel botId={view.id} routines={view.routines} busy={view.thinking} tr={tr} onError={tasks.onError} onExample={onExample} />}
+      </div>
+    </motion.aside>
+  );
+}
+
+function TaskList({ tasks, tr, selected, onSelect, onError, onReply }: {
+  tasks: BotTask[]; tr: boolean; selected: string | null; onSelect: (id: string | null) => void;
   onError: (text: string) => void; onReply: (id: string) => void;
 }) {
   const groups: Array<{ title: string; tasks: BotTask[] }> = [
@@ -341,12 +463,7 @@ function TaskDrawer({ tasks, tr, selected, onSelect, onClose, onError, onReply }
     { title: tr ? 'Biten' : 'Finished', tasks: tasks.filter((t) => !needsUser(t) && !working(t) && t.pull?.state !== 'open').slice(0, 20) },
   ];
   return (
-    <aside aria-label={tr ? 'Görevler' : 'Tasks'} className="flex w-[340px] max-w-[60%] shrink-0 flex-col border-l border-line" style={NO_DRAG}>
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-        <h2 className="text-[13px] font-medium text-zinc-200">{tr ? 'Görevler' : 'Tasks'}</h2>
-        <button type="button" className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 hover:bg-fg/[0.05] hover:text-zinc-200" onClick={onClose} aria-label={tr ? 'Kapat' : 'Close'}><X size={14} /></button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div className="px-2 py-2">
         {!tasks.length && <p className="px-2.5 py-6 text-center text-[12.5px] text-zinc-500">{tr ? 'Henüz görev yok.' : 'No tasks yet.'}</p>}
         {groups.map((group) => !!group.tasks.length && (
           <div key={group.title} className="mb-3">
@@ -387,7 +504,6 @@ function TaskDrawer({ tasks, tr, selected, onSelect, onClose, onError, onReply }
           </div>
         ))}
       </div>
-    </aside>
   );
 }
 
@@ -400,7 +516,7 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
   const running = botRunning(view);
   const waiting = botWaiting(view);
   const { profile } = view;
-  const [drawer, setDrawer] = useState(false);
+  const [drawer, setDrawer] = useState<DrawerTab | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [customize, setCustomize] = useState(false);
@@ -443,15 +559,16 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
     }
   };
   const reply = (id: string) => { setReplyTo(id); input.current?.focus(); };
-  const openTask = (id: string) => { setSelected(id); setDrawer(true); };
+  const openTask = (id: string) => { setSelected(id); setDrawer('tasks'); };
+  const tryOut = (text: string) => { setReplyTo(null); setDraft(text); input.current?.focus(); };
 
   const status = view.thinking ? (tr ? 'yazıyor…' : 'typing…')
     : running ? (tr ? `${running} görev çalışıyor` : `${running} task${running === 1 ? '' : 's'} running`)
     : waiting ? (tr ? `${waiting} görev seni bekliyor` : `${waiting} waiting for you`)
     : (tr ? 'hazır' : 'ready');
   const examples = tr
-    ? ['Login sonrası yönlendirme döngüsünü düzelt ve test ekle', 'Güncel olmayan bağımlılıkları güncelle, testler geçsin', 'README’deki kurulum adımlarını gözden geçir', 'Açık PR’lardaki CI hatalarına bak']
-    : ['Fix the redirect loop after login and add a test', 'Update outdated dependencies and keep tests green', 'Review the setup steps in the README', 'Look at CI failures on open pull requests'];
+    ? ['Login sonrası yönlendirme döngüsünü düzelt ve test ekle', 'Güncel olmayan bağımlılıkları güncelle, testler geçsin', 'Hafta içi her sabah 9’da CI’a bak, düşen varsa düzelt', 'Şunu unutma: her değişiklikte test de yaz']
+    : ['Fix the redirect loop after login and add a test', 'Update outdated dependencies and keep tests green', 'Every weekday at 9, check CI and fix what fails', 'Remember: write tests with every change'];
 
   return (
     <BotIdContext.Provider value={view.id}>
@@ -466,15 +583,18 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
           </div>
         </div>
         <div className="flex items-center gap-1" style={NO_DRAG}>
-          <button type="button" onClick={() => setDrawer((v) => !v)} aria-pressed={drawer} title={tr ? 'Görevler' : 'Tasks'}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors ${drawer ? 'bg-fg/[0.07] text-zinc-100' : 'text-zinc-500 hover:bg-fg/[0.05] hover:text-zinc-200'}`}>
+          <button type="button" onClick={() => setDrawer(drawer === 'tasks' ? null : 'tasks')} aria-pressed={drawer === 'tasks'} title={tr ? 'Görevler' : 'Tasks'}
+            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors ${drawer === 'tasks' ? 'bg-fg/[0.07] text-zinc-100' : 'text-zinc-500 hover:bg-fg/[0.05] hover:text-zinc-200'}`}>
             <ListChecks size={14} />{tr ? 'Görevler' : 'Tasks'}
             {!!view.tasks.filter((t) => !closed(t)).length && <span className="rounded-full bg-fg/[0.1] px-1.5 text-[10.5px] tabular-nums text-zinc-200">{view.tasks.filter((t) => !closed(t)).length}</span>}
           </button>
+          <button type="button" onClick={() => setDrawer(drawer && drawer !== 'tasks' ? null : 'notes')} aria-pressed={!!drawer && drawer !== 'tasks'}
+            title={tr ? 'Notlar ve rutinler' : 'Notes and routines'} aria-label={tr ? 'Notlar ve rutinler' : 'Notes and routines'}
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${drawer && drawer !== 'tasks' ? 'bg-fg/[0.07] text-zinc-100' : 'text-zinc-500 hover:bg-fg/[0.05] hover:text-zinc-200'}`}><NotebookPen size={14} /></button>
           <button type="button" onClick={() => setCustomize(true)} title={tr ? 'Özelleştir' : 'Customize'} aria-label={tr ? 'Özelleştir' : 'Customize'}
             className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-fg/[0.05] hover:text-zinc-200"><Settings2 size={14} /></button>
           {!!view.messages.length && (
-            <button type="button" onClick={() => void window.warpApi.clearBotChat(view.id)} title={tr ? 'Sohbeti temizle (görevler kalır)' : 'Clear chat (tasks stay)'}
+            <button type="button" onClick={() => void window.warpApi.clearBotChat(view.id)} title={tr ? 'Sohbeti temizle (görevler, notlar ve rutinler kalır)' : 'Clear chat (tasks, notes and routines stay)'}
               aria-label={tr ? 'Sohbeti temizle' : 'Clear chat'}
               className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-fg/[0.05] hover:text-zinc-200"><Trash2 size={14} /></button>
           )}
@@ -491,8 +611,8 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
                 <h2 className="mt-5 text-[22px] font-medium tracking-tight text-zinc-100">{profile.name}</h2>
                 <p className="mt-2 max-w-[460px] text-[13px] leading-relaxed text-zinc-400">
                   {tr
-                    ? 'Ne yapılmasını istediğini yaz. İşi görevlere bölerim, her birini kendi worktree’sinde bir ajana veririm ve takip ederim. Sana yalnız bir şey gerektiğinde dönerim.'
-                    : 'Say what you want done. I split it into tasks, give each to an agent in its own worktree and keep track. I come back only when something needs you.'}
+                    ? 'Ne yapılmasını istediğini yaz. İşi görevlere bölerim, her birini kendi worktree’sinde bir ajana veririm ve takip ederim. Söylediklerini not alırım, istersen saatinde kendim başlarım.'
+                    : 'Say what you want done. I split it into tasks, give each to an agent in its own worktree and keep track. I remember what you tell me, and can start on a schedule.'}
                 </p>
                 <div className="mt-7 grid w-full grid-cols-2 gap-2">
                   {examples.map((example) => (
@@ -529,6 +649,15 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
                         {block.items.map((message) => {
                           if (message.role === 'bot') return <div key={message.id} className="text-[13.5px] leading-relaxed text-zinc-200"><ChatContent text={message.text} markdown /></div>;
                           const task = message.taskId ? byId.get(message.taskId) : undefined;
+                          const kept = message.event && KEPT[message.event];
+                          if (kept) {
+                            return (
+                              <button key={message.id} type="button" onClick={() => setDrawer(kept.tab)} className="flex w-full gap-2 text-left text-[12px] leading-[18px] text-zinc-500 transition-colors hover:text-zinc-200">
+                                <kept.icon size={13} className="mt-[3px] shrink-0" />
+                                <span className="line-clamp-2 min-w-0 break-words">{tr ? kept.tr : kept.en}: <span className="text-zinc-300">{message.text}</span></span>
+                              </button>
+                            );
+                          }
                           if (!task) {
                             return (
                               <div key={message.id} className="flex gap-2 text-[12.5px] text-zinc-500">
@@ -586,7 +715,7 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
                     }}
                     rows={1}
                     maxLength={8000}
-                    placeholder={replyTarget ? (tr ? 'Bu görev ne yapsın?' : 'What should this task do next?') : (tr ? `${profile.name}’a bir iş ver…` : `Give ${profile.name} some work…`)}
+                    placeholder={replyTarget ? (tr ? 'Bu görev ne yapsın?' : 'What should this task do next?') : (tr ? 'Bir iş ver, kural söyle ya da rutin kur…' : 'Give it work, a rule to follow or a routine…')}
                     aria-label={tr ? 'Mesaj' : 'Message'}
                     className="max-h-48 min-h-[36px] flex-1 resize-none bg-transparent py-2 text-[13px] leading-relaxed text-zinc-100 outline-none placeholder:text-zinc-500 [field-sizing:content]"
                   />
@@ -605,8 +734,8 @@ export function BotChat({ bot: view, tr, lead, onDelete, close }: {
           </div>
         </div>
         {drawer && (
-          <TaskDrawer tasks={view.tasks} tr={tr} selected={selected} onSelect={setSelected} onClose={() => setDrawer(false)}
-            onError={setError} onReply={reply} />
+          <BotDrawer view={view} tab={drawer} tr={tr} onTab={setDrawer} onClose={() => setDrawer(null)} onExample={tryOut}
+            selected={selected} onSelect={setSelected} onError={setError} onReply={reply} />
         )}
       </div>
       <BotCustomizeDialog open={customize} onOpenChange={setCustomize} profile={profile} tr={tr} botId={view.id}

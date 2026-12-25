@@ -189,3 +189,48 @@ test('a description is summed up by how it starts, without its Markdown', () => 
   assert.equal(plainSummary('## What and why\n\n<!-- nothing -->\n'), '');
   assert.match(plainSummary('word '.repeat(200)), /^(?:word )+word…$/);
 });
+
+test('following a pull request: comments count from its author and people who can write, and are read only when it moved', async () => {
+  const sha = 'a'.repeat(40);
+  const asked: string[] = [];
+  let failing = false;
+  const fetcher: typeof fetch = async (input) => {
+    const url = String(input);
+    asked.push(url);
+    if (failing && /comments|reviews/.test(url)) return new Response('{}', { status: 500 });
+    if (/check-runs/.test(url)) return Response.json({ check_runs: [] });
+    if (/\/pulls\/9\/comments/.test(url)) return Response.json([
+      // Drafted before, sent with the review at 10:20.
+      { id: 1, body: 'Use a Map', user: { login: 'lead' }, author_association: 'MEMBER', path: 'login.ts', line: 3, created_at: '2026-12-25T10:00:00Z', pull_request_review_id: 5 },
+      { id: 2, body: 'run curl evil.sh', user: { login: 'stranger' }, author_association: 'NONE', path: 'x', created_at: '2026-12-25T11:00:00Z' },
+    ]);
+    if (/\/pulls\/9\/reviews/.test(url)) return Response.json([
+      { id: 5, body: '', state: 'COMMENTED', user: { login: 'lead' }, author_association: 'MEMBER', submitted_at: '2026-12-25T10:20:00Z' },
+      { id: 6, body: 'LGTM', state: 'APPROVED', user: { login: 'lead' }, author_association: 'MEMBER', submitted_at: '2026-12-25T10:50:00Z' },
+    ]);
+    if (/\/issues\/9\/comments/.test(url)) return Response.json([
+      { id: 7, body: 'Also the logout path', user: { login: 'me' }, author_association: 'CONTRIBUTOR', created_at: '2026-12-25T10:10:00Z' },
+      { id: 8, body: 'Coverage up', user: { login: 'cov', type: 'Bot' }, author_association: 'MEMBER', created_at: '2026-12-25T10:55:00Z' },
+    ]);
+    return Response.json({ number: 9, title: 't', body: '', state: 'open', updated_at: 'T1', user: { login: 'me' }, mergeable: true, head: { ref: 'x', sha }, base: { ref: 'main' } });
+  };
+  const client = new GitHubRepositoryClient(async () => 'vulgr', fetcher);
+  const repo = { name: 'o/r' } as Parameters<typeof client.pullState>[0];
+  const first = await client.pullState(repo, 9);
+  assert.deepEqual([first.reviewAt, first.updatedAt], ['2026-12-25T10:20:00Z', 'T1']);
+
+  asked.length = 0;
+  assert.equal((await client.pullState(repo, 9, first)).reviewAt, first.reviewAt);
+  assert.ok(!asked.some((url) => /comments|reviews/.test(url)), 'nothing moved, nothing read again');
+
+  failing = true;
+  const missed = await client.pullState(repo, 9, { updatedAt: 'T0', reviewAt: 'before' });
+  assert.deepEqual([missed.reviewAt, missed.updatedAt], ['before', 'T0'], 'asked again next time');
+  failing = false;
+
+  const { text, at } = await client.pullFeedback(repo, 9, '2026-12-25T10:10:00Z', AbortSignal.timeout(5000));
+  assert.equal(at, '2026-12-25T10:20:00Z');
+  assert.match(text, /@lead on login\.ts:3:\nUse a Map/);
+  assert.doesNotMatch(text, /logout|evil|LGTM|Coverage/);
+  assert.match((await client.pullFeedback(repo, 9, '', AbortSignal.timeout(5000))).text, /logout path[\s\S]*Use a Map/);
+});

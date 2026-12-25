@@ -77,8 +77,14 @@ interface RemotePullDetail extends RemotePull {
 }
 
 interface RemoteComment {
+  id?: number;
   body: string | null;
-  user: { login: string } | null;
+  user: { login: string; type?: string } | null;
+  /** What the writer is to the repository: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE… */
+  author_association?: string;
+  created_at?: string;
+  submitted_at?: string;
+  pull_request_review_id?: number | null;
   path?: string;
   line?: number | null;
   original_line?: number | null;
@@ -451,21 +457,62 @@ export class GitHubRepositoryClient {
   }
 
   /** A pull request's state and its head commit's checks, for following a pull request the bot opened. */
-  async pullState(repo: LocalRepository, number: number, signal?: AbortSignal): Promise<BotPull> {
+  async pullState(repo: LocalRepository, number: number, before?: Pick<BotPull, 'updatedAt' | 'reviewAt'>, signal?: AbortSignal): Promise<BotPull> {
     if (!validId(number)) throw new Error('invalid-pull');
     const base = '/repos/' + repo.name;
     const pull = await this.json<RemotePull & { merged?: boolean; mergeable?: boolean | null; html_url?: string }>(base + '/pulls/' + number, signal);
     if (!/^[a-f0-9]{40}$/i.test(pull.head.sha)) throw new Error('invalid-pull');
     const checks = await this.json<{ check_runs: Array<{ status: string; conclusion: string | null }> }>(
       base + '/commits/' + pull.head.sha + '/check-runs?per_page=100', signal).catch(() => ({ check_runs: [] }));
+    const moved = before?.reviewAt === undefined || !pull.updated_at || before.updatedAt !== pull.updated_at;
+    const comments = moved && pull.state === 'open' ? await this.reviewComments(repo, pull, '', signal).catch(() => null) : null;
     return {
       url: mapPull(repo.name, pull).url,
       number: pull.number,
+      // Comments that couldn't be read are asked for again next time.
+      updatedAt: moved && !comments ? before?.updatedAt : pull.updated_at,
+      reviewAt: comments ? comments.at(-1)?.at ?? '' : before?.reviewAt,
       state: pull.merged ? 'merged' : pull.state === 'open' ? 'open' : 'closed',
       checks: foldChecks(checks.check_runs),
       mergeable: typeof pull.mergeable === 'boolean' ? pull.mergeable : null,
       headSha: pull.head.sha,
     };
+  }
+
+  /** Review comments made after `since`, as text for an agent, and when the newest was made. */
+  async pullFeedback(repo: LocalRepository, number: number, since: string, signal: AbortSignal): Promise<{ text: string; at: string }> {
+    if (!validId(number)) throw new Error('invalid-pull');
+    const pull = await this.json<RemotePull>('/repos/' + repo.name + '/pulls/' + number, signal);
+    const comments = await this.reviewComments(repo, pull, since, signal);
+    return { text: safeGitHubContext(comments.map((comment) => comment.text).join('\n\n')).slice(0, 14_000), at: comments.at(-1)?.at ?? '' };
+  }
+
+  /**
+   * Comments and reviews on a pull request, oldest first, from its author and people who can write to the
+   * repository. An agent acts on them unasked, so strangers on a public repository and other bots are left out.
+   */
+  private async reviewComments(repo: LocalRepository, pull: RemotePull, since: string, signal?: AbortSignal): Promise<Array<{ at: string; text: string }>> {
+    const base = '/repos/' + repo.name;
+    const [lines, reviews, discussion] = await Promise.all([
+      this.json<RemoteComment[]>(base + '/pulls/' + pull.number + '/comments?sort=created&direction=desc&per_page=100', signal),
+      this.json<RemoteComment[]>(base + '/pulls/' + pull.number + '/reviews?per_page=100', signal),
+      this.json<RemoteComment[]>(base + '/issues/' + pull.number + '/comments?per_page=100' + (since ? '&since=' + encodeURIComponent(since) : ''), signal),
+    ]);
+    const heard = (item: RemoteComment) => !!item.user && item.user.type !== 'Bot'
+      && (item.user.login === pull.user?.login || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(item.author_association ?? ''));
+    // A line comment written in a review counts from when the review was sent, not from when it was drafted.
+    const sent = new Map(reviews.map((review) => [review.id, review.submitted_at]));
+    const body = (item: RemoteComment) => (item.body || '').trim().slice(0, 1500);
+    const by = (item: RemoteComment) => '@' + item.user!.login;
+    return [
+      ...reviews.filter((review) => heard(review) && review.submitted_at && (review.state === 'CHANGES_REQUESTED' || (review.state === 'COMMENTED' && body(review))))
+        .map((review) => ({ at: review.submitted_at!, text: `Review by ${by(review)}${review.state === 'CHANGES_REQUESTED' ? ' (changes requested)' : ''}:\n${body(review) || '(no text)'}` })),
+      ...lines.filter((line) => heard(line) && body(line)).map((line) => ({
+        at: sent.get(line.pull_request_review_id ?? undefined) ?? line.created_at ?? '',
+        text: `Comment by ${by(line)} on ${line.path || '?'}${(line.line ?? line.original_line) ? ':' + (line.line ?? line.original_line) : ''}:\n${body(line)}`,
+      })),
+      ...discussion.filter((comment) => heard(comment) && body(comment)).map((comment) => ({ at: comment.created_at ?? '', text: `Comment by ${by(comment)}:\n${body(comment)}` })),
+    ].filter((comment) => comment.at > since).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   }
 
   async task(repo: LocalRepository, source: GitHubSource, signal: AbortSignal): Promise<{ context: string; revision?: string }> {

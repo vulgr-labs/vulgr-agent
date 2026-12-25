@@ -528,7 +528,8 @@ function setupIpcHandlers() {
     projects: () => getRecentProjects().slice(0, 20),
     lang: botLang,
     plan: async (prompt, signal, bot) => {
-      const cwd = getRecentProjects()[0] || os.homedir();
+      // It reads the code it plans for: its own first project, or the one last opened.
+      const cwd = bot.projects.find((path) => existsSync(path)) || getRecentProjects()[0] || os.homedir();
       // The bot's own CLI when it has one (the user's sign-in, run headless); otherwise its planner profile or the default.
       const profile = await subchats.profile(bot.agentProfileId || undefined, cwd, signal, bot.agent ? { agent: bot.agent, model: bot.model || 'default' } : undefined);
       const result = await executeAgentTurn({
@@ -543,7 +544,8 @@ function setupIpcHandlers() {
     git,
     openPull: (worktree, opts) => createPullRequest(worktree, opts),
     openExternal: (url) => { if (/^https:\/\/github\.com\//.test(url)) void shell.openExternal(url); },
-    pullState: async (cwd, number) => githubRepository().pullState(await localGitHubRepository(cwd), number),
+    pullState: async (cwd, number, before) => githubRepository().pullState(await localGitHubRepository(cwd), number, before),
+    pullFeedback: async (cwd, number, since) => githubRepository().pullFeedback(await localGitHubRepository(cwd), number, since, AbortSignal.timeout(30_000)),
     pullContext: async (cwd, number) => {
       const repo = await localGitHubRepository(cwd);
       return (await githubRepository().task(repo, { kind: 'pull', repository: repo.name, number }, AbortSignal.timeout(30_000))).context;
@@ -593,6 +595,12 @@ function setupIpcHandlers() {
   ipcMain.handle('bot:stop', (_, id: unknown, task: unknown) => botCall(() => one(id).stopTask(taskId(task))));
   ipcMain.handle('bot:pull', (_, id: unknown, task: unknown) => botCall(() => one(id).openPull(taskId(task))));
   ipcMain.handle('bot:merge', (_, id: unknown, task: unknown) => botCall(() => one(id).merge(taskId(task))));
+  ipcMain.handle('bot:review', (_, id: unknown, task: unknown) => botCall(() => one(id).answerReview(taskId(task))));
+  ipcMain.handle('bot:remember', (_, id: unknown, text: unknown) => botCall(() => one(id).remember(String(text ?? ''), 'user')));
+  ipcMain.handle('bot:forget', (_, id: unknown, note: unknown) => botCall(() => one(id).forget(String(note ?? ''), true)));
+  ipcMain.handle('bot:routine', (_, id: unknown, routine: unknown, enabled: unknown) => botCall(() => one(id).setRoutine(String(routine ?? ''), enabled === true)));
+  ipcMain.handle('bot:routine-run', (_, id: unknown, routine: unknown) => botCall(() => one(id).runRoutine(String(routine ?? ''))));
+  ipcMain.handle('bot:routine-end', (_, id: unknown, routine: unknown) => botCall(() => one(id).endRoutine(String(routine ?? ''), true)));
   ipcMain.handle('bot:discard', (_, id: unknown, task: unknown) => botCall(() => one(id).discard(taskId(task))));
   // Bots: tasks sent from GitHub, Linear or Slack through the sync server, run here in the linked project.
   const botInbox = new BotInbox({
@@ -604,7 +612,7 @@ function setupIpcHandlers() {
     projectFor: (hookId) => configManager.getConfig().botProjects?.[hookId] ?? null,
     run: async (task, cwd) => {
       const provider = task.provider === 'github' ? 'GitHub' : task.provider === 'linear' ? 'Linear' : 'Slack';
-      const result = await bots!.primary().runExternal({
+      const result = await bots!.forProject(cwd).runExternal({
         cwd, title: task.title.slice(0, 100),
         origin: provider + (task.repository ? ' · ' + task.repository : '') + (task.author ? ' · ' + task.author : ''),
         prompt: [
@@ -639,7 +647,7 @@ function setupIpcHandlers() {
     }),
     approve: (requestId, allow) => approvalBroker.respondElsewhere(requestId, allow),
     task: (cwd, text) => {
-      void bots!.primary().runExternal({ cwd, title: text.split('\n')[0].slice(0, 80), prompt: text, origin: app.getLocale().startsWith('tr') ? 'Telefon' : 'Phone' });
+      void bots!.forProject(cwd).runExternal({ cwd, title: text.split('\n')[0].slice(0, 80), prompt: text, origin: app.getLocale().startsWith('tr') ? 'Telefon' : 'Phone' });
     },
     // A phone paired with this account can start runs and answer approvals here: say so when one appears.
     phoneAdded: () => {

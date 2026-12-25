@@ -47,6 +47,8 @@ export function subchatError(error: unknown, tr: boolean): string {
     'bot-task-busy': ['Görev hâlâ çalışıyor.', 'The task is still running.'],
     'bot-task-closed': ['Bu görev kapandı.', 'This task is closed.'],
     'bot-task-missing': ['Görev bulunamadı.', 'The task could not be found.'],
+    'bot-routine-limit': ['Bir botun en fazla 10 rutini olabilir. Birini silip yeniden iste.', 'A bot can have at most 10 routines. Delete one and ask again.'],
+    'bot-routine-missing': ['Rutin bulunamadı.', 'The routine could not be found.'],
     'bot-missing': ['Bot bulunamadı.', 'The bot could not be found.'],
     'bot-limit': ['En fazla 12 bot oluşturabilirsin.', 'You can have at most 12 bots.'],
     'bot-task-not-ready': ['Görev henüz bitmedi ya da worktree’si yok.', 'The task hasn’t finished or has no worktree.'],

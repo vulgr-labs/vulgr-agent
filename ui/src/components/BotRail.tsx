@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { MessageSquare, Pencil, Plus } from 'lucide-react';
+import { AlarmClock, MessageSquare, Pencil, Plus } from 'lucide-react';
 import { needsUser, type BotTask } from '../../../src/engine/bot.js';
 import { agentLabel } from '../../../src/types/agents.js';
 import { BotAvatar } from './BotAvatar.js';
-import { botRunning, botWaiting, statusIcon, statusText, type BotView } from './BotChat.js';
+import { botRunning, botWaiting, nextRoutine, statusIcon, statusText, whenNext, type BotView } from './BotChat.js';
 import { faceTint } from './botFaces.js';
 import { useContextMenu } from './FloatingMenu.js';
 import { since, took, useNow } from './RepositoryParts.js';
@@ -51,6 +51,7 @@ function BotCard({ bot, tr }: { bot: BotView; tr: boolean }) {
   const state = doing(bot, tr);
   const tasks = inOrder(bot.tasks);
   const more = tasks.length - LISTED;
+  const routine = nextRoutine(bot.routines);
   return (
     <>
       <div className="flex items-center gap-3 px-3.5 pb-3 pt-3.5" style={{ background: `radial-gradient(130% 120% at 0% 0%, color-mix(in srgb, ${faceTint(profile.avatar)} 20%, transparent), transparent 70%)` }}>
@@ -85,6 +86,12 @@ function BotCard({ bot, tr }: { bot: BotView; tr: boolean }) {
         <p className="px-3.5 pb-3.5 text-[12px] leading-[17px] text-zinc-500">
           {tr ? 'Henüz iş vermedin. Tıkla, ne yapacağını yaz.' : 'No work yet. Click and say what to do.'}
         </p>
+      )}
+      {routine && (
+        <div className="flex items-center gap-2.5 border-t border-fg/[0.07] px-3.5 py-2.5 text-[12px] text-zinc-400">
+          <AlarmClock size={13} className="flex-shrink-0" /><span className="min-w-0 flex-1 truncate">{routine.title}</span>
+          <span className="flex-shrink-0 text-zinc-500">{whenNext(routine, tr)}</span>
+        </div>
       )}
     </>
   );

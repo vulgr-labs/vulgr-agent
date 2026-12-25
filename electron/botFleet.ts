@@ -78,9 +78,14 @@ export class BotFleet {
     return bot;
   }
 
-  /** Where requests from GitHub, Linear, Slack and the phone go: the first bot. */
+  /** Where requests from GitHub, Linear, Slack and the phone go when no bot looks after the project: the first one. */
   primary(): BotManager {
     return this.bots.values().next().value as BotManager;
+  }
+
+  /** The bot that looks after a project, for a request about it from outside; the first one when none was given it. */
+  forProject(cwd: string): BotManager {
+    return [...this.bots.values()].find((bot) => bot.view().profile.projects.includes(cwd)) ?? this.primary();
   }
 
   create(profile: unknown): FleetBotView {

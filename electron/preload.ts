@@ -161,6 +161,13 @@ interface WarpApi {
   openBotPull: (botId: string, id: string) => Promise<void>;
   mergeBotTask: (botId: string, id: string) => Promise<void>;
   discardBotTask: (botId: string, id: string) => Promise<void>;
+  /** Hands a pull request's unanswered review comments to the task. */
+  answerBotReview: (botId: string, id: string) => Promise<void>;
+  addBotNote: (botId: string, text: string) => Promise<void>;
+  deleteBotNote: (botId: string, noteId: string) => Promise<void>;
+  setBotRoutine: (botId: string, routineId: string, enabled: boolean) => Promise<void>;
+  runBotRoutine: (botId: string, routineId: string) => Promise<void>;
+  deleteBotRoutine: (botId: string, routineId: string) => Promise<void>;
   onBotList: (callback: (bots: BotView[]) => void) => () => void;
   onBotState: (callback: (state: BotView) => void) => () => void;
   answerApproval: (requestId: string, allow: boolean) => Promise<void>;
@@ -554,6 +561,12 @@ const api: WarpApi = {
   openBotPull: (botId, id) => ipcRenderer.invoke('bot:pull', botId, id),
   mergeBotTask: (botId, id) => ipcRenderer.invoke('bot:merge', botId, id),
   discardBotTask: (botId, id) => ipcRenderer.invoke('bot:discard', botId, id),
+  answerBotReview: (botId, id) => ipcRenderer.invoke('bot:review', botId, id),
+  addBotNote: (botId, text) => ipcRenderer.invoke('bot:remember', botId, text),
+  deleteBotNote: (botId, noteId) => ipcRenderer.invoke('bot:forget', botId, noteId),
+  setBotRoutine: (botId, routineId, enabled) => ipcRenderer.invoke('bot:routine', botId, routineId, enabled),
+  runBotRoutine: (botId, routineId) => ipcRenderer.invoke('bot:routine-run', botId, routineId),
+  deleteBotRoutine: (botId, routineId) => ipcRenderer.invoke('bot:routine-end', botId, routineId),
   onBotList: (callback) => {
     const handler = (_: unknown, bots: BotView[]) => callback(bots);
     ipcRenderer.on('bot:list', handler);

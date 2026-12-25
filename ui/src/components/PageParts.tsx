@@ -55,5 +55,9 @@ export const CopyField: React.FC<{ value: string; label: string }> = ({ value, l
   </div>
 );
 
+/** A one-line field in the app's own typeface; FlowInput is the monospace one, for paths, URLs and keys. */
+export const inputClass =
+  'h-8 w-full rounded-[8px] border border-zinc-800 bg-base-app px-2.5 text-[13px] text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 focus:border-zinc-600';
+
 export const textareaClass =
   'w-full rounded-[8px] border border-zinc-800 bg-base-app px-2.5 py-2 text-[12px] leading-relaxed text-zinc-100 outline-none transition-colors placeholder:text-zinc-600 focus:border-zinc-600';
