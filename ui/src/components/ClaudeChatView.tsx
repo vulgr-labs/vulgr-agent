@@ -86,13 +86,12 @@ import {
   agentTint,
   mixA,
   type TaskChipState,
-  SessionCollabPanel,
-  TeamArea,
   freeLimitText,
   useSessionEventFeed,
   type CollabEvent,
   type CollabState,
 } from './micro/TeamStage.js';
+import { TeamWork, type TeamAgent, type TeamSeat } from './TeamWork.js';
 import { toast } from 'sonner';
 import { ChatInput } from './ChatInput.js';
 import { useContextMenu } from './FloatingMenu.js';
@@ -136,6 +135,8 @@ export type { ChatAgentId };
 interface ClaudeChatViewProps {
   /** The chat panel is on screen. The sidebar always is, and chats go on working without the panel. */
   isOpen: boolean;
+  /** Something else fills the window (the welcome), so what moves behind the chat can rest. */
+  covered?: boolean;
   /** Brings the chat panel into view, for a chat picked in the sidebar. */
   onOpen: () => void;
   /** The open bot's conversation, shown in the chat panel in place of the current chat. */
@@ -3059,6 +3060,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   onBotDelete,
   onBotOpenChange,
   isOpen,
+  covered,
   onOpen,
   onClose,
   sidebarOpen,
@@ -4610,6 +4612,35 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     });
   }, []);
 
+  /** The agents that get the next message: the whole team, or the one picked. */
+  const workingAgents = mode === 'team' ? team : [agent];
+  /** Two or more work as a team; one alone works as before. */
+  const putToWork = (next: ChatAgentId[]) => {
+    if (!next.length || next.length > MAX_SEATS) return;
+    if (next.length === 1) {
+      setAgent(next[0]);
+      setMode('solo');
+      return;
+    }
+    setTeam(next);
+    setMode('team');
+  };
+  const teamAgents = useMemo<TeamAgent[]>(() => AGENTS.map(({ id, label }) => ({ id, label, installed: available[id] !== false })), [available]);
+  const teamPlaces = useMemo<TeamSeat[]>(() => {
+    const seats = teamSeats(mode === 'team' ? team : [agent]);
+    const roles = resolveTeamRoles(seats, roleBySeat);
+    return seats.map((seat, i) => ({ key: seat.key, agent: seat.agent, label: agentLabel(seat.agent), role: roles[i] }));
+  }, [mode, team, agent, roleBySeat]);
+  const pickRole = (key: string, role: string) => {
+    setRoleBySeat((prev) => {
+      const next = { ...prev, [key]: role };
+      try {
+        localStorage.setItem('vulgr.chatRoleBySeat', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const liveTeam = useMemo(
     () => (running && mode === 'team' ? Array.from(new Set(team as string[])) : undefined),
     [running, mode, team]
@@ -4621,7 +4652,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   const canAttach = !isTeamViewer;
   const empty = state.messages.length === 0;
   /** Something lies over the chat, so what moves behind it can rest. */
-  const chatCovered = changesOpen || filesOpen || !!(botOpen && bot);
+  const chatCovered = !!covered || changesOpen || filesOpen || !!(botOpen && bot);
   // This folder's chats first, then the rest.
   const recentChats = useMemo(
     () => [...chats.filter((c) => c.cwd === chatCwd), ...chats.filter((c) => c.cwd !== chatCwd)].slice(0, 5),
@@ -4661,10 +4692,41 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       : 'Thinking';
 
   const teamTalkTyped = !!collab.sessionId && isTeamTalk(input.trim(), attachments.length > 0);
+  /** Who works in this chat. It lives in the message box, whichever one is shown. */
+  const teamWork = (peopleOnly = false, className?: string) => (
+    <TeamWork
+      tr={isTr}
+      open={teamOpen}
+      onOpenChange={onTeamOpenChange}
+      collab={collab}
+      cwd={chatCwd}
+      agents={teamAgents}
+      seats={teamPlaces}
+      maxSeats={teamMaxSeats}
+      roles={ROLE_PRESETS}
+      running={running}
+      covered={mentionQuery !== null || commandQuery !== null}
+      peopleOnly={peopleOnly}
+      className={className}
+      onAdd={(id) => putToWork([...workingAgents, id])}
+      onRemove={(index) => putToWork(workingAgents.filter((_, i) => i !== index))}
+      onRole={pickRole}
+    />
+  );
+  const readOnlyNote = (
+    <div data-team-anchor className="flex items-center justify-center gap-2 py-2 text-[12px] text-zinc-500">
+      {teamWork(true)}
+      {c.readOnly}
+    </div>
+  );
   const placeholder = running
     ? isTr
       ? 'Ajan çalışıyor…'
       : 'Agent is working…'
+    : teamOpen && mode === 'team'
+    ? isTr
+      ? 'Ekip ne yapsın?'
+      : 'What should the team do?'
     : empty
     ? isTr
       ? 'Bugün sana nasıl yardımcı olabilirim?'
@@ -4687,7 +4749,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   /** The chat's less used switches, at the top of the header's three-dot menu. */
   const menuItems: MenuItem[] = [
     ...(sidebarOpen ? [] : [{ icon: <SquarePen size={14} />, label: isTr ? 'Yeni sohbet' : 'New chat', run: handleNewChat }]),
-    { icon: <Users size={14} />, label: c.open, run: () => onTeamOpenChange(!teamOpen), checked: teamOpen || !!collab.sessionId },
     ...(empty
       ? []
       : [
@@ -5001,6 +5062,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
               <ChatAttachmentPicker addFiles={addFiles} isTr={isTr} iconSize={17}
                 className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--chat-ink)] hover:bg-fg/[0.06] focus-within:ring-1" />
             )}
+            {teamWork()}
           </div>
           <div className="flex items-center gap-0.5 flex-shrink-0">
             <button
@@ -5076,15 +5138,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
               onAddSeat={addTeamSeat}
               onRemoveSeat={removeTeamSeat}
               onSelectModel={(key, id) => setModelByAgent((prev) => ({ ...prev, [key]: id }))}
-              onSelectRole={(key, role) => {
-                setRoleBySeat((prev) => {
-                  const next = { ...prev, [key]: role };
-                  try {
-                    localStorage.setItem('vulgr.chatRoleBySeat', JSON.stringify(next));
-                  } catch {}
-                  return next;
-                });
-              }}
+              onSelectRole={pickRole}
               onToggleFast={() => setTeamFast((v) => !v)}
               maxSeats={teamMaxSeats}
               isTr={isTr}
@@ -5316,7 +5370,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         )}
         <ChatFileScope cwd={chatCwd || cwd} isTr={isTr}>
         <ParallelSessionChat key={collab.sessionId ?? 'local'} sessionId={collab.mode === 'session-branch' ? collab.sessionId : null}
-          role={collab.role} login={collab.login} participants={collab.participants} cwd={chatCwd || cwd || ''} isTr={isTr}
+          role={collab.role} login={collab.login} participants={collab.participants} cwd={chatCwd || cwd || ''} isTr={isTr} teamWork={teamWork(true)}
           approvals={approvals.map((req) => (
             <ApprovalCard key={req.requestId} req={req} onAnswer={(allow) => answerApproval(req, allow)} isTr={isTr} noAlways />
           ))}>
@@ -5324,7 +5378,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6">
             <div className="w-full max-w-[680px] -mt-12">
               <ChatGreeting isTr={isTr} />
-              {isTeamViewer ? <div className="text-center text-[12px] text-zinc-500 py-3">{c.readOnly}</div> : composer}
+              {isTeamViewer ? readOnlyNote : composer}
               {!sidebarOpen && recentChats.length > 0 && (
                 <div data-calm className="mt-6">
                   <div className="px-2 mb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
@@ -5370,7 +5424,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             )}
             <div className="px-5 pb-2.5 pt-1">
               <div className="max-w-[760px] mx-auto w-full">
-                {isTeamViewer ? <div className="text-center text-[12px] text-zinc-500 py-3">{c.readOnly}</div> : composer}
+                {isTeamViewer ? readOnlyNote : composer}
               </div>
             </div>
           </div>
@@ -5380,20 +5434,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         </div>
         </div>
 
-          {teamOpen && (
-            <aside aria-label={c.open} className="flex w-80 max-w-[65%] shrink-0 flex-col border-l border-line bg-shell" style={NO_DRAG}>
-              <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-                <h2 className="text-[13px] font-medium text-zinc-200">{c.panelTitle}</h2>
-                <button type="button" className={iconBtn()} onClick={() => onTeamOpenChange(false)} aria-label={t.common.close} title={t.common.close}>
-                  <X size={14} />
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                <SessionCollabPanel collab={collab} cwd={chatCwd} showChat={false} />
-                <TeamArea collab={collab} />
-              </div>
-            </aside>
-          )}
         </div>
       </div>
       </div>}

@@ -2219,6 +2219,7 @@ export const App: React.FC = () => {
           onBotDelete={deleteBot}
           onBotOpenChange={(open) => { if (!open) setBotOpenId(null); }}
           isOpen={chatShown}
+          covered={onboardingOpen}
           onOpen={() => openPanel('chat')}
           onClose={splitView ? () => closePanel('chat') : undefined}
           sidebarOpen={sidebarOpen}

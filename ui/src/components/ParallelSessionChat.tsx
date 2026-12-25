@@ -101,7 +101,7 @@ function RunActivity({ run, isTr, sessionId, panelId }: {
 }
 
 
-export function ParallelSessionChat({ sessionId, role, login, participants, cwd, isTr, approvals, children }: {
+export function ParallelSessionChat({ sessionId, role, login, participants, cwd, isTr, approvals, teamWork, children }: {
   sessionId: string | null;
   role: CollabRole | null;
   login: string | null;
@@ -109,6 +109,8 @@ export function ParallelSessionChat({ sessionId, role, login, participants, cwd,
   cwd: string;
   isTr: boolean;
   approvals: ReactNode;
+  /** Who is in the session, as a button for the message box. */
+  teamWork?: ReactNode;
   children: ReactNode;
 }) {
   const api = window.warpApi;
@@ -819,7 +821,7 @@ export function ParallelSessionChat({ sessionId, role, login, participants, cwd,
             <div className="mx-auto max-w-[760px]">
               {approvals}
               {offline && <div className="mb-2 text-[12px] text-zinc-400">{tr('Bağlantı yeniden kuruluyor…', 'Reconnecting…')}</div>}
-              {role === 'viewer' ? <div className="py-2 text-center text-[12px] text-zinc-400">{tr('Salt okunur oturum', 'Read-only session')}</div> : (
+              {role === 'viewer' ? <div data-team-anchor className="flex items-center justify-center gap-2 py-2 text-[12px] text-zinc-400">{teamWork}{tr('Salt okunur oturum', 'Read-only session')}</div> : (
                 <form className="chat-composer relative rounded-2xl border border-[var(--composer-border)] bg-[var(--composer-bg)] p-2.5 focus-within:border-[var(--composer-focus-border)]"
                   onSubmit={(event) => { event.preventDefault(); void send(); }}>
                   {setupOpen && <div className="mb-2 rounded-lg border border-line px-3 pb-3">{localSettings}</div>}
@@ -875,6 +877,7 @@ export function ParallelSessionChat({ sessionId, role, login, participants, cwd,
                   <div className="flex items-center justify-between gap-2 pt-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <ChatAttachmentPicker className={`${button} inline-flex cursor-pointer items-center focus-within:ring-1`} addFiles={addFiles} isTr={isTr} iconSize={14} />
+                      {teamWork}
                       {(role === 'host' || role === 'editor') && <button type="button" className={`${button} inline-flex items-center gap-1.5`}
                         aria-expanded={setupOpen} onClick={() => setSetupOpen((open) => !open)}>
                         {connected ? <Settings2 size={13} /> : <Plug size={13} />}{tr('Ajanlar', 'Agents')}
