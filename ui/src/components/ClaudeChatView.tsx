@@ -87,6 +87,8 @@ import { toast } from 'sonner';
 import { useDictation } from '../hooks/useDictation.js';
 import { ChatInput } from './ChatInput.js';
 import { BotChat, type BotView } from './BotChat.js';
+import { PracticeOffer } from './PracticeOffer.js';
+import type { ChatAgentStatus } from './PracticePanel.js';
 import { mentionedRequest } from '../../../src/engine/bot.js';
 import type { BotNav } from './SidebarParts.js';
 import { ChatContent, ChatFileScope, ChatText } from './ChatContent.js';
@@ -161,6 +163,10 @@ interface ClaudeChatViewProps {
   onOpenProfile?: () => void;
   teamOpen: boolean;
   onTeamOpenChange: (open: boolean) => void;
+  /** What this view's agents are doing, for the Practice panel. */
+  onActivityChange?: (activity: ChatAgentStatus) => void;
+  /** Set while Practice can be offered to someone waiting for an agent. */
+  onOpenPractice?: () => void;
 }
 
 interface AgentInfo {
@@ -3200,6 +3206,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   onOpenProfile,
   teamOpen,
   onTeamOpenChange,
+  onActivityChange,
+  onOpenPractice,
 }) => {
   const { t, lang } = useI18n();
   const c = t.squad.collab;
@@ -3349,6 +3357,12 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
   const [runningChatIds, setRunningChatIds] = useState<Set<string>>(new Set());
   const runIdToChatIdRef = useRef<Map<string, string>>(new Map());
+  const anyRunning = runningChatIds.size > 0;
+  const anyWaiting = approvals.length > 0;
+  const lastFailed = runOutcome?.status === 'error';
+  useEffect(() => {
+    onActivityChange?.({ running: anyRunning, waiting: anyWaiting, failed: lastFailed });
+  }, [onActivityChange, anyRunning, anyWaiting, lastFailed]);
   const sessionsRef = useRef<Map<string, {
     id: string;
     state: ChatReducerState;
@@ -5274,6 +5288,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
                     <RunStatus running={running} outcome={runOutcome?.status} label={runLabel} isTr={isTr} />
                   </div>
                 )}
+                {running && onOpenPractice && <PracticeOffer onOpen={onOpenPractice} />}
               </div>
             </div>
             {showScrollBottom && (

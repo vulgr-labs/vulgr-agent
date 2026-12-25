@@ -72,6 +72,7 @@ Pro is $15 a month or $150 a year. Session limits are enforced by Vulgr's sync s
 - **Review and ship**: file editor, diff review, commit, push and pull requests without leaving the app.
 - **Sessions**: tabs name themselves after the work done in them, group, and come back on the next launch.
 - **Work from GitHub and Linear**: hand an issue, a failing CI run, or a pull request's review comments to an agent working in its own worktree.
+- **Practice**: while an agent works, solve a short problem in your project's language, or answer questions about its architecture that an agent writes from your code. What you miss comes back sooner.
 - **Automations**: prompts that run daily, every few hours, when a pull request opens or when CI fails.
 - **Bots**: ask Vulgr with `@vulgr` on GitHub or Linear, or `/vulgr` in Slack; the agent runs on your computer (Pro).
 - **Phone**: answer agents' approvals, follow runs and send tasks from your phone (Pro).

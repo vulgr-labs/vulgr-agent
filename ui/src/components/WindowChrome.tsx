@@ -9,6 +9,7 @@ import {
   Minus,
   MoreHorizontal,
   Package,
+  Puzzle,
   Rows2,
   Search,
   Sliders,
@@ -124,6 +125,50 @@ export const SidebarChromeRow: React.FC<{
   );
 };
 
+/** Minimize, maximize and close, for the header at the window's top right. macOS has its traffic lights instead. */
+export const WindowControls: React.FC = () => {
+  const { t } = useI18n();
+  const [isMaximized, setIsMaximized] = useState(false);
+  const hasWindowControls = typeof window !== 'undefined' && !isMacWindow() && !!window.warpApi?.windowMinimize;
+
+  useEffect(() => {
+    if (!window.warpApi?.windowIsMaximized) return;
+    window.warpApi.windowIsMaximized().then(setIsMaximized).catch(() => {});
+    const unsubscribe = window.warpApi.onWindowMaximizedChanged?.(setIsMaximized);
+    return () => unsubscribe?.();
+  }, []);
+
+  if (!hasWindowControls) return null;
+  return (
+    <div className="flex items-center h-10 -mr-2 ml-1">
+      <button
+        type="button"
+        onClick={() => window.warpApi.windowMinimize()}
+        className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
+        title={t.topbar.minimize}
+      >
+        <Minus size={13} />
+      </button>
+      <button
+        type="button"
+        onClick={() => window.warpApi.windowMaximizeToggle()}
+        className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
+        title={isMaximized ? t.topbar.restore : t.topbar.maximize}
+      >
+        {isMaximized ? <Copy size={11} className="rotate-90" /> : <Square size={11} />}
+      </button>
+      <button
+        type="button"
+        onClick={() => window.warpApi.windowClose()}
+        className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-red-600 hover:text-white transition-colors"
+        title={t.topbar.close}
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
+};
+
 export interface ChromeToolsProps {
   onOpenPalette: () => void;
   /** Only in the terminal view: adds a pane to the right ('h') or below ('v'). */
@@ -147,6 +192,9 @@ export interface ChromeToolsProps {
   /** Opens the release notes; `whatsNewUnseen` marks the menu while there are new ones. */
   onOpenWhatsNew?: () => void;
   whatsNewUnseen?: boolean;
+  onOpenPractice?: () => void;
+  /** Set while a panel to the right of this header has the window's corner. */
+  hideWindowControls?: boolean;
 }
 
 /** The end of the main header: search, changes, a menu for the rest, and the window controls off macOS. */
@@ -169,19 +217,12 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onOpenGuide,
   onOpenWhatsNew,
   whatsNewUnseen,
+  onOpenPractice,
+  hideWindowControls,
 }) => {
   const { t, lang } = useI18n();
   const keymap = useShortcuts();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [isMaximized, setIsMaximized] = useState(false);
-  const hasWindowControls = typeof window !== 'undefined' && !isMacWindow() && !!window.warpApi?.windowMinimize;
-
-  useEffect(() => {
-    if (!window.warpApi?.windowIsMaximized) return;
-    window.warpApi.windowIsMaximized().then(setIsMaximized).catch(() => {});
-    const unsubscribe = window.warpApi.onWindowMaximizedChanged?.(setIsMaximized);
-    return () => unsubscribe?.();
-  }, []);
 
   // Search and the worktrees live in this menu too, so the header keeps only a few buttons.
   const more: Array<{ icon: React.ReactNode; label: string; hint: string; combo?: string; run: () => void; fresh?: boolean; alert?: boolean }> = [
@@ -225,6 +266,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
     ...(onOpenRepository
       ? [{ icon: <Workflow size={13} />, label: lang === 'tr' ? 'Depo' : 'Repository', hint: lang === 'tr' ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: onOpenRepository }]
       : []),
+    ...(onOpenPractice ? [{ icon: <Puzzle size={13} />, label: t.practice.title, hint: t.practice.openHint, run: onOpenPractice }] : []),
     { icon: <FileDown size={13} />, label: t.topbar.report, hint: t.topbar.reportHint, run: onOpenReport },
     { icon: <CircleHelp size={13} />, label: t.topbar.help, hint: t.topbar.helpHint, run: onOpenGuide },
   ];
@@ -296,34 +338,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
           </>
         )}
       </div>
-      {hasWindowControls && (
-        <div className="flex items-center h-10 -mr-2 ml-1">
-          <button
-            type="button"
-            onClick={() => window.warpApi.windowMinimize()}
-            className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
-            title={t.topbar.minimize}
-          >
-            <Minus size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={() => window.warpApi.windowMaximizeToggle()}
-            className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
-            title={isMaximized ? t.topbar.restore : t.topbar.maximize}
-          >
-            {isMaximized ? <Copy size={11} className="rotate-90" /> : <Square size={11} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.warpApi.windowClose()}
-            className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-red-600 hover:text-white transition-colors"
-            title={t.topbar.close}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {!hideWindowControls && <WindowControls />}
     </div>
   );
 };

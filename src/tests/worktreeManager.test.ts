@@ -1,6 +1,8 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorktreeManager, type SandboxSession } from '../git/worktreeManager.js';
 import { GitUtils } from '../git/gitUtils.js';
@@ -83,5 +85,31 @@ describe('WorktreeManager Suite', () => {
     const result = await manager.pruneOrphanedSandboxes();
     assert.deepEqual(result.errors, []);
     assert.equal(readFileSync(file, 'utf-8'), 'work in progress');
+  });
+
+  it('creates a sandbox off any branch, in a repository without a master branch', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'vulgr-detached-'));
+    const run = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf-8' }).trim();
+    try {
+      run(repo, 'init', '-q', '-b', 'main');
+      writeFileSync(join(repo, 'a.txt'), 'one\n');
+      run(repo, 'add', '-A');
+      run(repo, 'commit', '-q', '-m', 'first');
+      run(repo, 'checkout', '-q', '--detach');
+
+      const detached = new WorktreeManager(repo);
+      const sandbox = await detached.createSandbox('detached');
+      assert.equal(sandbox.baseBranch, run(repo, 'rev-parse', 'HEAD'));
+
+      // Work committed in the sandbox still shows against that base.
+      writeFileSync(join(sandbox.worktreePath, 'b.txt'), 'two\n');
+      run(sandbox.worktreePath, 'add', '-A');
+      run(sandbox.worktreePath, 'commit', '-q', '-m', 'second');
+      const diff = await detached.getSandboxDiff(sandbox.worktreePath, sandbox.baseBranch);
+      assert.ok(diff.filesChanged.includes('b.txt'));
+    } finally {
+      rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
   });
 });
