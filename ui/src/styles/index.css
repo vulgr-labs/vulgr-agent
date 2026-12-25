@@ -276,6 +276,11 @@
   --composer-ultra-tint: color-mix(in srgb, var(--composer-accent) 9%, #ffffff);
 }
 
+/* An empty chat's greeting, set in the system's reading serif. */
+.chat-greeting {
+  font-family: ui-serif, "New York", Charter, Georgia, Cambria, serif;
+}
+
 /* Thin scrollbars that blend into either theme (xterm keeps its own). */
 ::-webkit-scrollbar {
   width: 8px;

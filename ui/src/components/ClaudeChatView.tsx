@@ -46,7 +46,7 @@ import {
 } from 'lucide-react';
 import { CustomEndpointsModal } from './CustomEndpointsModal.js';
 import { CHROME_ROW, ChromeLead, DRAG, NO_DRAG, SidebarChromeRow, TerminalGlyph } from './WindowChrome.js';
-import { VulgrBrand } from './VulgrMark.js';
+import { ChatGreeting } from './ChatGreeting.js';
 import { SidebarUser } from './SidebarUser.js';
 import { ReviewView } from './ReviewView.js';
 import { BotsSection, NavRow, SearchRow, SIDEBAR_WIDTH } from './SidebarParts.js';
@@ -61,6 +61,9 @@ import { ThinkingMark, ShimmerLabel } from './micro/ThinkingMark.js';
 import { SendGlyph, ListeningBars } from './micro/PromptBarParts.js';
 import { ToastStack, useToastStack } from './micro/ToastStack.js';
 import { EffortSlider } from './micro/EffortSlider.js';
+import { OctopusBackdrop } from './micro/OctopusBackdrop.js';
+import { Snowfall } from './micro/Snowfall.js';
+import { useAmbience } from '../ambience.js';
 import { FireCanvas } from './micro/FireCanvas.js';
 import { effortAccent, effortRgba, mixEffortColor, isTopEffort, effortVisualState } from '../utils/effortVisuals.js';
 import {
@@ -3192,6 +3195,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   onTeamOpenChange,
 }) => {
   const { t, lang } = useI18n();
+  const { snow, octopus, octopusColor } = useAmbience();
   const c = t.squad.collab;
   const isTr = lang === 'tr';
   const api = (window as any).warpApi;
@@ -4540,6 +4544,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   const fileCount = useMemo(() => countDiffFiles(diff), [diff]);
   const canAttach = !isTeamViewer;
   const empty = state.messages.length === 0;
+  const chatCovered = changesOpen || filesOpen || !!(botOpen && bot);
   // This folder's chats first, then the rest.
   const recentChats = useMemo(
     () => [...chats.filter((c) => c.cwd === chatCwd), ...chats.filter((c) => c.cwd !== chatCwd)].slice(0, 5),
@@ -5163,6 +5168,9 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         </div>
 
         <div className="flex flex-1 min-h-0">
+        <div className="relative flex flex-1 min-w-0 min-h-0">
+        {octopus && empty && <OctopusBackdrop color={octopusColor} paused={chatCovered} />}
+        {snow && <Snowfall quiet={!empty} paused={chatCovered} />}
         <div className="relative flex flex-1 min-w-0 min-h-0 flex-col">
         {!collab.joined && changesOpen && (
           <div className="absolute inset-0 z-20">
@@ -5215,16 +5223,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         {empty ? (
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6">
             <div className="w-full max-w-[680px] -mt-12">
-              <h2 className="sr-only">
-                {mode === 'team'
-                  ? isTr
-                    ? 'Ajanlar birlikte çalışsın'
-                    : 'Let the agents work together'
-                  : isTr
-                  ? 'Ne yapalım?'
-                  : 'What are we doing?'}
-              </h2>
-              <VulgrBrand className="mb-8 ml-1" />
+              <ChatGreeting isTr={isTr} />
               <div className="chat-empty-chips w-fit flex items-center gap-4 mb-2.5 ml-1">
                 {!collab.joined && folderMenu}
                 {branch && (
@@ -5286,6 +5285,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         )}
         </ParallelSessionChat>
         </ChatFileScope>
+        </div>
         </div>
 
           {teamOpen && (

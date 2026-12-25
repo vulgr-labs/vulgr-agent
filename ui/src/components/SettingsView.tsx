@@ -41,6 +41,7 @@ import { TeamSettingsSection } from '@vulgr/team-ui';
 import { CHROME_ROW, DRAG, NO_DRAG, isMacWindow } from './WindowChrome.js';
 import { openWhatsNew } from '../whatsNew.js';
 import { useProfile } from '../profile.js';
+import { OCTOPUS_COLORS, setAmbience, useAmbience } from '../ambience.js';
 import { ThemeEditor } from './ThemeEditor.js';
 import { setTerminalPrefs, terminalPrefsFrom } from '../terminalPrefs.js';
 import { SHORTCUT_DEFAULTS, SHORTCUT_IDS, keymapFrom, setKeymap, type ShortcutId } from '../shortcuts.js';
@@ -1003,6 +1004,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
                     </Row>
                   </Group>
                 )}
+                {show('themes') && !(editingTheme && !query) && <AmbienceSettings isTr={lang === 'tr'} />}
                 {show('themes') && !(editingTheme && !query) && <BackdropSettings isTr={lang === 'tr'} />}
 
                 {show('agents') && (
@@ -1317,6 +1319,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
         onClose={() => setEndpointsModalOpen(false)}
       />
     </div>
+  );
+};
+
+/** Settings → Themes: what moves behind the AI chat, and the octopuses' colour. */
+const AmbienceSettings: React.FC<{ isTr: boolean }> = ({ isTr }) => {
+  const { snow, octopus, octopusColor } = useAmbience();
+  const isChosen = (color: string) => color.toLowerCase() === octopusColor.toLowerCase();
+  const ownColor = !OCTOPUS_COLORS.some(isChosen);
+  const ring = (color: string) => `0 0 0 2px var(--base-app), 0 0 0 3px ${color}`;
+  return (
+    <Group title={isTr ? 'Sohbet animasyonları' : 'Chat animations'}>
+      <Row label={isTr ? 'Kar' : 'Snow'} hint={isTr ? 'Sohbette kar yağar, mesaj kutusunun üstünde birikir.' : 'Falls in the chat and settles on the message box.'}>
+        <div className="flex justify-end">
+          <Switch checked={snow} onCheckedChange={(checked) => setAmbience({ snow: checked })} aria-label={isTr ? 'Kar' : 'Snow'} />
+        </div>
+      </Row>
+      <Row label={isTr ? 'Ahtapotlar' : 'Octopuses'} hint={isTr ? 'Boş sohbetin arkasında yüzerler.' : 'Swim behind an empty chat.'}>
+        <div className="flex justify-end">
+          <Switch checked={octopus} onCheckedChange={(checked) => setAmbience({ octopus: checked })} aria-label={isTr ? 'Ahtapotlar' : 'Octopuses'} />
+        </div>
+      </Row>
+      {octopus && (
+        <Row label={isTr ? 'Ahtapot rengi' : 'Octopus color'} hint={isTr ? 'İlki Vulgr kırmızısı, sondaki kendi rengin.' : 'The first is Vulgr red, the last a color of your own.'}>
+          <div className="flex items-center justify-end gap-2">
+            {OCTOPUS_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => setAmbience({ octopusColor: color })}
+                aria-label={color}
+                aria-pressed={isChosen(color)}
+                className="size-5 rounded-full"
+                style={{ background: color, boxShadow: isChosen(color) ? ring(color) : undefined }}
+              />
+            ))}
+            <label
+              className="relative size-5 cursor-pointer overflow-hidden rounded-full"
+              style={{
+                background: ownColor ? octopusColor : 'conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #d946ef, #ef4444)',
+                boxShadow: ownColor ? ring(octopusColor) : undefined,
+              }}
+              title={isTr ? 'Kendi rengin' : 'Your own color'}
+            >
+              <input
+                type="color"
+                value={octopusColor}
+                onChange={(e) => setAmbience({ octopusColor: e.target.value })}
+                aria-label={isTr ? 'Kendi rengin' : 'Your own color'}
+                className="absolute inset-0 cursor-pointer opacity-0"
+              />
+            </label>
+          </div>
+        </Row>
+      )}
+    </Group>
   );
 };
 
