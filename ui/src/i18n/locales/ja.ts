@@ -771,6 +771,7 @@ export const ja: Messages = {
       title: '自分好みに',
       language: '言語',
       theme: 'テーマ',
+      octopus: 'タコ',
     },
     install: {
       title: 'エージェントをインストール',

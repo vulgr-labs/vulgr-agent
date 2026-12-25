@@ -771,6 +771,7 @@ export const zh: Messages = {
       title: '打造属于你的样子',
       language: '语言',
       theme: '主题',
+      octopus: '章鱼',
     },
     install: {
       title: '安装你的智能体',

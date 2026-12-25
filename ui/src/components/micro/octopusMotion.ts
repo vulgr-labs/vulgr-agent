@@ -54,6 +54,20 @@ export interface Waters {
   hidden?: { left: number; right: number; top: number; bottom: number };
 }
 
+/** One octopus on its own instead of the shoal: it swims up from below, keeps to a place, and can be sent off. */
+export interface Lead {
+  /** Where it keeps to, from -1 to 1 across and up the water in view. */
+  x: number;
+  y: number;
+  size: number;
+  /** Off it goes, up and out of sight. */
+  leaving?: boolean;
+  /** In its place from the start and not moving, for someone whose system asks for less motion. */
+  still?: boolean;
+}
+/** How near the viewer it stays. */
+const LEAD_DEPTH = 0.3;
+
 /** Whether something at this place would be mostly out of sight behind what covers the water. */
 const isHidden = (x: number, y: number, { hidden: h }: Waters) =>
   !!h && x > h.left - 0.3 && x < h.right + 0.3 && y > h.bottom - 0.6 && y < h.top + 0.4;
@@ -83,9 +97,12 @@ export class Octopus {
   private wave = 0;
   private readonly memory: Moment[] = [];
   private now = 0;
+  /** The place a lead keeps to. */
+  private post?: Vec;
+  private leaving = false;
 
-  constructor(private readonly random: () => number, waters: Waters, place: number, count: number) {
-    this.size = mix(0.36, 0.6, random());
+  constructor(private readonly random: () => number, waters: Waters, place: number, count: number, lead?: Lead) {
+    this.size = lead?.size ?? mix(0.36, 0.6, random());
     this.own = random() * 100;
     // Spread over the water to begin with, each heading its own way.
     this.at = [mix(-1, 1, (place + 0.2 + 0.6 * random()) / count) * waters.x, mix(-0.85, 0.85, random()) * waters.y, mix(-1.8, 0.5, random())];
@@ -94,6 +111,46 @@ export class Octopus {
     this.stroke = random();
     this.moodFor = 3 + random() * 10;
     this.time = random() * 50;
+    if (lead) {
+      // Out of sight below and on its way up, or already hanging in its place.
+      this.heading = [0, 1, 0];
+      this.going = this.wants = lead.still ? 0 : 1;
+      this.follow(lead, waters);
+      this.at = lead.still ? [...this.post!] : [this.post![0], -waters.y - 1.9 * this.size, LEAD_DEPTH];
+    }
+  }
+
+  /** Takes a lead's orders: a new place to keep to, or to leave. */
+  follow({ x, y, leaving = false, still }: Lead, waters: Waters) {
+    const post: Vec = [x * waters.x, y * waters.y, LEAD_DEPTH];
+    if (this.post && Math.hypot(post[0] - this.post[0], post[1] - this.post[1]) > 0.3) this.wants = 1;
+    this.post = post;
+    if (still) this.at = [...post];
+    if (leaving && !this.leaving) {
+      // One strong stroke, right now.
+      this.stroke = 0;
+      this.pause = 0;
+      this.going = 1;
+    }
+    this.leaving = leaving;
+  }
+
+  /** What a lead does instead of picking goals and moods of its own; returns how much harder it swims. */
+  private keepToPost(post: Vec): number {
+    const { at, velocity: v } = this;
+    this.goal = this.leaving ? [at[0], at[1] + 10, at[2]] : post;
+    this.goalFor = this.moodFor = 1;
+    if (this.leaving) {
+      this.wants = 1;
+      return 4.5;
+    }
+    const far = Math.hypot(post[0] - at[0], post[1] - at[1]);
+    if (far < 0.6) this.wants = 0;
+    else if (far > 2.2) this.wants = 1;
+    // The water carries it there too and holds it, so it settles without having to turn around.
+    for (let k = 0; k < 3; k++) v[k] += ((post[k] - at[k]) * 0.9 - v[k] * 0.9) * STEP;
+    // It swims as hard as it still has to rise.
+    return clamp(0.35 + 0.45 * (post[1] - at[1]), 0.1, 1.7);
   }
 
   /** The body's axes now: y runs to the tip of the mantle, z out of the side the eyes are on. */
@@ -121,9 +178,10 @@ export class Octopus {
     this.time += STEP;
     this.goalFor -= STEP;
     this.moodFor -= STEP;
-    const { at, velocity: v } = this;
+    const { at, velocity: v, post } = this;
+    const effort = post ? this.keepToPost(post) : 1;
     const away: Vec = [this.goal[0] - at[0], this.goal[1] - at[1], this.goal[2] - at[2]];
-    if (this.goalFor <= 0 || Math.hypot(away[0], away[1]) < 0.8) this.chooseGoal(waters, others);
+    if (!post && (this.goalFor <= 0 || Math.hypot(away[0], away[1]) < 0.8)) this.chooseGoal(waters, others);
     if (this.moodFor <= 0) {
       // It only stops where all of it can be seen: the mantle stands above `at`, the arms hang below.
       const inView = Math.abs(at[0]) < waters.x * 0.8 && at[1] < waters.y - 2 * this.size && at[1] > -waters.y * 0.6
@@ -157,6 +215,8 @@ export class Octopus {
         wish = [wish[0] + u[0] * near * 1.6, wish[1] + u[1] * near * 1.6, wish[2]];
       }
     }
+    // A lead never dives head first.
+    if (post) wish = [wish[0], Math.max(1.3, wish[1]), wish[2]];
     const idle: Vec = [0.35 * Math.sin(this.time * 0.37 + this.own), 1, 0.25];
     const aim = unit([
       mix(idle[0], wish[0] + 0.22 * Math.sin(this.time * 0.8 + this.own), going),
@@ -173,7 +233,7 @@ export class Octopus {
 
     // Thrust along the body; the water brakes it less along its length than across it.
     const y = this.heading;
-    const thrust = jet * mix(1.5, 7.2, going) * (0.75 + 0.5 * this.size);
+    const thrust = jet * mix(1.5, 7.2, going) * (0.75 + 0.5 * this.size) * effort;
     const ahead = dot(v, y);
     for (let k = 0; k < 3; k++) {
       const across = v[k] - ahead * y[k];
@@ -263,15 +323,20 @@ export class Shoal {
   /** `random` gives numbers from 0 to 1, as Math.random does. */
   constructor(private readonly random: () => number = Math.random) {}
 
-  /** Moves everyone `seconds` on, with `count` of them in the water. */
-  advance(seconds: number, waters: Waters, count: number) {
+  /** Moves everyone `seconds` on, with `count` of them in the water, or only the lead. */
+  advance(seconds: number, waters: Waters, count: number, lead?: Lead) {
     while (this.octopuses.length < count) {
-      const fresh = new Octopus(this.random, waters, this.octopuses.length, count);
+      const fresh = new Octopus(this.random, waters, this.octopuses.length, count, lead);
       this.octopuses.push(fresh);
-      // It is already under way when first seen.
-      for (let i = 0; i < 4 / STEP; i++) fresh.step(waters, this.octopuses);
+      // It is already under way when first seen; a lead only gets up to speed, and starts from where it was put.
+      const start: Vec = [...fresh.at];
+      for (let i = 0; i < 4 / STEP; i++) {
+        fresh.step(waters, this.octopuses);
+        if (lead) fresh.at = [...start];
+      }
     }
     this.octopuses.length = count;
+    if (lead) this.octopuses[0].follow(lead, waters);
     // After a long break they carry on from where they were.
     this.left += Math.min(seconds, 0.25);
     for (; this.left >= STEP; this.left -= STEP) for (const o of this.octopuses) o.step(waters, this.octopuses);

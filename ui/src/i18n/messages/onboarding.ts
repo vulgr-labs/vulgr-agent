@@ -18,6 +18,7 @@ export const onboarding = ns(
       title: 'Make it yours',
       language: 'Language',
       theme: 'Theme',
+      octopus: 'Octopus',
     },
     install: {
       title: 'Install your agents',
@@ -39,6 +40,7 @@ export const onboarding = ns(
       title: 'Kendine göre ayarla',
       language: 'Dil',
       theme: 'Tema',
+      octopus: 'Ahtapot',
     },
     install: {
       title: 'Ajanlarını kur',

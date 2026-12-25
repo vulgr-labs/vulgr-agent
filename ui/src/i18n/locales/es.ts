@@ -758,6 +758,7 @@ export const es: Messages = {
       title: 'Hazla tuya',
       language: 'Idioma',
       theme: 'Tema',
+      octopus: 'Pulpo',
     },
     install: {
       title: 'Instala tus agentes',

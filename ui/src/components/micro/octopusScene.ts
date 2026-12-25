@@ -7,7 +7,7 @@
  * One mesh serves them all. Mantle, head and eyes are fixed shapes; the vertices of arms and the skin between
  * them only say where on an arm they sit, and find that place in a texture octopusMotion fills every frame.
  */
-import { ARMS, NODES, NODE_SIZE, Shoal, type Vec } from './octopusMotion.js';
+import { ARMS, NODES, NODE_SIZE, Shoal, type Lead, type Vec } from './octopusMotion.js';
 
 /** Grid cell in CSS px, and how many pixels of the off-screen picture stand for one side of it. */
 const CELL = 6;
@@ -371,13 +371,13 @@ export class OctopusScene {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
   }
 
-  /** Swims `seconds` on and draws that in `color` (#rrggbb); `shown` 0..1 fades the whole picture in. */
-  draw(seconds: number, { color, light, shown, calm }: { color: string; light: boolean; shown: number; calm: CalmArea[] }) {
+  /** Swims `seconds` on and draws that in `color` (#rrggbb); `shown` 0..1 fades the whole picture in. With a `lead` there is only that one. */
+  draw(seconds: number, { color, light, shown, calm, lead }: { color: string; light: boolean; shown: number; calm: CalmArea[]; lead?: Lead }) {
     const { gl, cols, rows, shoal, nodes } = this;
     if (!cols || gl.isContextLost()) return;
     this.time += seconds;
     const aspect = cols / rows;
-    const count = clamp(Math.round((this.width * this.height) / ROOM), 3, MOST);
+    const count = lead ? 1 : clamp(Math.round((this.width * this.height) / ROOM), 3, MOST);
     // The words and the message box between them make one block the octopuses had better not stay behind.
     const x = (px: number) => ((2 * px) / this.width - 1) * HALF_HEIGHT * aspect;
     const y = (px: number) => (1 - (2 * px) / this.height) * HALF_HEIGHT;
@@ -389,7 +389,7 @@ export class OctopusScene {
           bottom: y(Math.max(...calm.map((a) => a.top + a.height))),
         }
       : undefined;
-    shoal.advance(seconds, { x: HALF_HEIGHT * aspect, y: HALF_HEIGHT, hidden }, count);
+    shoal.advance(seconds, { x: HALF_HEIGHT * aspect, y: HALF_HEIGHT, hidden }, count, lead);
 
     const armSize = ARMS * NODES * NODE_SIZE;
     shoal.octopuses.forEach((o, i) => o.arms(nodes.subarray(i * armSize, (i + 1) * armSize)));

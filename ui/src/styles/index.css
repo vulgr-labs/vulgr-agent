@@ -391,6 +391,45 @@
   }
 }
 
+/* The first launch: each screen's parts rise in one after the other, the first ones once the octopus is on
+   its way. At the end the words go first, and the rest fades while the octopus shoots off. */
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.welcome-step > * {
+  animation: welcome-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--welcome-delay, 0s);
+}
+.welcome-step > :nth-child(2) {
+  animation-delay: calc(var(--welcome-delay, 0s) + 0.08s);
+}
+.welcome-step > :nth-child(n + 3) {
+  animation-delay: calc(var(--welcome-delay, 0s) + 0.16s);
+}
+.welcome-step[data-first] {
+  --welcome-delay: 0.5s;
+}
+.welcome[data-leaving] {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease-in 0.55s;
+}
+.welcome-content {
+  transition: opacity 0.25s ease-out, transform 0.4s ease-in;
+}
+.welcome[data-leaving] .welcome-content {
+  opacity: 0;
+  transform: translateY(-14px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-step > * {
+    animation: none;
+  }
+}
+
 @keyframes menu-in {
   from {
     opacity: 0;

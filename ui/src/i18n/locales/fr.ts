@@ -758,6 +758,7 @@ export const fr: Messages = {
       title: 'Personnalisez',
       language: 'Langue',
       theme: 'Thème',
+      octopus: 'Pieuvre',
     },
     install: {
       title: 'Installez vos agents',

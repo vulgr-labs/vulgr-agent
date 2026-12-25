@@ -784,6 +784,7 @@ export const ru: Messages = {
       title: 'Настройте под себя',
       language: 'Язык',
       theme: 'Тема',
+      octopus: 'Осьминог',
     },
     install: {
       title: 'Установите агентов',
