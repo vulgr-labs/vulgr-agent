@@ -655,6 +655,20 @@
 .app-panel[data-flush="true"]::after {
   display: none;
 }
+/* A split terminal: each pane is a panel of its own, so the one around them goes. */
+.app-panel[data-boxes="true"] {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-panel[data-boxes="true"]::after {
+  display: none;
+}
+
+/* A list right under a header without a line: what scrolls away fades out instead of being cut off. */
+.fade-top {
+  mask-image: linear-gradient(to bottom, transparent, #000 16px);
+}
 
 /* The gap between the chat and the terminal: a small grip shows on hover and brightens while dragged. */
 .split-grip {

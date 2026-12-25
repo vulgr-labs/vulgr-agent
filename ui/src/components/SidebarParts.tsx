@@ -61,8 +61,11 @@ export interface RowMenuItem {
 const ROW_MENU_WIDTH = 232;
 const ROW_MENU_ITEM = 28;
 
-/** A menu of a sidebar row, over the list: `toggle` goes on the button that opens it, `popup` anywhere beside it. */
-export function useRowMenu(groups: RowMenuItem[][]) {
+/**
+ * A menu of a sidebar row, over the list: `toggle` goes on the button that opens it, `popup` anywhere
+ * beside it. It ends where the row ends, or with `start` begins where the row begins.
+ */
+export function useRowMenu(groups: RowMenuItem[][], align: 'start' | 'end' = 'end') {
   const [style, setStyle] = useState<React.CSSProperties | null>(null);
   useEffect(() => {
     if (!style) return;
@@ -87,7 +90,7 @@ export function useRowMenu(groups: RowMenuItem[][]) {
     const height = shown.flat().length * ROW_MENU_ITEM + shown.length * 9;
     const up = window.innerHeight - row.bottom < height + 8;
     setStyle({
-      left: Math.max(8, row.right - ROW_MENU_WIDTH),
+      left: Math.max(8, Math.min(window.innerWidth - ROW_MENU_WIDTH - 8, align === 'start' ? row.left : row.right - ROW_MENU_WIDTH)),
       width: ROW_MENU_WIDTH,
       ...(up ? { bottom: window.innerHeight - row.top + 4 } : { top: row.bottom + 4 }),
     });

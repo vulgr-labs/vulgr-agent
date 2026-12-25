@@ -1,11 +1,14 @@
-import type { PaneNode, WorkspaceTab } from './types/warp.js';
+import type { PaneNode, TerminalSession, WorkspaceTab } from './types/warp.js';
 
 /** Where a dragged pane or terminal lands on a pane: beside it on a side, or in its place. */
 export type DropZone = 'left' | 'right' | 'top' | 'bottom' | 'center';
+export type Side = Exclude<DropZone, 'center'>;
 
-/** Drag-and-drop payloads: a whole terminal (tab), or one pane of the open terminal. */
+/** Drag-and-drop payloads: a whole terminal (tab), one pane of a terminal, or a terminal yet to be opened. */
 export const TAB_DRAG_TYPE = 'application/x-vulgr-tab';
 export const PANE_DRAG_TYPE = 'application/x-vulgr-pane';
+export const NEW_DRAG_TYPE = 'application/x-vulgr-new-terminal';
+export const isTerminalDrag = (types: readonly string[]) => [TAB_DRAG_TYPE, PANE_DRAG_TYPE, NEW_DRAG_TYPE].some((type) => types.includes(type));
 
 /** The smallest share of a row or column a pane can be dragged down to, in percent. */
 export const MIN_PANE_PCT = 8;
@@ -80,10 +83,23 @@ export const treeOf = (tab: WorkspaceTab): PaneNode | null => {
   return tree ? tidy(tree) : null;
 };
 
-/** Puts `node` beside the pane `targetId`, on the given side; it takes half of that pane's room. */
-export const insertBeside = (tree: PaneNode, targetId: string, node: PaneNode, side: Exclude<DropZone, 'center'>): PaneNode => {
-  const axis = side === 'left' || side === 'right' ? 'x' : 'y';
-  const before = side === 'left' || side === 'top';
+const axisOf = (side: Side) => (side === 'left' || side === 'right' ? 'x' : 'y');
+const isBefore = (side: Side) => side === 'left' || side === 'top';
+
+/** The share a pane gets when it joins along a whole side: the same as the panes already in that row or column. */
+const edgeShare = (tree: PaneNode, side: Side) => 100 / ((tree.kind === 'split' && tree.axis === axisOf(side) ? tree.children.length : 1) + 1);
+
+/**
+ * Puts `node` beside the pane `targetId`, on the given side, where it takes half of that pane's
+ * room. Without a target it goes along that whole side of the terminal.
+ */
+export const insertBeside = (tree: PaneNode, targetId: string | null, node: PaneNode, side: Side): PaneNode => {
+  const axis = axisOf(side);
+  const before = isBefore(side);
+  if (targetId === null) {
+    const share = edgeShare(tree, side);
+    return tidy({ kind: 'split', axis, children: before ? [node, tree] : [tree, node], sizes: before ? [share, 100 - share] : [100 - share, share] });
+  }
   const walk = (n: PaneNode): PaneNode => {
     if (n.kind === 'leaf') {
       if (n.id !== targetId) return n;
@@ -101,12 +117,46 @@ export const swapLeaves = (tree: PaneNode, a: string, b: string): PaneNode => {
   return walk(tree);
 };
 
-/** Moves a pane already in the tree next to another one (or into its place, for 'center'). */
-export const movePane = (tree: PaneNode, id: string, targetId: string, zone: DropZone): PaneNode => {
+/** Moves a pane already in the tree next to another one (into its place, for 'center'), or along a whole side. */
+export const movePane = (tree: PaneNode, id: string, targetId: string | null, zone: DropZone): PaneNode => {
   if (id === targetId) return tree;
-  if (zone === 'center') return swapLeaves(tree, id, targetId);
+  if (zone === 'center') return targetId === null ? tree : swapLeaves(tree, id, targetId);
   const rest = removeLeaf(tree, id);
   return rest ? insertBeside(rest, targetId, leaf(id), zone) : tree;
+};
+
+/** The tab with more panes: `node`, holding `sessions`, joins beside a pane or along a whole side. */
+export const withPanes = (
+  tab: WorkspaceTab,
+  sessions: TerminalSession[],
+  node: PaneNode,
+  targetId: string | null,
+  side: Side,
+  activeSessionId = sessions[sessions.length - 1].id
+): WorkspaceTab => {
+  const tree = treeOf(tab);
+  const all = [...tab.sessions, ...sessions];
+  return {
+    ...tab,
+    sessions: all,
+    tree: tree ? insertBeside(tree, targetId, node, side) : node,
+    layout: all.length > 1 ? 'split-h' : 'single',
+    paneSizes: undefined,
+    activeSessionId,
+  };
+};
+
+/** The tab without one of its panes. */
+export const withoutPane = (tab: WorkspaceTab, id: string): WorkspaceTab => {
+  const tree = treeOf(tab);
+  const rest = tab.sessions.filter((s) => s.id !== id);
+  return {
+    ...tab,
+    sessions: rest,
+    tree: (tree && removeLeaf(tree, id)) || undefined,
+    layout: rest.length > 1 ? 'split-h' : 'single',
+    activeSessionId: tab.activeSessionId === id ? rest[0]?.id ?? '' : tab.activeSessionId,
+  };
 };
 
 /** Changes the sizes of the split found by following `path` (child indexes) from the root. */
@@ -177,14 +227,30 @@ export const layoutTree = (tree: PaneNode): { panes: PaneRect[]; dividers: Divid
   return { panes, dividers };
 };
 
-/** The drop zone under the pointer, from where it is inside a pane (0..1 each way). */
-export const zoneAt = (px: number, py: number): DropZone => {
+/** The nearest side, from where the pointer is inside a box (0..1 each way). */
+const sideAt = (px: number, py: number): Side => {
   const edge = Math.min(px, 1 - px, py, 1 - py);
-  if (edge > 0.28) return 'center';
   if (edge === px) return 'left';
   if (edge === 1 - px) return 'right';
   if (edge === py) return 'top';
   return 'bottom';
+};
+
+/** The drop zone under the pointer inside a pane; the middle counts only where panes can trade places. */
+export const zoneAt = (px: number, py: number, swaps: boolean): DropZone =>
+  swaps && Math.min(px, 1 - px, py, 1 - py) > 0.28 ? 'center' : sideAt(px, py);
+
+/** The side of the whole terminal the pointer is right at (within `px` pixels of it), if any. */
+export const edgeAt = (x: number, y: number, width: number, height: number, px = 22): Side | null =>
+  Math.min(x, width - x, y, height - y) > px ? null
+    : x <= px ? 'left' : width - x <= px ? 'right' : y <= px ? 'top' : 'bottom';
+
+/** What a pane dropped along a whole side would fill, for the preview. */
+export const edgeRect = (tree: PaneNode, side: Side): Rect => {
+  const share = edgeShare(tree, side) / 100;
+  return axisOf(side) === 'x'
+    ? { x: side === 'left' ? 0 : 1 - share, y: 0, w: share, h: 1 }
+    : { x: 0, y: side === 'top' ? 0 : 1 - share, w: 1, h: share };
 };
 
 /** The part of a pane a drop would fill, for the preview. */

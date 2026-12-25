@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PANE_DRAG_TYPE, TAB_DRAG_TYPE } from '../paneTree.js';
-import { Plus, X } from 'lucide-react';
+import { isTerminalDrag, NEW_DRAG_TYPE, PANE_DRAG_TYPE, TAB_DRAG_TYPE, type Side } from '../paneTree.js';
+import { PanelBottom, PanelLeft, PanelRight, PanelTop, Plus, X } from 'lucide-react';
 import type { SessionType, WorkspaceTab } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
-import { SIDE_ROW } from './SidebarParts.js';
+import { SIDE_ROW, useRowMenu } from './SidebarParts.js';
 import { NO_DRAG, TerminalGlyph } from './WindowChrome.js';
 
 /** "Antigravity (AGY)" becomes "Antigravity": the label without its parenthesised short form. */
@@ -72,6 +72,8 @@ interface TerminalTabStripProps {
   /** Names a terminal; an empty name brings back its automatic one. */
   onRename: (id: string, name: string) => void;
   onNew: () => void;
+  /** Opens a terminal inside the open one, on that side of its active pane. */
+  onNewPane: (side: Side) => void;
   /** A pane dragged onto the strip leaves its terminal and becomes one of its own. */
   onDetachPane?: (sessionId: string) => void;
 }
@@ -79,9 +81,11 @@ interface TerminalTabStripProps {
 /**
  * The terminals as tabs across the terminal panel's header: the agent's logo, the name
  * (double-click to change it), a live dot while something runs, close on hover and a new
- * terminal at the end.
+ * terminal at the end. Any tab, the open one too, drags into another terminal's panes: while
+ * the open one is dragged the terminal used before it is shown, and holding a drag over a tab
+ * opens that one.
  */
-export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onRename, onNew, onDetachPane }) => {
+export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onRename, onNew, onNewPane, onDetachPane }) => {
   const { t, lang } = useI18n();
   const typeLabel = t.common.sessionType;
   const stripRef = useRef<HTMLDivElement>(null);
@@ -99,6 +103,37 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
     resize.observe(strip);
     return () => resize.disconnect();
   }, [activeTabId]);
+
+  // The terminals by when they were last open, newest first.
+  const recent = useRef<string[]>([]);
+  useEffect(() => {
+    recent.current = [activeTabId, ...recent.current.filter((id) => id !== activeTabId)];
+  }, [activeTabId]);
+  /** The terminal that was open when a tab's drag began; it comes back if the tab is dropped nowhere. */
+  const openBefore = useRef<string | null>(null);
+  const held = useRef<{ id: string; timer: number } | null>(null);
+  const letGo = () => {
+    if (held.current) window.clearTimeout(held.current.timer);
+    held.current = null;
+  };
+  useEffect(() => letGo, []);
+  /** A drag resting on a tab opens it, to drop into its panes. */
+  const holdOver = (e: React.DragEvent, id: string) => {
+    if (!isTerminalDrag(e.dataTransfer.types) || held.current?.id === id) return;
+    letGo();
+    held.current = { id, timer: window.setTimeout(() => onSelect(id), 400) };
+  };
+
+  const tr = lang === 'tr';
+  const menu = useRowMenu([
+    [{ icon: <Plus size={14} />, label: tr ? 'Yeni sekme' : 'New tab', hint: tr ? 'Ayrı bir terminal' : 'A terminal of its own', run: onNew }],
+    [
+      { icon: <PanelRight size={14} />, label: tr ? 'Bunun sağına' : 'Right of this one', run: () => onNewPane('right') },
+      { icon: <PanelBottom size={14} />, label: tr ? 'Bunun altına' : 'Below this one', run: () => onNewPane('bottom') },
+      { icon: <PanelLeft size={14} />, label: tr ? 'Bunun soluna' : 'Left of this one', run: () => onNewPane('left') },
+      { icon: <PanelTop size={14} />, label: tr ? 'Bunun üstüne' : 'Above this one', run: () => onNewPane('top') },
+    ],
+  ], 'start');
 
   const titles = terminalTitles(tabs, typeLabel);
   const commitName = () => {
@@ -119,10 +154,13 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
         setPaneOver(true);
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaneOver(false);
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setPaneOver(false);
+        letGo();
       }}
       onDrop={(e) => {
         setPaneOver(false);
+        letGo();
         const pane = e.dataTransfer.getData(PANE_DRAG_TYPE);
         if (pane && onDetachPane) {
           e.preventDefault();
@@ -153,13 +191,23 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
               role="tab"
               tabIndex={active ? 0 : -1}
               aria-selected={active}
-              // Drag a terminal onto a pane to place it there, beside the open one.
-              draggable={!active && editing?.id !== tab.id}
+              // Drag a terminal onto a pane of another one to place it there.
+              draggable={closable && editing?.id !== tab.id}
               onDragStart={(e) => {
                 e.dataTransfer.setData(TAB_DRAG_TYPE, tab.id);
                 e.dataTransfer.effectAllowed = 'move';
+                openBefore.current = activeTabId;
+                // Its own panes are no place for it, so the terminal used before it is shown to drop on.
+                const other = active && (recent.current.find((id) => id !== tab.id && tabs.some((t) => t.id === id)) ?? tabs.find((t) => t.id !== tab.id)?.id);
+                if (other) window.setTimeout(() => onSelect(other), 0);
               }}
-              title={[typeLabel[type], tab.sessions.length > 1 ? t.sidebar.panes(tab.sessions.length) : '', lang === 'tr' ? 'Adını değiştirmek için çift tıkla' : 'Double-click to rename'].filter(Boolean).join(' · ')}
+              onDragOver={(e) => holdOver(e, tab.id)}
+              onDragEnd={(e) => {
+                letGo();
+                if (e.dataTransfer.dropEffect === 'none' && openBefore.current) onSelect(openBefore.current);
+                openBefore.current = null;
+              }}
+              title={[typeLabel[type], tab.sessions.length > 1 ? t.sidebar.panes(tab.sessions.length) : '', closable ? (tr ? 'Başka terminalin içine sürükle' : 'Drag into another terminal') : '', tr ? 'Adını değiştirmek için çift tıkla' : 'Double-click to rename'].filter(Boolean).join(' · ')}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={() => setEditing({ id: tab.id, name: tab.title })}
               onAuxClick={(e) => {
@@ -219,13 +267,21 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
       </div>
       <button
         type="button"
-        onClick={onNew}
-        className="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors"
-        title={lang === 'tr' ? 'Yeni terminal' : 'New terminal'}
-        aria-label={lang === 'tr' ? 'Yeni terminal' : 'New terminal'}
+        onClick={menu.toggle}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData(NEW_DRAG_TYPE, '1');
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        className={`flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-md transition-colors ${menu.open ? 'text-zinc-100 bg-fg/[0.08]' : 'text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06]'}`}
+        title={tr ? 'Yeni terminal; istediğin yere sürükleyerek de açabilirsin' : 'New terminal; or drag it to where you want it'}
+        aria-label={tr ? 'Yeni terminal' : 'New terminal'}
       >
-        <Plus size={14} />
+        <Plus size={14} className="pointer-events-none" />
       </button>
+      {menu.popup}
     </div>
   );
 };
@@ -245,6 +301,8 @@ export interface TerminalNav {
   onClose: (id: string) => void;
   /** A new terminal, in the given project's folder. */
   onNew: (cwd?: string) => void;
+  /** A new terminal inside the open one, to the right of its active pane. */
+  onNewPane: () => void;
 }
 
 /**

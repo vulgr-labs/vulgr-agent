@@ -70,7 +70,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useR
 import { toast } from 'sonner';
 import { OpenBesideMenu } from './components/OpenBesideMenu.js';
 import { TerminalTabStrip } from './components/TerminalTabStrip.js';
-import { insertBeside, leaf, movePane, removeLeaf, treeOf, type DropZone } from './paneTree.js';
+import { leaf, movePane, treeOf, withoutPane, withPanes, type DropZone, type Side } from './paneTree.js';
 import { ChatGlyph, ChromeLead, ChromeTools, DRAG, iconBtn, NO_DRAG } from './components/WindowChrome.js';
 import { ipcErrorText } from './utils/ipcError.js';
 import { GitFork, Package, Workflow } from 'lucide-react';
@@ -1013,28 +1013,33 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleSplitSession = (sessionId: string, direction: 'h' | 'v') => {
-    // With the terminals closed the split would happen out of sight.
-    openPanel('terminal');
-    // The tab on screen: a saved id can be stale, in which case the first tab is the one shown.
-    const targetTabId = currentTab?.id;
-    if (!targetTabId) {
-      handleAddTab();
+  /**
+   * Opens a shell inside the open terminal: on a side of one of its panes, or (no target) along
+   * that whole side. It starts in the folder of the pane it is opened from. Splits nest without limit.
+   */
+  const openPane = (targetId: string | null, side: Side) => {
+    if (!currentTab) {
+      void handleAddTab();
       return;
     }
-    // The new shell goes right of (or below) the pane asked for, or the active one; splits nest without limit.
-    const anchor = currentTab?.sessions.some((s) => s.id === sessionId) ? sessionId : currentTab?.activeSessionId;
-    const baseTree = currentTab ? treeOf(currentTab) : null;
-    const newId = handleLaunchAgent('shell', targetTabId);
-    if (!newId || !baseTree || !anchor) return;
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === targetTabId
-          ? { ...t, layout: 'split-h', tree: insertBeside(baseTree, anchor, leaf(newId), direction === 'h' ? 'right' : 'bottom') }
-          : t
-      )
-    );
+    // With the terminals closed or covered the split would happen out of sight.
+    openPanel('terminal');
+    setReviewOpen(false);
+    setFilesOpen(false);
+    const tabId = currentTab.id;
+    const from = currentTab.sessions.find((s) => s.id === (targetId ?? currentTab.activeSessionId));
+    const session: TerminalSession = {
+      id: `sess-${Date.now()}`,
+      title: 'Shell',
+      type: 'shell',
+      command: '',
+      cwd: (from && sessionUi[from.id]?.cwd) || from?.cwd || cwd,
+      createdAt: new Date().toISOString(),
+    };
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? withPanes(t, [session], leaf(session.id), targetId, side) : t)));
   };
+  /** The same beside the active pane. */
+  const openPaneBeside = (side: Side) => openPane(currentTab?.activeSessionId || null, side);
 
   const updateCurrentTab = (change: (tab: WorkspaceTab) => WorkspaceTab) => {
     const id = currentTab?.id;
@@ -1042,30 +1047,36 @@ export const App: React.FC = () => {
   };
   /** A divider was dragged. */
   const handleChangeTree = (tree: PaneNode) => updateCurrentTab((t) => ({ ...t, tree }));
-  /** One of the open terminal's panes was dropped beside, or onto, another. */
-  const handleDropPane = (sessionId: string, targetId: string, zone: DropZone) =>
-    updateCurrentTab((t) => {
-      const tree = treeOf(t);
-      return tree ? { ...t, tree: movePane(tree, sessionId, targetId, zone), activeSessionId: sessionId } : t;
+  /** A pane was dropped on the open terminal: one of its own moves, one of another terminal's joins it. */
+  const handleDropPane = (sessionId: string, targetId: string | null, zone: DropZone) => {
+    const destId = currentTab?.id;
+    setTabs((prev) => {
+      const source = prev.find((t) => t.sessions.some((s) => s.id === sessionId));
+      const session = source?.sessions.find((s) => s.id === sessionId);
+      if (!source || !session || !prev.some((t) => t.id === destId)) return prev;
+      if (source.id === destId) {
+        const tree = treeOf(source);
+        return prev.map((t) => (t.id === destId && tree ? { ...t, tree: movePane(tree, sessionId, targetId, zone), activeSessionId: sessionId } : t));
+      }
+      return prev
+        .map((t) =>
+          t.id === source.id ? withoutPane(t, sessionId)
+          : t.id === destId ? withPanes(t, [session], leaf(sessionId), targetId, zone === 'center' ? 'right' : zone)
+          : t
+        )
+        .filter((t) => t.id !== source.id || t.sessions.length > 0);
     });
+  };
   /** Another terminal was dropped on a pane: all its panes join this terminal there, and its tab goes. */
-  const handleDropTab = (tabId: string, targetId: string, zone: DropZone) => {
+  const handleDropTab = (tabId: string, targetId: string | null, side: Side) => {
     const destId = currentTab?.id;
     setTabs((prev) => {
       const source = prev.find((t) => t.id === tabId);
-      const dest = prev.find((t) => t.id === destId);
-      if (!source || !dest || source.id === dest.id) return prev;
-      const from = treeOf(source);
-      const into = treeOf(dest);
-      if (!from || !into) return prev;
-      const tree = insertBeside(into, targetId, from, zone === 'center' ? 'right' : zone);
+      const from = source && treeOf(source);
+      if (!source || !from || source.id === destId || !prev.some((t) => t.id === destId)) return prev;
       return prev
         .filter((t) => t.id !== source.id)
-        .map((t) =>
-          t.id === dest.id
-            ? { ...t, sessions: [...t.sessions, ...source.sessions], tree, layout: 'split-h', activeSessionId: source.activeSessionId || t.activeSessionId }
-            : t
-        );
+        .map((t) => (t.id === destId ? { ...withPanes(t, source.sessions, from, targetId, side, source.activeSessionId || undefined), chatId: t.chatId ?? source.chatId } : t));
     });
   };
   /** A pane dropped on the tab strip becomes a terminal of its own. */
@@ -1073,8 +1084,6 @@ export const App: React.FC = () => {
     const source = tabs.find((t) => t.sessions.some((s) => s.id === sessionId));
     const session = source?.sessions.find((s) => s.id === sessionId);
     if (!source || !session || source.sessions.length < 2) return;
-    const rest = source.sessions.filter((s) => s.id !== sessionId);
-    const tree = treeOf(source);
     const newTab: WorkspaceTab = {
       id: `tab-${Date.now()}`,
       title: '',
@@ -1084,17 +1093,7 @@ export const App: React.FC = () => {
       sessions: [session],
     };
     setTabs((prev) => [
-      ...prev.map((t) =>
-        t.id === source.id
-          ? {
-              ...t,
-              sessions: rest,
-              tree: (tree && removeLeaf(tree, sessionId)) || undefined,
-              layout: rest.length > 1 ? ('split-h' as const) : ('single' as const),
-              activeSessionId: t.activeSessionId === sessionId ? rest[0].id : t.activeSessionId,
-            }
-          : t
-      ),
+      ...prev.map((t) => (t.id === source.id ? withoutPane(t, sessionId) : t)),
       newTab,
     ]);
     setActiveTabId(newTab.id);
@@ -1476,14 +1475,14 @@ export const App: React.FC = () => {
         label: t.app.actions.splitH,
         group: t.app.groups.panes,
         shortcut: 'Ctrl+Shift+D',
-        run: () => handleSplitSession(activeSession?.id ?? '', 'h'),
+        run: () => openPaneBeside('right'),
       },
       {
         id: 'split-v',
         label: t.app.actions.splitV,
         group: t.app.groups.panes,
         shortcut: 'Ctrl+Shift+E',
-        run: () => handleSplitSession(activeSession?.id ?? '', 'v'),
+        run: () => openPaneBeside('bottom'),
       },
       {
         id: 'close-pane',
@@ -1685,8 +1684,8 @@ export const App: React.FC = () => {
     palette: () => setPaletteOpen((v) => !v),
     newTab: () => newTerminal(),
     closePane: () => activeSession && handleCloseSession(activeSession.id),
-    splitH: () => handleSplitSession(activeSession?.id ?? '', 'h'),
-    splitV: () => handleSplitSession(activeSession?.id ?? '', 'v'),
+    splitH: () => openPaneBeside('right'),
+    splitV: () => openPaneBeside('bottom'),
     toggleSidebar: () => setSidebarOpen((v) => !v),
     changes: () => {
       refreshGitDiff();
@@ -1846,6 +1845,8 @@ export const App: React.FC = () => {
   const chatShown = !agentsOpen && (chatOpen || isViewer);
   const splitView = chatShown && terminalOpen && !isViewer;
   const terminalShown = !agentsOpen && (splitView || !chatShown);
+  /** A split terminal shows its panes as separate boxes on the window's backing, with the tabs above them. */
+  const paneBoxes = (currentTab?.sessions.length ?? 0) > 1 && !agentsOpen && !reviewOpen && !filesOpen;
   const attachTerminal = (tabId: string, chatId: string) =>
     setTabs((prev) => prev.map((tab) => (tab.id === tabId && !tab.chatId ? { ...tab, chatId } : tab)));
   // Work done in a free terminal beside a chat makes that terminal part of the chat.
@@ -1859,6 +1860,8 @@ export const App: React.FC = () => {
   }, [splitView, currentTab]);
   /** One more terminal; beside the chat while one is open, as that chat's. Without a folder it starts in the project. */
   const newTerminal = (dir?: string) => {
+    setReviewOpen(false);
+    setFilesOpen(false);
     createShellTab('', undefined, dir, !dir || dir === cwd ? openChatId.current?.() : undefined);
   };
   /** The same in a worktree of its own, so its work stays off the project's branch until it is merged. */
@@ -2055,7 +2058,7 @@ export const App: React.FC = () => {
           }`}
           style={{ paddingLeft: splitView ? 'calc(var(--chat-share) * 100% + 8px)' : sidebarOpen ? SIDEBAR_WIDTH : 0 }}
         >
-        <div className="app-panel" data-flush={splitView ? false : !sidebarOpen}>
+        <div className="app-panel" data-flush={splitView ? false : !sidebarOpen} data-boxes={paneBoxes}>
           {/* Settings open as a page over the terminals, which stay mounted underneath. */}
           {settingsViewLoaded && (
             <Suspense fallback={null}>
@@ -2128,6 +2131,7 @@ export const App: React.FC = () => {
                   onClose={handleCloseTab}
                   onRename={handleRenameTab}
                   onNew={() => newTerminal()}
+                  onNewPane={openPaneBeside}
                   onDetachPane={handleDetachPane}
                 />
               </>
@@ -2148,7 +2152,7 @@ export const App: React.FC = () => {
               )}
               <ChromeTools
                 {...chromeToolsProps}
-                onSplit={(direction) => handleSplitSession(activeSession?.id ?? '', direction)}
+                onSplit={(direction) => openPaneBeside(direction === 'h' ? 'right' : 'bottom')}
                 onToggleDiff={() => {
                   refreshGitDiff();
                   setFilesOpen(false);
@@ -2170,7 +2174,7 @@ export const App: React.FC = () => {
               </>
             }
           />
-          <div className="relative flex-1 min-w-0 min-h-0 flex bg-base-app">
+          <div className={`relative flex-1 min-w-0 min-h-0 flex ${!paneBoxes ? 'bg-base-app' : splitView || sidebarOpen ? '' : 'px-2 pb-2'}`}>
             {reviewOpen && (
               <ReviewView
                 diff={gitDiff}
@@ -2212,6 +2216,7 @@ export const App: React.FC = () => {
                 onChangeTree={handleChangeTree}
                 onDropPane={handleDropPane}
                 onDropTab={handleDropTab}
+                onDropNew={openPane}
                 onLaunchAgent={handleLaunchAgent}
                 onRegisterCommandHandler={registerShellCommandHandler}
                 onSessionState={handleSessionState}
@@ -2273,11 +2278,8 @@ export const App: React.FC = () => {
                 } else createShellTab('', undefined, undefined, id);
                 openPanel('terminal');
               }}
-              onNewTerminal={() => {
-                setReviewOpen(false);
-                setFilesOpen(false);
-                newTerminal();
-              }}
+              onNewTerminal={() => newTerminal()}
+              onNewPane={() => openPaneBeside('right')}
               onWorktreeTerminal={gitBranch ? () => {
                 setReviewOpen(false);
                 setFilesOpen(false);
@@ -2319,6 +2321,7 @@ export const App: React.FC = () => {
             onAttach: attachTerminal,
             onClose: handleCloseTab,
             onNew: newTerminal,
+            onNewPane: () => openPaneBeside('right'),
           }}
           onOpenSettings={() => setSettingsModalOpen(true)}
           onOpenProfile={openProfileSettings}

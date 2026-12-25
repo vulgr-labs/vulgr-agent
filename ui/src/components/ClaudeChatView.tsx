@@ -45,7 +45,9 @@ import {
   Server,
   Sliders,
   CheckCircle2,
+  Columns2,
 } from 'lucide-react';
+import { NEW_DRAG_TYPE } from '../paneTree.js';
 import { CustomEndpointsModal } from './CustomEndpointsModal.js';
 import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, type MenuItem, MoreMenu, NO_DRAG, PanelCloseButton, SidebarChromeRow, TerminalGlyph, type ViewTrail } from './WindowChrome.js';
 import { ChatGreeting } from './ChatGreeting.js';
@@ -2766,12 +2768,31 @@ const ChatSidebar: React.FC<{
           label={isTr ? 'Proje veya sohbet ara' : 'Search projects or chats'}
         />
         {terminals && (
-          <NavRow
-            icon={<span className="scale-110 flex"><TerminalGlyph /></span>}
-            label={isTr ? 'Yeni terminal' : 'New terminal'}
-            title={isTr ? 'Bir terminal daha aç; istediğin kadar açabilirsin' : 'Open one more terminal, as many as you like'}
-            onClick={() => terminals.onNew()}
-          />
+          <div
+            className="relative"
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(NEW_DRAG_TYPE, '1');
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+          >
+            <NavRow
+              icon={<span className="scale-110 flex"><TerminalGlyph /></span>}
+              label={isTr ? 'Yeni terminal' : 'New terminal'}
+              title={isTr ? 'Bir terminal daha aç; açık terminalde istediğin yere de sürükleyebilirsin' : 'Open one more terminal, or drag it to where you want it in the open one'}
+              endRoom
+              onClick={() => terminals.onNew()}
+            />
+            <button
+              type="button"
+              onClick={terminals.onNewPane}
+              className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-zinc-200 hover:text-zinc-100 hover:bg-fg/[0.08] transition-colors"
+              title={isTr ? 'Açık terminalin içinde, yanına aç' : 'Open inside the open terminal, beside it'}
+              aria-label={isTr ? 'Açık terminalin içinde aç' : 'Open inside the open terminal'}
+            >
+              <Columns2 size={14} strokeWidth={1.75} />
+            </button>
+          </div>
         )}
         {botNav && <BotsSection bot={botNav} isTr={isTr} />}
         <MoreRow
