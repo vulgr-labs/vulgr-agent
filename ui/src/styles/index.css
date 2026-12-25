@@ -292,6 +292,13 @@
   --composer-ultra-tint: color-mix(in srgb, var(--composer-accent) 9%, #ffffff);
 }
 
+/* A snowball in the hand (micro/Snowfall): dragging it selects no text and lights up no button. */
+[data-throwing],
+[data-throwing] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 /* An empty chat's greeting, set in the system's reading serif. */
 .chat-greeting {
   font-family: ui-serif, "New York", Charter, Georgia, Cambria, serif;
