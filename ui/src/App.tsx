@@ -259,12 +259,8 @@ export const App: React.FC = () => {
   const [filesOpen, setFilesOpen] = useState(false);
   // Release notes open once after an update; a fresh install meets the welcome flow instead.
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => !shouldShowOnboarding() && hasUnseenNotes(__APP_VERSION__));
-  const [whatsNewUnseen, setWhatsNewUnseen] = useState(() => hasUnseenNotes(__APP_VERSION__));
   useEffect(() => {
-    if (shouldShowOnboarding()) {
-      markNotesSeen(__APP_VERSION__);
-      setWhatsNewUnseen(false);
-    }
+    if (shouldShowOnboarding()) markNotesSeen(__APP_VERSION__);
   }, []);
   useEffect(() => {
     const open = () => setWhatsNewOpen(true);
@@ -274,7 +270,6 @@ export const App: React.FC = () => {
   const closeWhatsNew = () => {
     setWhatsNewOpen(false);
     markNotesSeen(__APP_VERSION__);
-    setWhatsNewUnseen(false);
   };
   const [filesPath, setFilesPath] = useState<string | null>(null);
   const [gitDiff, setGitDiff] = useState('');
@@ -1476,6 +1471,20 @@ export const App: React.FC = () => {
         run: () => setHistoryOpen(true),
       },
       {
+        id: 'open-repository',
+        label: lang === 'tr' ? 'Depoyu aç' : 'Open the repository',
+        group: t.app.groups.git,
+        keywords: 'repository repo depo pull request pr ci issue linear',
+        run: () => openRepository(),
+      },
+      {
+        id: 'open-bots',
+        label: lang === 'tr' ? 'Botları aç' : 'Open the bots',
+        group: t.app.groups.ai,
+        keywords: 'bot bots botlar telegram slack connections bağlantılar',
+        run: () => setBotsHubOpen(true),
+      },
+      {
         id: 'open-sandbox',
         label: t.app.actions.openSandbox,
         group: t.app.groups.git,
@@ -1991,18 +2000,7 @@ export const App: React.FC = () => {
     else setChatOpen(true);
     return true;
   });
-  const chromeToolsProps = {
-    onOpenPalette: () => setPaletteOpen(true),
-    onOpenSkills: () => setSkillsModalOpen(true),
-    onOpenRepository: openRepository,
-    onOpenBots: openBotsHub,
-    onOpenBot: () => openBot(),
-    hasUnreadSandbox,
-    onOpenReport: handleOpenExportModal,
-    onOpenGuide: () => setGuideOpen(true),
-    onOpenWhatsNew: () => setWhatsNewOpen(true),
-    whatsNewUnseen,
-  };
+  const chromeToolsProps = { onOpenPalette: () => setPaletteOpen(true) };
 
   // A release note's button takes you to the feature it describes.
   const handleWhatsNewAction = (to: WhatsNewAction) => {
@@ -2133,7 +2131,6 @@ export const App: React.FC = () => {
               )}
               <ChromeTools
                 {...chromeToolsProps}
-                onSplit={(direction) => openPaneBeside(direction === 'h' ? 'right' : 'bottom')}
                 onToggleDiff={() => {
                   refreshGitDiff();
                   setFilesOpen(false);

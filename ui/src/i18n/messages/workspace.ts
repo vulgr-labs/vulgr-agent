@@ -39,9 +39,7 @@ export const workspace = ns(
     shellSubtitle: 'Zsh terminal',
     dragToResize: 'Drag to resize',
     splitRight: 'Side by side',
-    splitRightHint: 'Open another terminal to the right (Ctrl+Shift+D)',
     splitDown: 'Stacked',
-    splitDownHint: 'Open another terminal below (Ctrl+Shift+E)',
 
     // DiffDrawer / DiffViewer
     diffBadge: 'Diff',
@@ -96,9 +94,7 @@ export const workspace = ns(
     shellSubtitle: 'Zsh terminali',
     dragToResize: 'Boyutlandırmak için sürükleyin',
     splitRight: 'Yan yana',
-    splitRightHint: 'Sağa bir terminal daha aç (Ctrl+Shift+D)',
     splitDown: 'Alt alta',
-    splitDownHint: 'Alta bir terminal daha aç (Ctrl+Shift+E)',
 
     diffBadge: 'Fark',
     fileCount: (n: number) => `${n} dosya`,

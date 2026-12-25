@@ -1,24 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
   Copy,
-  FileDown,
   FolderTree,
   GitCompare,
-  Columns2,
   Minus,
-  MoreHorizontal,
-  Rows2,
   Search,
-  Sliders,
   Square,
   X,
-  Megaphone,
-  Workflow,
-  Bot, MessageCircle,
 } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import { displayCombo, useShortcuts } from '../shortcuts.js';
@@ -137,75 +127,8 @@ export const PanelCloseButton: React.FC<PanelClose> = ({ label, run }) => (
   </button>
 );
 
-export interface MenuItem {
-  icon: React.ReactNode;
-  label: string;
-  hint?: string;
-  combo?: string;
-  run: () => void;
-  /** A switch rather than an action: ticked while on. */
-  checked?: boolean;
-  /** The menu stays open after it is used. */
-  stays?: boolean;
-  fresh?: boolean;
-  alert?: boolean;
-}
-
-/** The three-dot menu at the end of a header; a hairline separates its groups. */
-export const MoreMenu: React.FC<{ groups: MenuItem[][] }> = ({ groups }) => {
-  const { lang } = useI18n();
-  const [open, setOpen] = useState(false);
-  const label = lang === 'tr' ? 'Diğer' : 'More';
-  const items = groups.flat();
-  const alert = items.some((m) => m.alert);
-  return (
-    <div className="relative">
-      <button type="button" onClick={() => setOpen((v) => !v)} className={`relative ${iconBtn(open)}`} title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
-        <MoreHorizontal size={16} strokeWidth={1.6} />
-        {alert ? (
-          <span className="absolute top-1 right-1 size-2 rounded-full bg-red-500" aria-hidden />
-        ) : items.some((m) => m.fresh) && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute right-0 top-full mt-1.5 z-50 w-60 divide-y divide-fg/[0.07] rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] px-1.5 py-0.5">
-            {groups.filter((group) => group.length).map((group) => (
-              <div key={group[0].label} className="py-1">
-                {group.map((m) => (
-                  <button
-                    key={m.label}
-                    type="button"
-                    role={m.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-                    aria-checked={m.checked}
-                    title={m.hint}
-                    onClick={() => {
-                      if (!m.stays) setOpen(false);
-                      m.run();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-2 h-8 rounded-md text-left text-[13px] text-zinc-200 hover:bg-fg/[0.06] transition-colors"
-                  >
-                    <span className="text-zinc-500">{m.icon}</span>
-                    <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                    {m.combo && <span className="flex-shrink-0 text-[11px] text-zinc-600">{m.combo}</span>}
-                    {m.checked && <Check size={13} className="text-zinc-300" />}
-                    {m.fresh && <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
-                    {m.alert && <span className="size-2 rounded-full bg-red-500" aria-hidden />}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-};
-
 export interface ChromeToolsProps {
   onOpenPalette: () => void;
-  /** Only for the terminal: adds a pane to the right ('h') or below ('v'). */
-  onSplit?: (direction: 'h' | 'v') => void;
   /** Only for the terminal; the chat has its own changes panel. */
   onToggleDiff?: () => void;
   diffOpen?: boolean;
@@ -213,41 +136,21 @@ export interface ChromeToolsProps {
   /** Opens the project's files in the editor. */
   onToggleFiles?: () => void;
   filesOpen?: boolean;
-  onOpenSkills: () => void;
-  onOpenRepository?: () => void;
-  onOpenBots?: () => void;
-  onOpenBot?: () => void;
-  hasUnreadSandbox?: boolean;
-  onOpenReport: () => void;
-  onOpenGuide: () => void;
-  /** Opens the release notes; `whatsNewUnseen` marks the menu while there are new ones. */
-  onOpenWhatsNew?: () => void;
-  whatsNewUnseen?: boolean;
-  /** What the view itself adds, at the top of the menu. */
-  viewItems?: MenuItem[];
+  /** The view's own buttons, before search. */
+  children?: React.ReactNode;
   /** Set while the panel can be closed. */
   close?: PanelClose;
 }
 
-/** The end of the main header: search, changes, a menu for the rest, and the window controls off macOS. */
+/** The end of the main header: files and changes, the view's own buttons, search, and the window controls off macOS. */
 export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onOpenPalette,
-  onSplit,
   onToggleDiff,
   diffOpen,
   hasUncommittedDiff,
   onToggleFiles,
   filesOpen,
-  onOpenSkills,
-  onOpenRepository,
-  onOpenBots,
-  onOpenBot,
-  hasUnreadSandbox,
-  onOpenReport,
-  onOpenGuide,
-  onOpenWhatsNew,
-  whatsNewUnseen,
-  viewItems = [],
+  children,
   close,
 }) => {
   const { t, lang } = useI18n();
@@ -262,41 +165,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
     return () => unsubscribe?.();
   }, []);
 
-  // Search and the repository live in this menu too, so the header keeps only a few buttons.
-  const tr = lang === 'tr';
-  const project: MenuItem[] = [
-    { icon: <Search size={14} />, label: tr ? 'Ara' : 'Search', hint: t.topbar.paletteHint, combo: displayCombo(keymap.palette), run: onOpenPalette },
-    ...(onSplit
-      ? [
-          { icon: <Columns2 size={14} />, label: tr ? 'Sağa böl' : 'Split right', hint: t.workspace.splitRightHint, combo: displayCombo(keymap.splitH), run: () => onSplit('h') },
-          { icon: <Rows2 size={14} />, label: tr ? 'Alta böl' : 'Split down', hint: t.workspace.splitDownHint, combo: displayCombo(keymap.splitV), run: () => onSplit('v') },
-        ]
-      : []),
-    ...(onOpenRepository
-      ? [{
-          icon: <Workflow size={14} />,
-          label: tr ? 'Depo' : 'Repository',
-          hint: hasUnreadSandbox ? (tr ? 'Yeni ajan sonucu var' : 'A new agent result is waiting') : (tr ? 'PR · Worktree · CI · Issue · Linear' : 'PRs · Worktrees · CI · Issues · Linear'),
-          run: onOpenRepository,
-          alert: hasUnreadSandbox,
-        }]
-      : []),
-    { icon: <Sliders size={14} />, label: t.topbar.memory, hint: t.topbar.memoryHint, run: onOpenSkills },
-    ...(onOpenBot
-      ? [{ icon: <MessageCircle size={14} />, label: tr ? 'Bot sohbeti' : 'Bot chat', hint: tr ? 'İş ver, görevleri ve PR’ları takip etsin' : 'Hand off work; it tracks tasks and pull requests', run: onOpenBot }]
-      : []),
-    ...(onOpenBots
-      ? [{ icon: <Bot size={14} />, label: tr ? 'Botlar' : 'Bots', hint: tr ? 'Bağlantılar · seni bekleyenler · telefon' : 'Connections · needs you · phone', run: onOpenBots }]
-      : []),
-  ];
-  const app: MenuItem[] = [
-    ...(onOpenWhatsNew
-      ? [{ icon: <Megaphone size={14} />, label: tr ? 'Yenilikler' : "What's new", hint: tr ? 'Bu sürümde neler değişti' : 'What changed in this version', run: onOpenWhatsNew, fresh: whatsNewUnseen }]
-      : []),
-    { icon: <FileDown size={14} />, label: t.topbar.report, hint: t.topbar.reportHint, run: onOpenReport },
-    { icon: <CircleHelp size={14} />, label: t.topbar.help, hint: t.topbar.helpHint, run: onOpenGuide },
-  ];
-
+  const search = lang === 'tr' ? 'Ara' : 'Search';
   return (
     <div className="flex items-center gap-1 flex-shrink-0" style={NO_DRAG}>
       {onToggleFiles && (
@@ -324,7 +193,10 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
           {hasUncommittedDiff && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-signal" />}
         </button>
       )}
-      <MoreMenu groups={[viewItems, project, app]} />
+      {children}
+      <button type="button" onClick={onOpenPalette} className={iconBtn()} title={`${search} (${displayCombo(keymap.palette)})`} aria-label={search} aria-haspopup="dialog">
+        <Search size={15} strokeWidth={1.6} />
+      </button>
       {close && <PanelCloseButton {...close} />}
       {hasWindowControls && (
         <div className="flex items-center h-10 -mr-2 ml-1">

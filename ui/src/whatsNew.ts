@@ -3,7 +3,7 @@
  *
  * To announce a release, add an entry at the top of RELEASE_NOTES with the version from
  * package.json. The first time someone opens that version the notes open by themselves;
- * after that they stay one click away (⋯ menu → What's new).
+ * after that they open from Settings, search and the reminder over the profile.
  *
  *   highlights  the few things worth a paragraph, each 'new' or 'improved'; `action` adds a
  *               button that takes you there
@@ -140,8 +140,8 @@ export const RELEASE_NOTES: ReleaseNote[] = [
         icon: 'terminal',
         title: { en: 'Simpler terminal', tr: 'Daha sade terminal' },
         body: {
-          en: 'Orchestra and the other tools moved out of the CLI view, so it’s only your terminal now. Split panes are in the ⋯ menu.',
-          tr: 'Orkestra ve diğer araçlar CLI görünümünden çıktı, artık yalnızca terminalin var. Bölünmüş paneller ⋯ menüsünde.',
+          en: 'Orchestra and the other tools moved out of the CLI view, so it’s only your terminal now. To split it, press Ctrl+Shift+D or Ctrl+Shift+E.',
+          tr: 'Orkestra ve diğer araçlar CLI görünümünden çıktı, artık yalnızca terminalin var. Bölmek için Ctrl+Shift+D ya da Ctrl+Shift+E.',
         },
         action: { label: { en: 'Open the terminal', tr: 'Terminali aç' }, to: 'terminal' },
       },

@@ -67,16 +67,9 @@ export const ja: Messages = {
   topbar: {
     toggleSidebar: '左パネルの表示 / 非表示',
     toggleSidebarHint: '左パネルの表示 / 非表示 (Ctrl+Shift+B)',
-    memory: 'メモリ',
-    memoryHint: 'メモリとテンプレート (Ctrl+Shift+K) — よく使うコマンドを保存し、プロジェクトについてエージェントに覚えてほしいルールを書きます',
-    paletteHint: 'コマンドパレット (Ctrl+Shift+P) — アプリのあらゆる操作を名前で検索して実行',
     palettePlaceholder: '何をしますか？検索...',
     changes: '変更',
     changesHint: '変更 (Ctrl+Shift+G) — 最後のコミット以降に変更されたファイル。ここからコミットとプッシュができます',
-    report: 'レポート',
-    reportHint: 'レポート (Ctrl+Shift+X) — このセッションで行ったことを共有できるレポートとして保存',
-    help: 'ヘルプ',
-    helpHint: '使い方 (F1) — 各機能の短い説明',
     envReady: (node: string) => `環境の準備完了 — Node ${node}`,
     envChecking: '環境を確認中...',
     ready: '準備完了',
@@ -306,9 +299,7 @@ export const ja: Messages = {
     shellSubtitle: 'Zsh ターミナル',
     dragToResize: 'ドラッグでサイズ変更',
     splitRight: '横に並べる',
-    splitRightHint: '右に別のターミナルを開く (Ctrl+Shift+D)',
     splitDown: '縦に並べる',
-    splitDownHint: '下に別のターミナルを開く (Ctrl+Shift+E)',
 
     // DiffDrawer / DiffViewer
     diffBadge: '差分',

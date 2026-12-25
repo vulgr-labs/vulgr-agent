@@ -24,7 +24,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Snowflake,
-  SquarePen,
   Info,
   CornerDownRight,
   Trash2,
@@ -51,7 +50,7 @@ import {
   TextQuote,
 } from 'lucide-react';
 import { CustomEndpointsModal } from './CustomEndpointsModal.js';
-import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, type MenuItem, MoreMenu, NO_DRAG, PanelCloseButton, SidebarChromeRow, type ViewTrail } from './WindowChrome.js';
+import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, NO_DRAG, PanelCloseButton, SidebarChromeRow, type ViewTrail } from './WindowChrome.js';
 import { ChatGreeting } from './ChatGreeting.js';
 import { SidebarUser } from './SidebarUser.js';
 import { ReviewView } from './ReviewView.js';
@@ -4746,33 +4745,12 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     onOpenPullRequest,
   });
   const panelClose = onClose && { label: isTr ? 'Sohbet panelini kapat (çalışan sohbet devam eder)' : 'Close the chat panel (a running chat goes on)', run: onClose };
-  /** The chat's less used switches, at the top of the header's three-dot menu. */
-  const menuItems: MenuItem[] = [
-    ...(sidebarOpen ? [] : [{ icon: <SquarePen size={14} />, label: isTr ? 'Yeni sohbet' : 'New chat', run: handleNewChat }]),
-    ...(empty
-      ? []
-      : [
-          ...(projectLocked ? [] : [
-            {
-              icon: <GitFork size={14} />,
-              label: isTr ? 'Ayrı sohbette sürdür' : 'Continue in a new chat',
-              hint: isTr ? 'Konuşmayı bilen yeni bir sohbet; bu sohbet olduğu gibi kalır' : 'A new chat that knows this one; this one stays as it is',
-              run: () => void forkChat(chatIdRef.current ?? ''),
-            },
-          ]),
-          {
-          icon: <Brain size={14} />,
-          label: isTr ? 'Düşünceleri göster' : 'Show thinking',
-          hint: isTr ? 'Tüm düşünce süreçlerini açar veya kapatır' : 'Opens or folds all thinking',
-          run: () => {
-            setThinkingOpen((v) => !v);
-            setThinkingVersion((v) => v + 1);
-          },
-          checked: thinkingOpen,
-          stays: true,
-        }]),
-    { icon: <Snowflake size={14} />, label: isTr ? 'Kar' : 'Snow', run: () => setAmbience({ snow: !snow }), checked: snow, stays: true },
-  ];
+  const snowLabel = snow ? (isTr ? 'Karı durdur' : 'Stop the snow') : isTr ? 'Kar yağdır' : 'Let it snow';
+  const snowSwitch = (
+    <button type="button" onClick={() => setAmbience({ snow: !snow })} className={iconBtn(snow)} title={snowLabel} aria-label={isTr ? 'Kar' : 'Snow'} aria-pressed={snow}>
+      <Snowflake size={15} strokeWidth={1.6} />
+    </button>
+  );
   const folderMenu = collab.joined ? (
     <span className="max-w-48 truncate text-[12px] text-zinc-400">{collab.projectName ?? (isTr ? 'Ortak proje' : 'Shared project')}</span>
   ) : (
@@ -5189,6 +5167,16 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             .map((m) => `${m.kind === 'user' ? m.author ?? (isTr ? 'Sen' : 'You') : agentLabel(m.agent || 'claude')}:\n${m.text.trim()}`)
             .join('\n\n'), isTr),
         },
+        {
+          icon: <Brain size={14} />,
+          label: isTr ? 'Düşünceleri göster' : 'Show thinking',
+          hint: isTr ? 'Tüm düşünce süreçlerini açar veya kapatır' : 'Opens or folds all thinking',
+          on: thinkingOpen,
+          run: () => {
+            setThinkingOpen((v) => !v);
+            setThinkingVersion((v) => v + 1);
+          },
+        },
       ]);
     } else if (box && target.closest('[data-backdrop="chat"]') && !groups.some((group) => group.length > 0)) {
       groups.push([{ icon: <ClipboardPaste size={14} />, label: isTr ? 'Yapıştır' : 'Paste', keys: shortcut('V'), run: () => void pasteInto(box) }]);
@@ -5310,12 +5298,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
                 <GitCompare size={15} strokeWidth={1.6} />
                 {fileCount > 0 && <span className="font-medium tabular-nums">{fileCount}</span>}
               </button></>}
-              {chromeTools ? (
-                // Bots are already in the sidebar while it is open.
-                <ChromeTools {...chromeTools} {...(sidebarOpen ? { onOpenBot: undefined, onOpenBots: undefined, onOpenRepository: undefined } : {})} viewItems={menuItems} />
-              ) : (
-                <MoreMenu groups={[menuItems]} />
-              )}
+              {chromeTools ? <ChromeTools {...chromeTools}>{snowSwitch}</ChromeTools> : snowSwitch}
               {panelClose && <PanelCloseButton {...panelClose} />}
             </div>
           </div>

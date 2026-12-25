@@ -79,16 +79,9 @@ export const ru: Messages = {
   topbar: {
     toggleSidebar: 'Показать / скрыть левую панель',
     toggleSidebarHint: 'Показать / скрыть левую панель (Ctrl+Shift+B)',
-    memory: 'Память',
-    memoryHint: 'Память и шаблоны (Ctrl+Shift+K) — сохраняйте частые команды и записывайте правила проекта, которые должны помнить агенты',
-    paletteHint: 'Палитра команд (Ctrl+Shift+P) — найдите и выполните любое действие приложения по названию',
     palettePlaceholder: 'Что нужно сделать? Поиск...',
     changes: 'Изменения',
     changesHint: 'Изменения (Ctrl+Shift+G) — файлы, изменённые после последнего коммита; отсюда можно сделать коммит и push',
-    report: 'Отчёт',
-    reportHint: 'Отчёт (Ctrl+Shift+X) — сохранить сделанное за эту сессию в виде отчёта, которым можно поделиться',
-    help: 'Справка',
-    helpHint: 'Как пользоваться? (F1) — краткое описание каждой функции',
     envReady: (node: string) => `Окружение готово — Node ${node}`,
     envChecking: 'Проверка окружения...',
     ready: 'Готово',
@@ -318,9 +311,7 @@ export const ru: Messages = {
     shellSubtitle: 'Терминал Zsh',
     dragToResize: 'Перетащите, чтобы изменить размер',
     splitRight: 'Рядом',
-    splitRightHint: 'Открыть ещё один терминал справа (Ctrl+Shift+D)',
     splitDown: 'Друг под другом',
-    splitDownHint: 'Открыть ещё один терминал снизу (Ctrl+Shift+E)',
 
     // DiffDrawer / DiffViewer
     diffBadge: 'Diff',

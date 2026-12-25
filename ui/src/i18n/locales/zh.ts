@@ -67,16 +67,9 @@ export const zh: Messages = {
   topbar: {
     toggleSidebar: '显示 / 隐藏左侧面板',
     toggleSidebarHint: '显示 / 隐藏左侧面板 (Ctrl+Shift+B)',
-    memory: '记忆',
-    memoryHint: '记忆与模板 (Ctrl+Shift+K) — 保存常用命令，并写下智能体应记住的项目规则',
-    paletteHint: '命令面板 (Ctrl+Shift+P) — 按名称搜索并执行应用中的任何操作',
     palettePlaceholder: '你想做什么？搜索...',
     changes: '更改',
     changesHint: '更改 (Ctrl+Shift+G) — 自上次提交以来更改的文件；可在此提交并推送',
-    report: '报告',
-    reportHint: '报告 (Ctrl+Shift+X) — 把本次会话所做的工作保存为可分享的报告',
-    help: '帮助',
-    helpHint: '如何使用？(F1) — 每个功能的简短说明',
     envReady: (node: string) => `环境就绪 — Node ${node}`,
     envChecking: '正在检查环境...',
     ready: '就绪',
@@ -306,9 +299,7 @@ export const zh: Messages = {
     shellSubtitle: 'Zsh 终端',
     dragToResize: '拖动调整大小',
     splitRight: '左右并排',
-    splitRightHint: '在右侧打开另一个终端 (Ctrl+Shift+D)',
     splitDown: '上下堆叠',
-    splitDownHint: '在下方打开另一个终端 (Ctrl+Shift+E)',
 
     // DiffDrawer / DiffViewer
     diffBadge: '差异',
