@@ -17,6 +17,8 @@ import {
   ShieldCheck,
   CreditCard,
   Keyboard,
+  Link2,
+  Smartphone,
   TerminalSquare,
   TriangleAlert,
   Undo2,
@@ -38,6 +40,8 @@ import { THEMES, getThemeDef, type ThemeDef } from '../themes.js';
 import { ThemeMiniature } from './ThemeMiniature.js';
 import { BackdropControls, ProfileSection } from './ProfileSection.js';
 import { TeamSettingsSection } from '@vulgr/team-ui';
+import { BotsPanel } from './BotsPanel.js';
+import { PhonePanel } from './PhonePanel.js';
 import { CHROME_ROW, DRAG, NO_DRAG, isMacWindow } from './WindowChrome.js';
 import { openWhatsNew } from '../whatsNew.js';
 import { useProfile } from '../profile.js';
@@ -74,10 +78,10 @@ interface SettingsViewProps {
   requestedSection?: { section: Section; at: number } | null;
 }
 
-export type Section = 'profile' | 'plan' | 'general' | 'themes' | 'agents' | 'terminal' | 'safety' | 'keyboard' | 'project';
+export type Section = 'profile' | 'plan' | 'general' | 'themes' | 'agents' | 'connections' | 'phone' | 'terminal' | 'safety' | 'keyboard' | 'project';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-const SECTIONS: Section[] = ['profile', 'plan', 'general', 'themes', 'agents', 'terminal', 'safety', 'keyboard', 'project'];
+const SECTIONS: Section[] = ['profile', 'plan', 'general', 'themes', 'agents', 'connections', 'phone', 'terminal', 'safety', 'keyboard', 'project'];
 const SECTION_KEY = 'vulgr.settingsSection';
 /** How long typing may pause before a change is written to disk. */
 const SAVE_DELAY = 400;
@@ -712,6 +716,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
     { id: 'general', label: s.tabGeneral, icon: <Settings2 size={14} /> },
     { id: 'themes', label: lang === 'tr' ? 'Temalar' : 'Themes', icon: <Palette size={14} /> },
     { id: 'agents', label: s.tabPermissions, icon: <Bot size={14} /> },
+    { id: 'connections', label: lang === 'tr' ? 'Bağlantılar' : 'Connections', icon: <Link2 size={14} /> },
+    { id: 'phone', label: lang === 'tr' ? 'Telefon' : 'Phone', icon: <Smartphone size={14} /> },
     { id: 'terminal', label: s.tabTerminal, icon: <TerminalSquare size={14} /> },
     { id: 'safety', label: s.tabSafety, icon: <ShieldCheck size={14} /> },
     { id: 'keyboard', label: s.tabKeyboard, icon: <Keyboard size={14} /> },
@@ -826,6 +832,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
 
                 {!query && shownSection === 'profile' && <ProfileSection />}
                 {!query && shownSection === 'plan' && <TeamSettingsSection />}
+                {!query && shownSection === 'connections' && <BotsPanel cwd={cwd ?? ''} tr={lang === 'tr'} onOpenPlan={() => setSection('plan')} />}
+                {!query && shownSection === 'phone' && <PhonePanel tr={lang === 'tr'} onOpenPlan={() => setSection('plan')} />}
 
                 {show('general') && (
                   <>
@@ -1277,7 +1285,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
                   </Group>
                 )}
 
-                {!query && shownSection !== 'project' && (
+                {!query && !['project', 'connections', 'phone'].includes(shownSection) && (
                   <button
                     onClick={() => void handleReset()}
                     className="flex items-center gap-1.5 text-[12px] text-zinc-500 transition-colors hover:text-zinc-200"

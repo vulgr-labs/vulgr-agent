@@ -78,7 +78,7 @@ function HookRow({ hook, linkedTo, cwd, secret, tr, onChange }: {
         {linkedTo === cwd
           ? <Button type="button" size="sm" variant="ghost" onClick={() => act(() => window.warpApi.linkBotHook(hook.id, null))}><Unlink size={13} />{tr ? 'Ayır' : 'Unlink'}</Button>
           : <Button type="button" size="sm" variant="ghost" disabled={!cwd} onClick={() => act(() => window.warpApi.linkBotHook(hook.id, cwd))}><Link2 size={13} />{tr ? 'Bu projeye bağla' : 'Use here'}</Button>}
-        <Button type="button" size="icon-sm" variant="ghost" title={tr ? 'Sil' : 'Delete'} aria-label={tr ? 'Bot’u sil' : 'Delete bot'}
+        <Button type="button" size="icon-sm" variant="ghost" title={tr ? 'Sil' : 'Delete'} aria-label={tr ? 'Bağlantıyı sil' : 'Delete connection'}
           onClick={() => act(() => window.warpApi.deleteBotHook(hook.id))}><Trash2 size={13} /></Button>
       </PageRow>
       {open && (
@@ -119,6 +119,7 @@ export function Unavailable({ title, hint, tr, onOpenPlan }: { title: string; hi
   );
 }
 
+/** Where tasks come in from (GitHub, Linear, Slack), as a Settings section. */
 export function BotsPanel({ cwd, tr, onOpenPlan }: { cwd: string; tr: boolean; onOpenPlan?: () => void }) {
   const [data, setData] = useState<{ hooks: BotHook[]; allowed: boolean; projects: Record<string, string> } | null>(null);
   const [error, setError] = useState('');
@@ -147,7 +148,7 @@ export function BotsPanel({ cwd, tr, onOpenPlan }: { cwd: string; tr: boolean; o
 
   if (error && !data) {
     return (
-      <PageGroup title={tr ? 'Bot’lar' : 'Bots'} hint={hint}>
+      <PageGroup title={tr ? 'Bağlantılar' : 'Connections'} hint={hint}>
         <Unavailable tr={tr} title={tr ? 'Şu an kullanılamıyor' : 'Not available right now'} hint={error} />
       </PageGroup>
     );
@@ -155,23 +156,23 @@ export function BotsPanel({ cwd, tr, onOpenPlan }: { cwd: string; tr: boolean; o
   if (!data) return <PageEmpty>{tr ? 'Yükleniyor…' : 'Loading…'}</PageEmpty>;
   if (!data.allowed) {
     return (
-      <PageGroup title={tr ? 'Bot’lar' : 'Bots'} hint={hint}>
+      <PageGroup title={tr ? 'Bağlantılar' : 'Connections'} hint={hint}>
         <Unavailable tr={tr} onOpenPlan={onOpenPlan} title={tr ? 'Vulgr Pro ile gelir' : 'Comes with Vulgr Pro'}
-          hint={tr ? 'Bot’lar Vulgr’ın sunucusunda çalışır; Pro veya Team planıyla açılır.' : 'Bots run on Vulgr’s server and come with a Pro or Team plan.'} />
+          hint={tr ? 'Bağlantılar Vulgr’ın sunucusunda çalışır; Pro veya Team planıyla açılır.' : 'Connections run on Vulgr’s server and come with a Pro or Team plan.'} />
       </PageGroup>
     );
   }
 
   return (
     <>
-      <PageGroup title={tr ? 'Bot’lar' : 'Bots'} hint={hint}>
+      <PageGroup title={tr ? 'Bağlantılar' : 'Connections'} hint={hint}>
         {data.hooks.map((hook) => (
           <HookRow key={hook.id} hook={hook} linkedTo={data.projects[hook.id]} cwd={cwd} secret={secrets[hook.id]} tr={tr} onChange={load} />
         ))}
-        {!data.hooks.length && <PageEmpty>{tr ? 'Henüz bot yok.' : 'No bots yet.'}</PageEmpty>}
+        {!data.hooks.length && <PageEmpty>{tr ? 'Henüz bağlantı yok.' : 'No connections yet.'}</PageEmpty>}
       </PageGroup>
-      <PageGroup title={tr ? 'Bot ekle' : 'Add a bot'}>
-        <PageRow label={tr ? 'Nereden' : 'From'} hint={tr ? 'Eklediğin bot bu projeye bağlanır; kurulum adımları açılır.' : 'The new bot is linked to this project and its setup steps open.'}>
+      <PageGroup title={tr ? 'Bağlantı ekle' : 'Add a connection'}>
+        <PageRow label={tr ? 'Nereden' : 'From'} hint={tr ? 'Gelen işler bu projede yapılır; ekleyince kurulum adımları açılır.' : 'Tasks from it run in this project; its setup steps open once added.'}>
           <div className="w-[140px]">
             <OptionSelect value={provider} onValueChange={(value) => setProvider(value as BotProvider)}
               items={[{ value: 'github', label: 'GitHub' }, { value: 'linear', label: 'Linear' }, { value: 'slack', label: 'Slack' }]} />

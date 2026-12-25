@@ -23,6 +23,7 @@ import {
   Wrench,
   PanelLeftClose,
   PanelLeftOpen,
+  Bell,
   Snowflake,
   Info,
   CornerDownRight,
@@ -187,6 +188,9 @@ interface ClaudeChatViewProps {
   terminals?: TerminalNav;
   onOpenSettings?: () => void;
   botNav?: BotNav;
+  /** How many approvals wait on the user, wherever they were asked for. */
+  waiting?: number;
+  onOpenWaiting?: () => void;
   onBranchSwitched?: () => void;
   onOpenPullRequest?: () => void;
   /** Discard changes in a folder (the chat's may differ from the app's); the app offers Undo. */
@@ -2626,12 +2630,17 @@ const ChatSidebar: React.FC<{
   repositoryOpen?: boolean;
   onOpenSettings?: () => void;
   botNav?: BotNav;
+  /** How many approvals wait on the user, wherever they were asked for. */
+  waiting?: number;
+  onOpenWaiting?: () => void;
   /** The terminals, listed with the chats so both live in this one sidebar. */
   terminals?: TerminalNav;
   onOpenProfile?: () => void;
   isTr: boolean;
 }> = ({
   botNav,
+  waiting = 0,
+  onOpenWaiting,
   terminals,
   chats,
   chatShown,
@@ -2925,6 +2934,17 @@ const ChatSidebar: React.FC<{
         )}
       </div>
 
+      {waiting > 0 && onOpenWaiting && (
+        <div className="flex-shrink-0 px-2 pb-1">
+          <NavRow
+            icon={<Bell size={17} strokeWidth={1.75} />}
+            label={isTr ? 'Seni bekleyenler' : 'Needs you'}
+            title={isTr ? 'Ajanlar izin istiyor' : 'Agents are asking for permission'}
+            badge={waiting}
+            onClick={onOpenWaiting}
+          />
+        </div>
+      )}
       {onOpenProfile && <SidebarUser onOpenProfile={onOpenProfile} onOpenSettings={onOpenSettings} />}
     </div>
   );
@@ -3090,6 +3110,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   terminals,
   onOpenSettings,
   botNav,
+  waiting,
+  onOpenWaiting,
   onBranchSwitched,
   onOpenPullRequest,
   onRevertFile,
@@ -5233,6 +5255,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             repositoryOpen={repositoryOpen}
             onOpenSettings={onOpenSettings}
             botNav={botNav && { ...botNav, selected: isOpen && botOpen ? bot?.id : null }}
+            waiting={waiting}
+            onOpenWaiting={onOpenWaiting}
             onOpenProfile={onOpenProfile}
             terminals={terminals}
             isTr={isTr}

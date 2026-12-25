@@ -33,8 +33,8 @@ vulgr runner                  # reads ~/.vulgr/runner.json
 }
 ```
 
-- `projects` links bot hooks (the app's Bots page, in the sidebar, shows each hook's URL; the id is
-  its last part) to folders on this machine. Only one computer takes a given task, so a hook can
+- `projects` links bot hooks (Settings → Connections in the app shows each hook's URL; the id is its
+  last part) to folders on this machine. Only one computer takes a given task, so a hook can
   stay linked in the app too: whichever is running first claims it.
 - `automations` are set up here only, not in the app. Triggers: `daily`, `interval` (`"hours": 6`),
   `pull-opened` and `ci-failed`.

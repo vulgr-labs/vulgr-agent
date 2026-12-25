@@ -224,7 +224,8 @@ export function BotCustomizeDialog({ open, onOpenChange, profile, tr, botId, cre
     setError('');
     void window.warpApi?.getAvailableAgents?.().then((found: Record<string, boolean>) => setInstalled(found ?? {})).catch(() => setInstalled({}));
     void window.warpApi?.getAgentModels?.().then((found: AgentModelCatalog) => setModels(found ?? {})).catch(() => {});
-  }, [open, profile]);
+    // Only on opening: `profile` is a new object whenever the app around it renders, and that must not wipe what was typed.
+  }, [open]);
   const set = (patch: Partial<BotProfile>) => setDraft((current) => ({ ...current, ...patch }));
   // A new bot left unnamed takes its character's name.
   const fallbackName = !botId && isCharacter(draft.avatar) ? CHARACTERS[draft.avatar].label[tr ? 0 : 1] : DEFAULT_PROFILE.name;

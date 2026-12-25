@@ -86,7 +86,7 @@ import { hasUnseenNotes, markNotesSeen, OPEN_WHATS_NEW_EVENT, type WhatsNewActio
 import { ClaudeChatView } from './components/ClaudeChatView.js';
 import { BotCustomizeDialog, botRunning, botWaiting, untouchedBot, useBots } from './components/BotChat.js';
 import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE } from '../../src/engine/bot.js';
-import { BotsHub, useApprovals, type HubSection } from './components/BotsHub.js';
+import { ApprovalsDialog, useApprovals } from './components/ApprovalsDialog.js';
 import { SubchatWorkspace } from './components/SubchatWorkspace.js';
 import type { RepositoryTarget } from './components/RepositoryPanel.js';
 import type { SubchatEvent, SubchatProfile } from '../../src/types/subchat.js';
@@ -221,8 +221,7 @@ export const App: React.FC = () => {
   const [repositoryTarget, setRepositoryTarget] = useState<RepositoryTarget>();
   const [repositoryHost, setRepositoryHost] = useState<HTMLElement | null>(null);
   const closeRepository = useCallback(() => setRepositoryOpen(false), []);
-  const [botsHubOpen, setBotsHubOpen] = useState(false);
-  const [hubSection, setHubSection] = useState<HubSection>('bots');
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [subchatProfiles, setSubchatProfiles] = useState<SubchatProfile[]>([]);
   const canRunSubchats = !collab.sessionId || collab.role === 'host';
   // A viewer stays in the AI chat, read-only: no terminals and no agent controls.
@@ -1478,11 +1477,11 @@ export const App: React.FC = () => {
         run: () => openRepository(),
       },
       {
-        id: 'open-bots',
-        label: lang === 'tr' ? 'Botları aç' : 'Open the bots',
+        id: 'new-bot',
+        label: lang === 'tr' ? 'Yeni bot' : 'New bot',
         group: t.app.groups.ai,
-        keywords: 'bot bots botlar telegram slack connections bağlantılar',
-        run: () => setBotsHubOpen(true),
+        keywords: 'bot bots botlar create oluştur teammate',
+        run: () => setBotCreating(true),
       },
       {
         id: 'open-sandbox',
@@ -1604,6 +1603,8 @@ export const App: React.FC = () => {
           ['profile', lang === 'tr' ? 'Profil' : 'Profile'],
           ['general', t.settings.tabGeneral],
           ['agents', t.settings.tabPermissions],
+          ['connections', lang === 'tr' ? 'Bağlantılar (GitHub, Linear, Slack)' : 'Connections (GitHub, Linear, Slack)'],
+          ['phone', lang === 'tr' ? 'Telefon' : 'Phone'],
           ['terminal', t.settings.tabTerminal],
           ['safety', t.settings.tabSafety],
           ['keyboard', t.settings.tabKeyboard],
@@ -1966,12 +1967,9 @@ export const App: React.FC = () => {
       setBotSetup(null);
     }
   };
-  // Straight to what waits on the user when something does; otherwise the section last open.
-  const openBotsHub = () => { if (approvals.length) setHubSection('inbox'); setBotsHubOpen(true); };
   const botNav = {
     bots: bots.bots.map((entry) => ({ id: entry.id, profile: entry.profile, badge: botWaiting(entry), active: botRunning(entry) > 0 })),
     onOpen: (id: string) => openBot(id),
-    waiting: approvals.length, onOpenHub: openBotsHub,
     stage: botStage, onCreate: () => setBotCreating(true), onSkip: () => markBotSetup('skipped'),
     onDelete: deleteBot,
   };
@@ -2300,6 +2298,8 @@ export const App: React.FC = () => {
           onOpenSettings={() => setSettingsModalOpen(true)}
           onOpenProfile={openProfileSettings}
           botNav={botNav}
+          waiting={approvals.length}
+          onOpenWaiting={() => setApprovalsOpen(true)}
           onBranchSwitched={() => {
             void refreshGitBranch();
             void refreshGitDiff();
@@ -2501,13 +2501,7 @@ export const App: React.FC = () => {
           color: BOT_COLORS.find((id) => id !== 'mono' && !bots.bots.some((entry) => entry.profile.color === id)) ?? DEFAULT_PROFILE.color,
         }}
         onSaved={(id) => { markBotSetup('created'); openBot(id); }} />
-      <BotsHub open={botsHubOpen} onOpenChange={setBotsHubOpen} cwd={activeProjectCwd}
-        tr={lang === 'tr'} section={hubSection} onSection={setHubSection}
-        onOpenPlan={() => {
-          setBotsHubOpen(false);
-          setSettingsSection({ section: 'plan', at: Date.now() });
-          setSettingsModalOpen(true);
-        }} />
+      <ApprovalsDialog open={approvalsOpen} onOpenChange={setApprovalsOpen} approvals={approvals} tr={lang === 'tr'} />
     </div>
   );
 };

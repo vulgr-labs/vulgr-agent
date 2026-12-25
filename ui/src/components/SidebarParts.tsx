@@ -130,16 +130,16 @@ export const NavRow: React.FC<{
   mark?: boolean;
   /** The page on screen is this one. */
   selected?: boolean;
-  /** Room at the end for a button laid over the row. */
-  endRoom?: boolean;
+  /** A sign at the end for what the row does. */
+  end?: React.ReactNode;
   onClick: () => void;
-}> = ({ icon, label, combo, title, badge, active, mark, selected, endRoom, onClick }) => (
+}> = ({ icon, label, combo, title, badge, active, mark, selected, end, onClick }) => (
   <button
     type="button"
     onClick={onClick}
     title={title}
     aria-current={selected ? 'page' : undefined}
-    className={`group w-full ${SIDE_ROW} gap-3 pl-2.5 ${endRoom ? 'pr-9' : 'pr-1.5'} text-left text-zinc-100 ${selected ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]'}`}
+    className={`group w-full ${SIDE_ROW} gap-3 pl-2.5 pr-1.5 text-left text-zinc-100 ${selected ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]'}`}
   >
     <span className="w-[18px] flex-shrink-0 flex justify-center text-zinc-200">{icon}</span>
     <span className="flex-1 min-w-0 truncate">{label}</span>
@@ -156,6 +156,7 @@ export const NavRow: React.FC<{
       <span className="mr-1.5 size-1.5 flex-shrink-0 rounded-full bg-signal" aria-hidden />
     ) : null}
     {combo && <KeyTiles combo={combo} />}
+    {end && <span className="flex w-6 flex-shrink-0 justify-center text-zinc-200" aria-hidden>{end}</span>}
   </button>
 );
 
@@ -171,10 +172,6 @@ export interface BotRow {
 export interface BotNav {
   bots: BotRow[];
   onOpen: (id: string) => void;
-  /** Approvals waiting on the user, counted on the section's own row. */
-  waiting: number;
-  /** Opens the Bots page: connections, what waits on the user, phones. */
-  onOpenHub: () => void;
   /** The bot whose conversation is on screen. */
   selected?: string | null;
   /** `new` shows the setup card; `skipped` leaves only the section's add button. */
@@ -243,30 +240,18 @@ export const BotSidebarRow: React.FC<{ bot: BotRow; selected: boolean; onOpen: (
   );
 };
 
-/** The sidebar's Bots section: a row that opens the Bots page, then a setup card until the user makes or skips their first bot, then one row per bot. */
+/** The sidebar's Bots section: a row that makes a new bot, then a setup card until the user makes or skips their first bot, then one row per bot. */
 export const BotsSection: React.FC<{ bot: BotNav; isTr: boolean }> = ({ bot: nav, isTr }) => {
   const addLabel = isTr ? 'Yeni bot' : 'New bot';
   return (
     <div>
-      <div className="relative">
-        <NavRow
-          icon={<Bot size={18} strokeWidth={1.75} />}
-          label={isTr ? 'Botlar' : 'Bots'}
-          title={isTr ? 'Bot bağlantıları, seni bekleyenler ve telefon' : 'Bot connections, needs you and phone'}
-          badge={nav.waiting}
-          endRoom
-          onClick={nav.onOpenHub}
-        />
-        <button
-          type="button"
-          onClick={nav.onCreate}
-          className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-md text-zinc-200 hover:text-zinc-100 hover:bg-fg/[0.08] transition-colors"
-          title={addLabel}
-          aria-label={addLabel}
-        >
-          <Plus size={16} strokeWidth={1.75} />
-        </button>
-      </div>
+      <NavRow
+        icon={<Bot size={18} strokeWidth={1.75} />}
+        label={isTr ? 'Botlar' : 'Bots'}
+        title={addLabel}
+        end={<Plus size={16} strokeWidth={1.75} />}
+        onClick={nav.onCreate}
+      />
       {nav.stage === 'created' && (
         <div className="max-h-[200px] overflow-y-auto">
           {nav.bots.map((row) => (
