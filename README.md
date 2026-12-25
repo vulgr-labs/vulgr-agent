@@ -72,10 +72,10 @@ Pro is $15 a month or $150 a year. Session limits are enforced by Vulgr's sync s
 - **Review and ship**: file editor, diff review, commit, push and pull requests without leaving the app.
 - **Sessions**: tabs name themselves after the work done in them, group, and come back on the next launch.
 - **Work from GitHub and Linear**: hand an issue, a failing CI run, or a pull request's review comments to an agent working in its own worktree.
-- **Automations**: prompts that run daily, every few hours, when a pull request opens or when CI fails.
-- **Bots**: ask Vulgr with `@vulgr` on GitHub or Linear, or `/vulgr` in Slack; the agent runs on your computer (Pro).
+- **Bots**: teammates that split what you ask into tasks for agents, each in its own worktree. They keep notes on what you tell them, start routines on a schedule while the app is open, and take failing checks and review comments on their pull requests back to the agent.
+- **Bots from outside**: ask Vulgr with `@vulgr` on GitHub or Linear, or `/vulgr` in Slack; the agent runs on your computer (Pro).
 - **Phone**: answer agents' approvals, follow runs and send tasks from your phone (Pro).
-- **Runner**: `vulgr runner` does automations and bot tasks on a server or SSH host, without the window ([docs/RUNNER.md](docs/RUNNER.md)).
+- **Runner**: `vulgr runner` does bot tasks on a server or SSH host, without the window, and automations: prompts that run daily, every few hours, when a pull request opens or when CI fails ([docs/RUNNER.md](docs/RUNNER.md)).
 
 ## Screenshots
 
