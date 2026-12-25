@@ -4,9 +4,26 @@ import { Plus, X } from 'lucide-react';
 import type { SessionType, WorkspaceTab } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
-import { runningAgent, shortType } from './Sidebar.js';
 import { SIDE_ROW } from './SidebarParts.js';
 import { NO_DRAG, TerminalGlyph } from './WindowChrome.js';
+
+/** "Antigravity (AGY)" becomes "Antigravity": the label without its parenthesised short form. */
+const shortType = (label: string) => label.replace(/\s*\(.*\)$/, '');
+
+/** The agent a plain terminal is running, from the last command typed in it (`claude`, `codex --resume`, ...). */
+const AGENT_COMMANDS: [RegExp, SessionType][] = [
+  [/^claude\b/, 'claude'],
+  [/^codex\b/, 'codex'],
+  [/^opencode\b/, 'opencode'],
+  [/^(cursor-agent|agent)\b/, 'cursor'],
+  [/^(agy|antigravity)\b/, 'agy'],
+];
+const runningAgent = (tab: WorkspaceTab): SessionType => {
+  const type = tab.sessions[0]?.type || 'shell';
+  if (type !== 'shell') return type;
+  const lastCommand = [...(tab.workLog ?? [])].reverse().find((w) => !w.prompt)?.text.trim() ?? '';
+  return AGENT_COMMANDS.find(([re]) => re.test(lastCommand))?.[1] ?? 'shell';
+};
 
 /** Untitled terminals are named after their agent, numbered when there are several of a kind. */
 export const terminalTitles = (tabs: WorkspaceTab[], typeLabel: Record<SessionType, string>) => {
@@ -52,28 +69,44 @@ interface TerminalTabStripProps {
   busy: (tab: WorkspaceTab) => boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  /** Names a terminal; an empty name brings back its automatic one. */
+  onRename: (id: string, name: string) => void;
   onNew: () => void;
   /** A pane dragged onto the strip leaves its terminal and becomes one of its own. */
   onDetachPane?: (sessionId: string) => void;
 }
 
 /**
- * The terminals as tabs across the header, for when the sidebar that lists them is out of
- * sight (the terminal beside the chat): the agent's logo, the name, a live dot while
- * something runs, close on hover and a new terminal at the end.
+ * The terminals as tabs across the terminal panel's header: the agent's logo, the name
+ * (double-click to change it), a live dot while something runs, close on hover and a new
+ * terminal at the end.
  */
-export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onNew, onDetachPane }) => {
+export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onRename, onNew, onDetachPane }) => {
   const { t, lang } = useI18n();
   const typeLabel = t.common.sessionType;
   const stripRef = useRef<HTMLDivElement>(null);
   const [paneOver, setPaneOver] = useState(false);
+  /** The terminal being renamed, and what is typed so far. */
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
 
-  // The open terminal scrolls into view when it changes.
+  // The open terminal stays in view when it changes, and when the strip gets narrower.
   useEffect(() => {
-    stripRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const strip = stripRef.current;
+    if (!strip) return;
+    const reveal = () => strip.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(strip);
+    return () => resize.disconnect();
   }, [activeTabId]);
 
   const titles = terminalTitles(tabs, typeLabel);
+  const commitName = () => {
+    if (!editing) return;
+    const name = editing.name.trim();
+    if (name !== (tabs.find((tab) => tab.id === editing.id)?.title ?? '')) onRename(editing.id, name);
+    setEditing(null);
+  };
 
   return (
     <div
@@ -121,13 +154,14 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
               tabIndex={active ? 0 : -1}
               aria-selected={active}
               // Drag a terminal onto a pane to place it there, beside the open one.
-              draggable={!active}
+              draggable={!active && editing?.id !== tab.id}
               onDragStart={(e) => {
                 e.dataTransfer.setData(TAB_DRAG_TYPE, tab.id);
                 e.dataTransfer.effectAllowed = 'move';
               }}
-              title={[typeLabel[type], tab.sessions.length > 1 ? t.sidebar.panes(tab.sessions.length) : ''].filter(Boolean).join(' · ')}
+              title={[typeLabel[type], tab.sessions.length > 1 ? t.sidebar.panes(tab.sessions.length) : '', lang === 'tr' ? 'Adını değiştirmek için çift tıkla' : 'Double-click to rename'].filter(Boolean).join(' · ')}
               onClick={() => onSelect(tab.id)}
+              onDoubleClick={() => setEditing({ id: tab.id, name: tab.title })}
               onAuxClick={(e) => {
                 if (e.button === 1 && closable) onClose(tab.id);
               }}
@@ -142,7 +176,27 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
               }`}
             >
               <TerminalTabIcon type={type} name={name} active={active} live={live} />
-              <span className="min-w-0 truncate">{title}</span>
+              {editing?.id === tab.id ? (
+                <input
+                  autoFocus
+                  value={editing.name}
+                  placeholder={title}
+                  aria-label={lang === 'tr' ? 'Terminalin adı' : 'Terminal name'}
+                  onChange={(e) => setEditing({ id: tab.id, name: e.target.value })}
+                  onFocus={(e) => e.target.select()}
+                  onBlur={commitName}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') commitName();
+                    if (e.key === 'Escape') setEditing(null);
+                  }}
+                  className="w-28 min-w-0 bg-transparent text-zinc-100 outline-none placeholder:text-zinc-600"
+                />
+              ) : (
+                <span className="min-w-0 truncate">{title}</span>
+              )}
               {tab.sessions.length > 1 && <span className="flex-shrink-0 text-[10px] tabular-nums text-zinc-600">{tab.sessions.length}</span>}
               {closable && (
                 <button
@@ -180,7 +234,7 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
 export interface TerminalNav {
   tabs: WorkspaceTab[];
   activeTabId: string;
-  /** The terminal is on screen beside the chat; the open one is then marked. */
+  /** The terminal is on screen; the open one is then marked. */
   open: boolean;
   busy: (tab: WorkspaceTab) => boolean;
   /** The folder a terminal is in now, to file it under its project. */

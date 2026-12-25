@@ -153,7 +153,7 @@ const cursors = (t: Messages): OptionItem[] => [
 const LANGUAGE_ITEMS: OptionItem[] = LANGUAGES.map((l) => ({ value: l.value, label: l.label }));
 
 /** Settings that travel in an export; secrets, per-project entries and timestamps stay behind. */
-const EXPORT_KEYS = ['defaultShell', 'fontSize', 'cursorStyle', 'claude', 'agy', 'codex', 'autoSandbox', 'notifyRuns', 'notifyCommands', 'coAuthorVulgr', 'defaultVerifyCmd', 'workspaceMode', 'shortcuts'] as const;
+const EXPORT_KEYS = ['defaultShell', 'fontSize', 'cursorStyle', 'claude', 'agy', 'codex', 'autoSandbox', 'notifyRuns', 'notifyCommands', 'coAuthorVulgr', 'defaultVerifyCmd', 'shortcuts'] as const;
 const EXPORT_FORMAT = 'vulgr-settings';
 
 /** Takes the known settings from an imported file, keeping each only if its type matches the current one. */
@@ -830,27 +830,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
                 {show('general') && (
                   <>
                     <Group title={s.appearance}>
-                      <Row
-                        label={lang === 'tr' ? 'Çalışma Arayüzü Modu' : 'Workspace Interface Mode'}
-                        hint={
-                          lang === 'tr'
-                            ? 'Uygulamayı klasik bölünmüş CLI terminalleriyle veya tek ekranlı AI / Ortak Ajan Sohbeti (Chat) modunda kullanın.'
-                            : 'Switch between classic split CLI terminals and the unified solo/multi-agent Chat interface.'
-                        }
-                      >
-                        <div className="flex justify-end">
-                          <Segmented
-                            value={config.workspaceMode === 'chat' ? 'chat' : 'cli'}
-                            items={[
-                              { value: 'cli', label: lang === 'tr' ? 'CLI / Terminal' : 'CLI / Terminal' },
-                              { value: 'chat', label: lang === 'tr' ? 'Sohbet (Chat)' : 'Chat Mode' },
-                            ]}
-                            onChange={(value) =>
-                              setConfig({ ...config, workspaceMode: value === 'chat' ? 'chat' : 'cli' })
-                            }
-                          />
-                        </div>
-                      </Row>
                       <Row label={s.languageTitle} hint={s.languageDescription} htmlFor="ui-language">
                         <OptionSelect id="ui-language" value={lang} items={LANGUAGE_ITEMS} onValueChange={(value) => setLang(value as Lang)} />
                       </Row>

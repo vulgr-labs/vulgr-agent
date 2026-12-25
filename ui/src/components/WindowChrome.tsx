@@ -100,64 +100,44 @@ export const ChromeLead: React.FC<{
   );
 };
 
-/** What the workspace shows: the chat, the terminals, or (both lit) one beside the other. */
-export const ViewSwitch: React.FC<{ chat: boolean; terminal: boolean; onChat: () => void; onTerminal: () => void }> = ({ chat, terminal, onChat, onTerminal }) => {
-  const { lang } = useI18n();
-  const tr = lang === 'tr';
-  const options = [
-    { on: chat, run: onChat, icon: <ChatGlyph />, label: tr ? 'Yalnızca sohbet' : 'Chat only' },
-    { on: terminal, run: onTerminal, icon: <TerminalGlyph />, label: tr ? 'Yalnızca terminaller' : 'Terminals only' },
-  ];
-  return (
-    <div role="group" aria-label={tr ? 'Görünüm' : 'View'} className="flex items-center gap-0.5 p-0.5 rounded-lg bg-fg/[0.05]">
-      {options.map((option) => (
-        <button
-          key={option.label}
-          type="button"
-          onClick={option.run}
-          aria-pressed={option.on}
-          title={option.label}
-          aria-label={option.label}
-          className={`w-8 h-6 flex items-center justify-center rounded-md transition-colors ${option.on ? 'bg-fg/[0.12] text-zinc-100' : 'text-zinc-500 hover:text-zinc-200'}`}
-        >
-          {option.icon}
-        </button>
-      ))}
-    </div>
-  );
-};
-
 /** Back and forward through what was on screen; one that leads nowhere is missing. */
 export interface ViewTrail {
   back?: () => void;
   forward?: () => void;
 }
 
-/** The sidebar's header row: traffic lights, the hide button, back and forward, and the view switch at its end. */
+/** The sidebar's header row: traffic lights, the hide button, back and forward. */
 export const SidebarChromeRow: React.FC<{
   onClose: () => void;
   trail?: ViewTrail;
-  viewSwitch?: React.ReactNode;
-}> = ({ onClose, trail, viewSwitch }) => {
+}> = ({ onClose, trail }) => {
   const { lang } = useI18n();
   const arrow = 'w-6 h-7 flex items-center justify-center rounded-md transition-colors text-zinc-400 enabled:hover:text-zinc-100 enabled:hover:bg-fg/[0.06] disabled:text-zinc-600';
   const back = lang === 'tr' ? 'Geri' : 'Back';
   const forward = lang === 'tr' ? 'İleri' : 'Forward';
   return (
-    <div className={`${CHROME_ROW} flex items-center justify-between pr-2`} style={DRAG}>
-      <div className="flex items-center gap-1.5">
-        <ChromeLead sidebarOpen onToggleSidebar={onClose} />
-        {trail && (
-          <div className="flex items-center gap-0.5" style={NO_DRAG}>
-            <button type="button" disabled={!trail.back} onClick={trail.back} className={arrow} title={back} aria-label={back}><ChevronLeft size={17} strokeWidth={1.75} /></button>
-            <button type="button" disabled={!trail.forward} onClick={trail.forward} className={arrow} title={forward} aria-label={forward}><ChevronRight size={17} strokeWidth={1.75} /></button>
-          </div>
-        )}
-      </div>
-      <div className="flex items-center" style={NO_DRAG}>{viewSwitch}</div>
+    <div className={`${CHROME_ROW} flex items-center gap-1.5 pr-2`} style={DRAG}>
+      <ChromeLead sidebarOpen onToggleSidebar={onClose} />
+      {trail && (
+        <div className="flex items-center gap-0.5" style={NO_DRAG}>
+          <button type="button" disabled={!trail.back} onClick={trail.back} className={arrow} title={back} aria-label={back}><ChevronLeft size={17} strokeWidth={1.75} /></button>
+          <button type="button" disabled={!trail.forward} onClick={trail.forward} className={arrow} title={forward} aria-label={forward}><ChevronRight size={17} strokeWidth={1.75} /></button>
+        </div>
+      )}
     </div>
   );
 };
+
+/** Closes the panel whose header it ends. */
+export interface PanelClose {
+  label: string;
+  run: () => void;
+}
+export const PanelCloseButton: React.FC<PanelClose> = ({ label, run }) => (
+  <button type="button" onClick={run} style={NO_DRAG} className={iconBtn()} title={label} aria-label={label}>
+    <X size={15} strokeWidth={1.6} />
+  </button>
+);
 
 export interface MenuItem {
   icon: React.ReactNode;
@@ -226,9 +206,9 @@ export const MoreMenu: React.FC<{ groups: MenuItem[][] }> = ({ groups }) => {
 
 export interface ChromeToolsProps {
   onOpenPalette: () => void;
-  /** Only in the terminal view: adds a pane to the right ('h') or below ('v'). */
+  /** Only for the terminal: adds a pane to the right ('h') or below ('v'). */
   onSplit?: (direction: 'h' | 'v') => void;
-  /** Only in the terminal view; the chat has its own changes panel. */
+  /** Only for the terminal; the chat has its own changes panel. */
   onToggleDiff?: () => void;
   diffOpen?: boolean;
   hasUncommittedDiff?: boolean;
@@ -249,6 +229,8 @@ export interface ChromeToolsProps {
   whatsNewUnseen?: boolean;
   /** What the view itself adds, at the top of the menu. */
   viewItems?: MenuItem[];
+  /** Set while the panel can be closed. */
+  close?: PanelClose;
 }
 
 /** The end of the main header: search, changes, a menu for the rest, and the window controls off macOS. */
@@ -272,6 +254,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onOpenWhatsNew,
   whatsNewUnseen,
   viewItems = [],
+  close,
 }) => {
   const { t, lang } = useI18n();
   const keymap = useShortcuts();
@@ -354,6 +337,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
         </button>
       )}
       <MoreMenu groups={[viewItems, project, app]} />
+      {close && <PanelCloseButton {...close} />}
       {hasWindowControls && (
         <div className="flex items-center h-10 -mr-2 ml-1">
           <button

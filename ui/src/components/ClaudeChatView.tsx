@@ -47,7 +47,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { CustomEndpointsModal } from './CustomEndpointsModal.js';
-import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, type MenuItem, MoreMenu, NO_DRAG, SidebarChromeRow, TerminalGlyph, type ViewTrail } from './WindowChrome.js';
+import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, type MenuItem, MoreMenu, NO_DRAG, PanelCloseButton, SidebarChromeRow, TerminalGlyph, type ViewTrail } from './WindowChrome.js';
 import { ChatGreeting } from './ChatGreeting.js';
 import { SidebarUser } from './SidebarUser.js';
 import { ReviewView } from './ReviewView.js';
@@ -127,7 +127,10 @@ const FilesView = React.lazy(() => import('./FilesView.js').then((m) => ({ defau
 export type { ChatAgentId };
 
 interface ClaudeChatViewProps {
+  /** The chat panel is on screen. The sidebar always is, and chats go on working without the panel. */
   isOpen: boolean;
+  /** Brings the chat panel into view, for a chat picked in the sidebar. */
+  onOpen: () => void;
   /** The open bot's conversation, shown in the chat panel in place of the current chat. */
   bot?: BotView;
   botOpen?: boolean;
@@ -136,7 +139,10 @@ interface ClaudeChatViewProps {
   /** Deletes a bot (the last one too: a fresh one takes its place). */
   onBotDelete?: (id: string) => Promise<void>;
   onBotOpenChange?: (open: boolean) => void;
-  onClose: () => void;
+  /** Closes the chat panel; missing while nothing else would be left on screen. */
+  onClose?: () => void;
+  sidebarOpen: boolean;
+  onSidebarOpenChange: (open: boolean) => void;
   cwd: string;
   chatCwd: string;
   projectChangesRevision: number;
@@ -158,8 +164,6 @@ interface ClaudeChatViewProps {
   runningFolders?: React.MutableRefObject<string[]>;
   /** Set here: moves the saved chats of a worktree that is gone back to its project. */
   leaveWorktree?: React.MutableRefObject<((path: string) => void) | null>;
-  /** The chat/terminal switch at the top of the sidebar. */
-  viewSwitch?: React.ReactNode;
   trail?: ViewTrail;
   /** The app's own entries of the sidebar's "More" menu. */
   moreItems?: RowMenuItem[];
@@ -2587,6 +2591,8 @@ function reduceTeamEvent(prev: ChatReducerState, event: any, _isTr: boolean, mod
 /** The chats' sidebar: links, then every project (folder) as a heading with its chats under it. */
 const ChatSidebar: React.FC<{
   chats: ChatSummary[];
+  /** The chat panel is on screen; without it no chat reads as open. */
+  chatShown: boolean;
   currentId: string | null;
   projects: string[];
   activeWorkspace: string;
@@ -2600,7 +2606,6 @@ const ChatSidebar: React.FC<{
   onDelete: (id: string) => void;
   /** Goes on from a chat in a new one, in a worktree if asked. */
   onFork: (id: string, inWorktree: boolean) => void;
-  viewSwitch?: React.ReactNode;
   /** Opens a project's terminal; with the chat on screen in that project, it becomes that chat's. */
   onOpenTerminal: (id: string, inOpenProject: boolean) => void;
   onRemoveProject: (projectCwd: string) => void;
@@ -2619,6 +2624,7 @@ const ChatSidebar: React.FC<{
   botNav,
   terminals,
   chats,
+  chatShown,
   currentId,
   projects,
   activeWorkspace,
@@ -2630,7 +2636,6 @@ const ChatSidebar: React.FC<{
   onSelect,
   onDelete,
   onFork,
-  viewSwitch,
   onOpenTerminal,
   onRemoveProject,
   onSelectWorkspace,
@@ -2736,7 +2741,7 @@ const ChatSidebar: React.FC<{
       onOpen: () => open(tab.id),
     };
   };
-  const chatOpen = !botNav?.selected && chats.some((c) => c.id === currentId);
+  const newChatOpen = chatShown && !botNav?.selected && !chats.some((c) => c.id === currentId);
 
   return (
     <div
@@ -2744,14 +2749,14 @@ const ChatSidebar: React.FC<{
       className="relative h-full flex-shrink-0 flex flex-col select-none overflow-hidden"
       style={{ width: SIDEBAR_WIDTH }}
     >
-      <SidebarChromeRow onClose={onClose} trail={trail} viewSwitch={viewSwitch} />
+      <SidebarChromeRow onClose={onClose} trail={trail} />
 
       <div className="px-2 pt-1 flex-shrink-0 space-y-px">
         {!projectLocked && <NavRow
           icon={<Plus size={18} strokeWidth={1.75} />}
           label={isTr ? 'Yeni sohbet' : 'New chat'}
           title={isTr ? 'Bu projede yeni sohbet' : 'New chat in this project'}
-          selected={!chatOpen && !botNav?.selected}
+          selected={newChatOpen}
           onClick={() => onNewChat(activeWorkspace)}
         />}
         <SearchRow
@@ -2764,7 +2769,7 @@ const ChatSidebar: React.FC<{
           <NavRow
             icon={<span className="scale-110 flex"><TerminalGlyph /></span>}
             label={isTr ? 'Yeni terminal' : 'New terminal'}
-            title={isTr ? 'Sohbetin yanında bir terminal daha aç; istediğin kadar açabilirsin' : 'Open one more terminal beside the chat, as many as you like'}
+            title={isTr ? 'Bir terminal daha aç; istediğin kadar açabilirsin' : 'Open one more terminal, as many as you like'}
             onClick={() => terminals.onNew()}
           />
         )}
@@ -3021,7 +3026,10 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   onBotDelete,
   onBotOpenChange,
   isOpen,
+  onOpen,
   onClose,
+  sidebarOpen,
+  onSidebarOpenChange,
   cwd,
   chatCwd,
   projectChangesRevision,
@@ -3037,7 +3045,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   openChatId,
   runningFolders,
   leaveWorktree,
-  viewSwitch,
   trail,
   moreItems,
   onChatShown,
@@ -3126,9 +3133,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   // The file editor, same footprint as the review; filesPath is the file to open first.
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesPath, setFilesPath] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState<boolean>(() =>
-    readLocal('vulgr.chatHistoryOpen', true, (r) => r !== '0')
-  );
 
   const projectLocked = !!collab.sessionId;
   const projectLockedRef = useRef(projectLocked);
@@ -3464,12 +3468,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       localStorage.setItem('vulgr.chatEffort', effort);
       localStorage.setItem('vulgr.chatModelFlags', JSON.stringify(flags));
       localStorage.setItem('vulgr.teamAgents', JSON.stringify(team));
-      localStorage.setItem('vulgr.chatHistoryOpen', historyOpen ? '1' : '0');
       localStorage.setItem('vulgr.chatThinkingOpen', thinkingOpen ? '1' : '0');
       localStorage.setItem('vulgr.chatApprovals', approvalMode);
       localStorage.setItem('vulgr.teamFast', teamFast ? '1' : '0');
     } catch {}
-  }, [mode, agent, modelByAgent, effort, flags, team, historyOpen, thinkingOpen, approvalMode, teamFast]);
+  }, [mode, agent, modelByAgent, effort, flags, team, thinkingOpen, approvalMode, teamFast]);
 
   const families = useMemo(() => {
     const out = {} as Record<ChatAgentId, ModelFamily[]>;
@@ -3519,11 +3522,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   }, [api, chatCwd]);
 
   useEffect(() => {
-    if (!isOpen || !api) return;
+    if (!api) return;
     api.getAvailableAgents?.().then((avail: Record<string, boolean>) => avail && setAvailable(avail)).catch(() => {});
     api.getRecentProjects?.().then((list: string[]) => Array.isArray(list) && setRecentProjects(list)).catch(() => {});
     void loadModels(false);
-  }, [isOpen, api, loadModels]);
+  }, [api, loadModels]);
 
   useEffect(() => {
     if (isOpen) void refreshDiff();
@@ -3573,8 +3576,9 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   );
 
   // Claude Code stream-json events (solo Claude) and coordinator events (other agents / team).
+  // Followed with the panel closed too: a chat goes on working there.
   useEffect(() => {
-    if (!isOpen || !api) return;
+    if (!api) return;
 
     const offEvent = api.onClaudeChatEvent?.(({ id, event }: { id: string; event: any }) => {
       const targetChatId = runIdToChatIdRef.current.get(id) || id;
@@ -3709,12 +3713,12 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       offExit?.();
       offTeam?.();
     };
-  }, [isOpen, api, refreshDiff, mode, isTr, cwd, saveChatSession, notifyRunEnd]);
+  }, [api, refreshDiff, mode, isTr, cwd, saveChatSession, notifyRunEnd]);
 
   useEffect(() => {
     if (!isAtBottomRef.current) return;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'auto' });
-  }, [state.messages]);
+  }, [state.messages, isOpen]);
 
   const stopClaude = useCallback(() => {
     const cur = claudeRef.current;
@@ -4101,8 +4105,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   }, [state.messages, state.meta.claudeSessionId]);
 
   useEffect(() => {
-    if (isOpen) void loadChats();
-  }, [isOpen, loadChats]);
+    void loadChats();
+  }, [loadChats]);
 
   // Approval requests from this chat's Claude process or team run.
   useEffect(() => {
@@ -4266,6 +4270,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
           persistProjects([dir, ...registeredProjects]);
         }
         handleNewChatInProject(dir);
+        onBotOpenChange?.(false);
+        onOpen();
       }
     } catch (err) {
       console.warn('[ClaudeChatView] Failed to add new project:', err);
@@ -4634,8 +4640,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       ? 'Düşünüyor'
       : 'Thinking';
 
-  if (!isOpen) return null;
-
   const teamTalkTyped = !!collab.sessionId && isTeamTalk(input.trim(), attachments.length > 0);
   const placeholder = running
     ? isTr
@@ -4659,9 +4663,10 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     onSwitched: () => onBranchSwitched?.(),
     onOpenPullRequest,
   });
+  const panelClose = onClose && { label: isTr ? 'Sohbet panelini kapat (çalışan sohbet devam eder)' : 'Close the chat panel (a running chat goes on)', run: onClose };
   /** The chat's less used switches, at the top of the header's three-dot menu. */
   const menuItems: MenuItem[] = [
-    ...(historyOpen ? [] : [{ icon: <SquarePen size={14} />, label: isTr ? 'Yeni sohbet' : 'New chat', run: handleNewChat }]),
+    ...(sidebarOpen ? [] : [{ icon: <SquarePen size={14} />, label: isTr ? 'Yeni sohbet' : 'New chat', run: handleNewChat }]),
     { icon: <Users size={14} />, label: c.open, run: () => onTeamOpenChange(!teamOpen), checked: teamOpen || !!collab.sessionId },
     ...(empty
       ? []
@@ -5090,24 +5095,26 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   );
 
   return (
-    <div className="absolute inset-y-0 left-0 z-30 flex bg-shell" style={{ right: terminalInset ?? 0 }} onPaste={canAttach ? onPaste : undefined}
-      onDragOver={canAttach ? onDragOver : undefined} onDrop={canAttach ? onDrop : undefined}>
-      {/* Kept mounted so it can slide closed, like the terminal sidebar: the wrapper's width animates and clips it. */}
+    // With the chat panel closed this is only as wide as the sidebar, and the terminal has the rest.
+    <div className="absolute inset-y-0 left-0 z-30 flex bg-shell" style={isOpen ? { right: terminalInset ?? 0 } : undefined} onPaste={canAttach && isOpen ? onPaste : undefined}
+      onDragOver={canAttach && isOpen ? onDragOver : undefined} onDrop={canAttach && isOpen ? onDrop : undefined}>
+      {/* Kept mounted so it can slide closed: the wrapper's width animates and clips it. */}
       <div
         className="relative flex-shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-        style={{ width: historyOpen ? SIDEBAR_WIDTH : 0 }}
-        inert={!historyOpen}
-        aria-hidden={!historyOpen}
+        style={{ width: sidebarOpen ? SIDEBAR_WIDTH : 0 }}
+        inert={!sidebarOpen}
+        aria-hidden={!sidebarOpen}
       >
         <div
           className={`h-full transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-            historyOpen ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'
+            sidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'
           }`}
           style={{ width: SIDEBAR_WIDTH }}
         >
           <ChatSidebar
             chats={chats}
-            currentId={chatIdRef.current}
+            chatShown={isOpen}
+            currentId={isOpen ? chatIdRef.current : null}
             projects={allProjects}
             activeWorkspace={chatCwd}
             runningChatIds={runningChatIds}
@@ -5115,15 +5122,15 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             onNewProject={handleNewProject}
             onNewChat={(project) => {
               onBotOpenChange?.(false);
+              onOpen();
               if (!projectLockedRef.current) handleNewChatInProject(project);
             }}
-            onClose={() => setHistoryOpen(false)}
-            onSelect={(id) => { onBotOpenChange?.(false); void openChat(id); }}
+            onClose={() => onSidebarOpenChange(false)}
+            onSelect={(id) => { onBotOpenChange?.(false); onOpen(); void openChat(id); }}
             onDelete={(id) => void deleteChat(id)}
-            onFork={(id, inWorktree) => void forkChat(id, inWorktree)}
-            viewSwitch={viewSwitch}
+            onFork={(id, inWorktree) => { onOpen(); void forkChat(id, inWorktree); }}
             onOpenTerminal={(id, inOpenProject) => {
-              if (inOpenProject && !botOpen) terminals?.onAttach(id, ensureChatId());
+              if (inOpenProject && isOpen && !botOpen) terminals?.onAttach(id, ensureChatId());
               terminals?.onSelect(id);
             }}
             onRemoveProject={handleRemoveProject}
@@ -5132,7 +5139,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             trail={trail}
             moreItems={moreItems}
             onOpenSettings={onOpenSettings}
-            botNav={botNav && { ...botNav, selected: botOpen ? bot?.id : null }}
+            botNav={botNav && { ...botNav, selected: isOpen && botOpen ? bot?.id : null }}
             onOpenProfile={onOpenProfile}
             terminals={terminals}
             isTr={isTr}
@@ -5140,18 +5147,18 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         </div>
       </div>
       {/* Beside the terminal the gap between them is the terminal's own, so the chat adds none on its right. */}
-      <div className={`relative flex-1 min-w-0 flex ${historyOpen ? (terminalInset ? 'py-2' : 'p-2 pl-0') : ''}`}>
+      {isOpen && <div className={`relative flex-1 min-w-0 flex ${sidebarOpen ? (terminalInset ? 'py-2' : 'p-2 pl-0') : ''}`}>
       {botOpen && bot && (
-        <div className="app-panel" data-flush={!historyOpen}>
-          <BotChat key={bot.id} bot={bot} tr={isTr} onDelete={onBotDelete ? () => onBotDelete(bot.id) : undefined} lead={!historyOpen ? <ChromeLead sidebarOpen={false} onToggleSidebar={() => setHistoryOpen(true)} /> : undefined} />
+        <div className="app-panel" data-flush={!sidebarOpen}>
+          <BotChat key={bot.id} bot={bot} tr={isTr} onDelete={onBotDelete ? () => onBotDelete(bot.id) : undefined} lead={!sidebarOpen ? <ChromeLead sidebarOpen={false} onToggleSidebar={() => onSidebarOpenChange(true)} /> : undefined} close={panelClose} />
         </div>
       )}
-      <div data-backdrop="chat" className="app-panel" data-flush={!historyOpen} style={botOpen && bot ? { display: 'none' } : undefined}>
+      <div data-backdrop="chat" className="app-panel" data-flush={!sidebarOpen} style={botOpen && bot ? { display: 'none' } : undefined}>
         {/* Header */}
         <div className={`${CHROME_ROW} @container flex items-center justify-between gap-3 pr-3`} style={DRAG}>
-          <div className={`flex items-center gap-3 min-w-0 ${historyOpen ? 'pl-3' : ''}`}>
-            {!historyOpen && (
-              <ChromeLead sidebarOpen={false} onToggleSidebar={() => setHistoryOpen(true)} />
+          <div className={`flex items-center gap-3 min-w-0 ${sidebarOpen ? 'pl-3' : ''}`}>
+            {!sidebarOpen && (
+              <ChromeLead sidebarOpen={false} onToggleSidebar={() => onSidebarOpenChange(true)} />
             )}
             <div className="flex items-center gap-1 min-w-0">
               <span className="text-[13px] font-medium text-zinc-200 truncate">{title}</span>
@@ -5200,10 +5207,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
               </button></>}
               {chromeTools ? (
                 // Bots are already in the sidebar while it is open.
-                <ChromeTools {...chromeTools} {...(historyOpen ? { onOpenBot: undefined, onOpenBots: undefined } : {})} viewItems={menuItems} />
+                <ChromeTools {...chromeTools} {...(sidebarOpen ? { onOpenBot: undefined, onOpenBots: undefined } : {})} viewItems={menuItems} />
               ) : (
                 <MoreMenu groups={[menuItems]} />
               )}
+              {panelClose && <PanelCloseButton {...panelClose} />}
             </div>
           </div>
         </div>
@@ -5266,7 +5274,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
             <div className="w-full max-w-[680px] -mt-12">
               <ChatGreeting isTr={isTr} />
               {isTeamViewer ? <div className="text-center text-[12px] text-zinc-500 py-3">{c.readOnly}</div> : composer}
-              {!historyOpen && recentChats.length > 0 && (
+              {!sidebarOpen && recentChats.length > 0 && (
                 <div data-calm className="mt-6">
                   <div className="px-2 mb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
                     {isTr ? 'Son sohbetler' : 'Recent chats'}
@@ -5337,7 +5345,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
           )}
         </div>
       </div>
-      </div>
+      </div>}
 
       <ToastStack toasts={toasts} onRemove={removeToast} />
 

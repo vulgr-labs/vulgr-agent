@@ -15,7 +15,7 @@ import { ChatContent } from './ChatContent.js';
 import { FlowInput } from './FlowParts.js';
 import { OptionSelect } from './OptionSelect.js';
 import { textareaClass } from './PageParts.js';
-import { CHROME_ROW, DRAG, NO_DRAG } from './WindowChrome.js';
+import { CHROME_ROW, DRAG, NO_DRAG, PanelCloseButton, type PanelClose } from './WindowChrome.js';
 import { subchatError } from './subchatCopy.js';
 
 export interface BotView {
@@ -400,8 +400,10 @@ function TaskDrawer({ tasks, tr, selected, onSelect, onClose, onError, onReply }
 }
 
 /** The bot as a conversation in the chat panel: its face and name, its updates as cards, and its tasks in a side drawer. */
-export function BotChat({ bot: view, tr, lead, onDelete }: {
+export function BotChat({ bot: view, tr, lead, onDelete, close }: {
   bot: BotView; tr: boolean; lead?: ReactNode; onDelete?: () => Promise<void>;
+  /** Set while the panel can be closed. */
+  close?: PanelClose;
 }) {
   const running = botRunning(view);
   const waiting = botWaiting(view);
@@ -484,6 +486,7 @@ export function BotChat({ bot: view, tr, lead, onDelete }: {
               aria-label={tr ? 'Sohbeti temizle' : 'Clear chat'}
               className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-fg/[0.05] hover:text-zinc-200"><Trash2 size={14} /></button>
           )}
+          {close && <PanelCloseButton {...close} />}
         </div>
       </header>
 

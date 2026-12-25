@@ -19,8 +19,6 @@ export interface WorkspaceTab {
   activeSessionId: string;
   /** Percentage width/height (sums to 100) for each pane, in session order. */
   paneSizes?: number[];
-  /** User-made sidebar group this terminal is filed under; none = ungrouped. */
-  groupId?: string;
   /** The AI chat this terminal was opened from; the sidebar then shows it as part of that chat. */
   chatId?: string;
   /** True when the title is generated from the work done in the tab ('' = untitled). */
@@ -37,13 +35,6 @@ export interface WorkspaceTab {
 export type PaneNode =
   | { kind: 'leaf'; id: string }
   | { kind: 'split'; axis: 'x' | 'y'; children: PaneNode[]; sizes: number[] };
-
-/** A named, user-made group of terminals in the sidebar. */
-export interface TerminalGroup {
-  id: string;
-  name: string;
-  cwd?: string;
-}
 
 export interface WorkEntry {
   text: string;
@@ -295,8 +286,6 @@ export interface WarpConfig {
   defaultVerifyCmd: string;
   openRouterApiKey?: string;
   systemOneModel?: string;
-  /** Primary workspace mode: 'cli' (terminal panes) or 'chat' (Antigravity-style solo & multi-agent chat). */
-  workspaceMode?: 'cli' | 'chat';
   /** Keyboard shortcuts the user changed: action id -> combo like 'Ctrl+Shift+T'. */
   shortcuts?: Record<string, string>;
   /** Per-project overrides, keyed by project folder; changed only through setProjectConfig. */
