@@ -98,7 +98,7 @@ Pro is $15 a month or $150 a year. Session limits are enforced by Vulgr's sync s
 
 ## Build from source
 
-Requirements: Node.js 22, and build tools for `node-pty` (Xcode Command Line Tools on macOS, "Desktop development with C++" on Windows, `build-essential` and Python 3 on Linux).
+Requirements: Node.js 22.12 or newer (22 LTS recommended), and build tools for `node-pty` (Xcode Command Line Tools on macOS, "Desktop development with C++" on Windows, `build-essential` and Python 3 on Linux).
 
 ```bash
 git clone https://github.com/vulgr-labs/vulgr-agent.git

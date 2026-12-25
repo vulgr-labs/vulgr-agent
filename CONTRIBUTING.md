@@ -30,7 +30,7 @@ npm run build
 npm run dev:app
 ```
 
-You need Node.js 22 and the build tools for `node-pty` (see the README).
+You need Node.js 22.12 or newer (22 LTS recommended) and the build tools for `node-pty` (see the README).
 
 ## Before you open a pull request
 
