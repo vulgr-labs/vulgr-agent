@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, copyFileSync, symlinkSync, lstatSync, readlinkSync, unlinkSync, rmdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { GitUtils, excludeFromGit, type GitDiffResult } from './gitUtils.js';
 import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
@@ -26,6 +26,9 @@ export interface SandboxMergeResult {
   error?: string;
 }
 
+/** The project a path belongs to: for a folder inside one of the app's worktrees, the repository that has them. */
+export const projectOfWorktree = (path: string): string => path.replace(/[\\/]\.(?:vulgr|warp)-worktrees(?:[\\/].*)?$/, '');
+
 export class WorktreeManager {
   private readonly mainCwd: string;
   private readonly git: GitUtils;
@@ -42,6 +45,43 @@ export class WorktreeManager {
       cwd, encoding: 'utf-8', windowsHide: true, timeout: 10_000,
     });
     return new WorktreeManager(stdout.trim());
+  }
+
+  /**
+   * A worktree of the repository `cwd` is in. `manager` works on `cwd`'s own folder; `home` on the folder the
+   * worktree was made in (the project, or another worktree for one made there), which is where it is merged.
+   * `nested` are the worktrees inside it, which would be deleted with it.
+   */
+  static async findSandbox(cwd: string, path: string) {
+    const manager = await WorktreeManager.forDirectory(cwd);
+    const sandboxes = await manager.listSandboxesAsync();
+    const sandbox = sandboxes.find((item) => resolve(item.worktreePath) === resolve(path));
+    if (!sandbox) throw new Error('Worktree not found in the selected repository.');
+    const holder = dirname(sandbox.worktreePath);
+    const folder = /^\.(vulgr|warp)-worktrees$/.test(basename(holder)) ? dirname(holder) : projectOfWorktree(manager.mainCwd);
+    const home = new WorktreeManager(existsSync(folder) ? folder : projectOfWorktree(folder));
+    const nested = sandboxes.filter((item) => resolve(item.worktreePath).startsWith(resolve(path) + sep));
+    return { manager, sandbox, home, nested };
+  }
+
+  /**
+   * A worktree for a chat or terminal that works in `cwd`: it starts at that folder's last commit
+   * and `folder` is the same place inside the copy (`cwd` may be a subfolder of the repository).
+   */
+  static async createFor(cwd: string, runId?: string): Promise<SandboxSession & { folder: string }> {
+    const options = { cwd, encoding: 'utf-8' as const, windowsHide: true, timeout: 10_000 };
+    const { mainCwd } = await WorktreeManager.forDirectory(cwd).catch(() => {
+      throw new Error('This folder is not in a Git repository.');
+    });
+    // Beside the project's other worktrees, also when made from inside one.
+    const manager = new WorktreeManager(projectOfWorktree(mainCwd));
+    const head = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], options).catch(() => {
+      throw new Error('The repository has no commits yet.');
+    });
+    const prefix = (await execFileAsync('git', ['rev-parse', '--show-prefix'], options)).stdout.trim();
+    const sandbox = await manager.createSandbox(runId, head.stdout.trim());
+    const folder = resolve(sandbox.worktreePath, prefix);
+    return { ...sandbox, folder: existsSync(folder) ? folder : sandbox.worktreePath };
   }
 
   /** Keeps .vulgr-worktrees out of `git status` without editing the user's .gitignore. */

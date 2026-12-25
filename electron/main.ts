@@ -53,7 +53,7 @@ import { SharedSkillsRegistry, interpolateSkillCommand } from '../src/engine/sha
 import { getAgentCommands } from '../src/engine/agentCommands.js';
 import { MemoryStore } from '../src/engine/memoryStore.js';
 import { ContextOptimizer } from '../src/engine/contextOptimizer.js';
-import { WorktreeManager } from '../src/git/worktreeManager.js';
+import { projectOfWorktree, WorktreeManager } from '../src/git/worktreeManager.js';
 import { BOT_ID, BotFleet } from './botFleet.js';
 import { executeAgentTurn } from '../src/engine/threads/agentTurnWorker.js';
 import { AutoSuggestEngine } from '../src/engine/autoSuggest.js';
@@ -1235,23 +1235,20 @@ function setupIpcHandlers() {
   });
 
   // Git Worktree Sandbox IPC Handlers
-  ipcMain.handle('sandbox:create', async (_, { runId, baseBranch } = {}) => {
-    return worktreeManager.createSandbox(runId, baseBranch);
+  ipcMain.handle('sandbox:create', async (_, { runId, baseBranch, cwd } = {}) => {
+    if (!cwd) return worktreeManager.createSandbox(runId, baseBranch);
+    if (workSession) throw new Error('Not available during a shared session.');
+    return WorktreeManager.createFor(cwd, runId);
   });
   const sandboxManagerFor = (cwd?: string) => WorktreeManager.forDirectory(lockCwd(cwd) || currentCwd);
-  const scopedSandbox = async (cwd: string, path: string) => {
-    const manager = await sandboxManagerFor(cwd);
-    const sandbox = (await manager.listSandboxesAsync()).find((item) => resolve(item.worktreePath) === resolve(path));
-    if (!sandbox) throw new Error('Worktree not found in the selected repository.');
-    return { manager, sandbox };
-  };
+  const scopedSandbox = (cwd: string, path: string) => WorktreeManager.findSandbox(lockCwd(cwd) || currentCwd, path);
   ipcMain.handle('sandbox:list', async (_, cwd?: string) => {
     return (await sandboxManagerFor(cwd).catch(() => null))?.listSandboxesAsync() ?? [];
   });
   ipcMain.handle('sandbox:diff', async (_, { cwd, worktreePath, baseBranch }) => {
     if (cwd) {
       const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);
-      const base = sandbox.id.startsWith('subchat-') ? await manager.getSandboxBase(sandbox) : baseBranch;
+      const base = baseBranch ?? await manager.getSandboxBase(sandbox);
       return manager.getSandboxDiff(sandbox.worktreePath, base);
     }
     return worktreeManager.getSandboxDiff(worktreePath, baseBranch);
@@ -1264,16 +1261,18 @@ function setupIpcHandlers() {
   });
   ipcMain.handle('sandbox:merge', async (_, { cwd, worktreePath, branchName, targetBranch, commitMsg }) => {
     if (cwd) {
-      const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);
-      return manager.mergeSandbox(sandbox.worktreePath, sandbox.branchName, targetBranch, commitMsg);
+      const { home, sandbox, nested } = await scopedSandbox(cwd, worktreePath);
+      if (nested.length) return { success: false, error: 'nested-worktrees' };
+      return home.mergeSandbox(sandbox.worktreePath, sandbox.branchName, targetBranch, commitMsg);
     }
     return worktreeManager.mergeSandbox(worktreePath, branchName, targetBranch, commitMsg);
   });
   ipcMain.handle('sandbox:destroy', async (_, { cwd, worktreePath, branchName, force }) => {
     if (cwd) {
-      const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);
+      const { home, sandbox, nested } = await scopedSandbox(cwd, worktreePath);
+      if (nested.length) throw new Error('nested-worktrees');
       if (subchats.isWorkspaceBusy(sandbox.worktreePath)) return false;
-      return manager.destroySandbox(sandbox.worktreePath, sandbox.branchName, force);
+      return home.destroySandbox(sandbox.worktreePath, sandbox.branchName, force);
     }
     return worktreeManager.destroySandbox(worktreePath, branchName, force);
   });
@@ -1479,7 +1478,8 @@ function setupIpcHandlers() {
       currentCwd = targetDir;
       memoryStore = new MemoryStore(targetDir);
       autoSuggestEngine = new AutoSuggestEngine(targetDir, memoryStore, skillsRegistry);
-      addRecentProject(targetDir);
+      // A chat's worktree is a copy of a project, not a project to list or start in.
+      if (projectOfWorktree(targetDir) === targetDir) addRecentProject(targetDir);
       return {
         path: targetDir,
         name: basename(targetDir),

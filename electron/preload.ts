@@ -86,7 +86,7 @@ interface WarpApi {
   onTerminalExit: (callback: (event: { id: string; exitCode: number; signal?: number }) => void) => () => void;
 
   // Structured Claude Code Chat (stream-json) & Unified Solo/Team Multi-Agent Chat
-  startClaudeChat: (options: { id: string; prompt: string; cwd?: string; model?: string; effort?: string; images?: import('../src/types/parallelSession.js').ChatAttachment[]; resumeSessionId?: string; approvals?: 'ask' | 'auto' | 'deny'; lang?: string }) => Promise<{ id: string; pid: number; error?: string }>;
+  startClaudeChat: (options: { id: string; prompt: string; cwd?: string; model?: string; effort?: string; images?: import('../src/types/parallelSession.js').ChatAttachment[]; resumeSessionId?: string; forkSession?: boolean; approvals?: 'ask' | 'auto' | 'deny'; lang?: string }) => Promise<{ id: string; pid: number; error?: string }>;
   /** A tool an agent wants to use that needs the user's yes. */
   onToolApproval: (callback: (req: { requestId: string; chatId: string; agent: string; tool: string; input: string; description?: string }) => void) => () => void;
   /** Requests that no longer need an answer (their chat stopped or finished). */
@@ -344,7 +344,8 @@ interface WarpApi {
   resetContextStats: () => Promise<boolean>;
 
   // Safe Git Worktree Sandbox
-  createSandbox: (options?: { runId?: string; baseBranch?: string }) => Promise<any>;
+  /** With `cwd`, a copy for a chat or terminal there; `folder` is where it works. */
+  createSandbox: (options?: { runId?: string; baseBranch?: string; cwd?: string }) => Promise<any>;
   listSandboxes: (cwd?: string) => Promise<any[]>;
   getSandboxDiff: (worktreePath: string, baseBranch?: string, cwd?: string) => Promise<{ hasChanges: boolean; diff: string; filesChanged: string[] }>;
   applySandbox: (options: { worktreePath: string; cwd: string }) => Promise<{ success: boolean; error?: string }>;

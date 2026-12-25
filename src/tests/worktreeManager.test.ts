@@ -1,8 +1,10 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorktreeManager, type SandboxSession } from '../git/worktreeManager.js';
+import { projectOfWorktree, WorktreeManager, type SandboxSession } from '../git/worktreeManager.js';
 import { GitUtils } from '../git/gitUtils.js';
 
 describe('WorktreeManager Suite', () => {
@@ -83,5 +85,52 @@ describe('WorktreeManager Suite', () => {
     const result = await manager.pruneOrphanedSandboxes();
     assert.deepEqual(result.errors, []);
     assert.equal(readFileSync(file, 'utf-8'), 'work in progress');
+  });
+
+  it('starts a chat’s worktree at the last commit of its folder, also from a subfolder or another worktree', async () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vulgr-chat-worktree-')));
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf-8' }).trim();
+    try {
+      run(repo, 'init', '-q', '-b', 'main');
+      await assert.rejects(WorktreeManager.createFor(repo), /no commits/);
+      mkdirSync(join(repo, 'app'));
+      writeFileSync(join(repo, 'app', 'a.txt'), 'one');
+      run(repo, 'add', '-A');
+      run(repo, 'commit', '-q', '-m', 'one');
+
+      const first = await WorktreeManager.createFor(join(repo, 'app'), 'first');
+      assert.equal(first.folder, join(repo, '.vulgr-worktrees', 'first', 'app'));
+      writeFileSync(join(first.folder, 'b.txt'), 'two');
+      run(first.folder, 'add', '-A');
+      run(first.folder, 'commit', '-q', '-m', 'two');
+
+      // Made from inside a worktree, it lands beside it, not in it, and goes on from its commit.
+      const second = await WorktreeManager.createFor(first.folder, 'second');
+      assert.equal(second.folder, join(repo, '.vulgr-worktrees', 'second', 'app'));
+      assert.ok(existsSync(join(second.folder, 'b.txt')));
+      assert.equal(projectOfWorktree(second.folder), repo);
+      assert.equal(projectOfWorktree(repo), repo);
+
+      // An agent's worktree made inside a chat's worktree is merged there, not into the project.
+      const inner = await (await WorktreeManager.forDirectory(first.folder)).createSandbox('inner');
+      writeFileSync(join(inner.worktreePath, 'app', 'c.txt'), 'three');
+      const outerFound = await WorktreeManager.findSandbox(repo, first.worktreePath);
+      assert.deepEqual(outerFound.nested.map((item) => item.worktreePath), [inner.worktreePath]);
+      const innerFound = await WorktreeManager.findSandbox(repo, inner.worktreePath);
+      const innerMerged = await innerFound.home.mergeSandbox(inner.worktreePath, inner.branchName);
+      assert.equal(innerMerged.success, true, innerMerged.error);
+      assert.ok(existsSync(join(first.folder, 'c.txt')));
+      assert.equal(existsSync(join(repo, 'app', 'c.txt')), false);
+
+      // The chat's own worktree is merged into the project, also when asked from inside it.
+      const { home, nested } = await WorktreeManager.findSandbox(first.folder, first.worktreePath);
+      assert.equal(nested.length, 0);
+      const merged = await home.mergeSandbox(first.worktreePath, first.branchName);
+      assert.equal(merged.success, true, merged.error);
+      assert.ok(existsSync(join(repo, 'app', 'b.txt')) && existsSync(join(repo, 'app', 'c.txt')));
+      assert.equal(existsSync(first.worktreePath), false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

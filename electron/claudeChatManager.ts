@@ -38,6 +38,8 @@ export interface ClaudeChatStartOptions {
   images?: ChatAttachment[];
   /** Resume a prior Claude Code session id (multi-turn continuation across restarts). */
   resumeSessionId?: string;
+  /** Go on from `resumeSessionId` in a new session, leaving that one as it is. */
+  forkSession?: boolean;
   /** How tools outside acceptEdits (shell commands...) are approved. Default 'ask'. */
   approvals?: ApprovalMode;
   teammateRequest?: boolean;
@@ -119,6 +121,7 @@ export class ClaudeChatManager {
 
     if (options.resumeSessionId && SAFE_TOKEN_RE.test(options.resumeSessionId)) {
       args.push('--resume', options.resumeSessionId);
+      if (options.forkSession) args.push('--fork-session');
     }
 
     const extra = this.configManager?.getConfig?.()?.claude?.additionalFlags ?? [];
