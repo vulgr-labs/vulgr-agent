@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
   CircleHelp,
   Copy,
   FileDown,
@@ -16,7 +19,7 @@ import {
   X,
   Megaphone,
   Workflow,
-  Bot,
+  Bot, MessageCircle,
   GitFork,
 } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
@@ -79,47 +82,144 @@ export const iconBtn = (on = false) =>
 export const ChromeLead: React.FC<{
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  /** The sidebar's own header puts its close button at the far end instead. */
-  hideSidebarToggle?: boolean;
-}> = ({ sidebarOpen, onToggleSidebar, hideSidebarToggle }) => {
+}> = ({ onToggleSidebar }) => {
   const { t } = useI18n();
   return (
     <div className={`flex items-center gap-2 flex-shrink-0 ${isMacWindow() ? 'pl-[80px]' : 'pl-3'}`}>
-      {!hideSidebarToggle && (
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          style={NO_DRAG}
-          className={iconBtn()}
-          title={t.topbar.toggleSidebarHint}
-          aria-label={t.topbar.toggleSidebar}
-        >
-          <SidebarGlyph />
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        style={NO_DRAG}
+        className={iconBtn()}
+        title={t.topbar.toggleSidebarHint}
+        aria-label={t.topbar.toggleSidebar}
+      >
+        <SidebarGlyph />
+      </button>
     </div>
   );
 };
 
-/** The sidebar's header row: traffic lights, settings and the hide button. */
+/** What the workspace shows: the chat, the terminals, or (both lit) one beside the other. */
+export const ViewSwitch: React.FC<{ chat: boolean; terminal: boolean; onChat: () => void; onTerminal: () => void }> = ({ chat, terminal, onChat, onTerminal }) => {
+  const { lang } = useI18n();
+  const tr = lang === 'tr';
+  const options = [
+    { on: chat, run: onChat, icon: <ChatGlyph />, label: tr ? 'Yalnızca sohbet' : 'Chat only' },
+    { on: terminal, run: onTerminal, icon: <TerminalGlyph />, label: tr ? 'Yalnızca terminaller' : 'Terminals only' },
+  ];
+  return (
+    <div role="group" aria-label={tr ? 'Görünüm' : 'View'} className="flex items-center gap-0.5 p-0.5 rounded-lg bg-fg/[0.05]">
+      {options.map((option) => (
+        <button
+          key={option.label}
+          type="button"
+          onClick={option.run}
+          aria-pressed={option.on}
+          title={option.label}
+          aria-label={option.label}
+          className={`w-8 h-6 flex items-center justify-center rounded-md transition-colors ${option.on ? 'bg-fg/[0.12] text-zinc-100' : 'text-zinc-500 hover:text-zinc-200'}`}
+        >
+          {option.icon}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+/** Back and forward through what was on screen; one that leads nowhere is missing. */
+export interface ViewTrail {
+  back?: () => void;
+  forward?: () => void;
+}
+
+/** The sidebar's header row: traffic lights, the hide button, back and forward, and the view switch at its end. */
 export const SidebarChromeRow: React.FC<{
   onClose: () => void;
-  onOpenSettings?: () => void;
-}> = ({ onClose, onOpenSettings }) => {
-  const { t } = useI18n();
+  trail?: ViewTrail;
+  viewSwitch?: React.ReactNode;
+}> = ({ onClose, trail, viewSwitch }) => {
+  const { lang } = useI18n();
+  const arrow = 'w-6 h-7 flex items-center justify-center rounded-md transition-colors text-zinc-400 enabled:hover:text-zinc-100 enabled:hover:bg-fg/[0.06] disabled:text-zinc-600';
+  const back = lang === 'tr' ? 'Geri' : 'Back';
+  const forward = lang === 'tr' ? 'İleri' : 'Forward';
   return (
     <div className={`${CHROME_ROW} flex items-center justify-between pr-2`} style={DRAG}>
-      <ChromeLead sidebarOpen onToggleSidebar={onClose} hideSidebarToggle />
-      <div className="flex items-center" style={NO_DRAG}>
-        {onOpenSettings && (
-          <button type="button" onClick={onOpenSettings} className={iconBtn()} title={t.profile.settings} aria-label={t.profile.settings}>
-            <SettingsGlyph />
-          </button>
+      <div className="flex items-center gap-1.5">
+        <ChromeLead sidebarOpen onToggleSidebar={onClose} />
+        {trail && (
+          <div className="flex items-center gap-0.5" style={NO_DRAG}>
+            <button type="button" disabled={!trail.back} onClick={trail.back} className={arrow} title={back} aria-label={back}><ChevronLeft size={17} strokeWidth={1.75} /></button>
+            <button type="button" disabled={!trail.forward} onClick={trail.forward} className={arrow} title={forward} aria-label={forward}><ChevronRight size={17} strokeWidth={1.75} /></button>
+          </div>
         )}
-        <button type="button" onClick={onClose} className={iconBtn()} title={t.topbar.toggleSidebarHint} aria-label={t.topbar.toggleSidebar}>
-          <SidebarGlyph />
-        </button>
       </div>
+      <div className="flex items-center" style={NO_DRAG}>{viewSwitch}</div>
+    </div>
+  );
+};
+
+export interface MenuItem {
+  icon: React.ReactNode;
+  label: string;
+  hint?: string;
+  combo?: string;
+  run: () => void;
+  /** A switch rather than an action: ticked while on. */
+  checked?: boolean;
+  /** The menu stays open after it is used. */
+  stays?: boolean;
+  fresh?: boolean;
+  alert?: boolean;
+}
+
+/** The three-dot menu at the end of a header; a hairline separates its groups. */
+export const MoreMenu: React.FC<{ groups: MenuItem[][] }> = ({ groups }) => {
+  const { lang } = useI18n();
+  const [open, setOpen] = useState(false);
+  const label = lang === 'tr' ? 'Diğer' : 'More';
+  const items = groups.flat();
+  const alert = items.some((m) => m.alert);
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} className={`relative ${iconBtn(open)}`} title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
+        <MoreHorizontal size={16} strokeWidth={1.6} />
+        {alert ? (
+          <span className="absolute top-1 right-1 size-2 rounded-full bg-red-500" aria-hidden />
+        ) : items.some((m) => m.fresh) && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div role="menu" className="absolute right-0 top-full mt-1.5 z-50 w-60 divide-y divide-fg/[0.07] rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] px-1.5 py-0.5">
+            {groups.filter((group) => group.length).map((group) => (
+              <div key={group[0].label} className="py-1">
+                {group.map((m) => (
+                  <button
+                    key={m.label}
+                    type="button"
+                    role={m.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                    aria-checked={m.checked}
+                    title={m.hint}
+                    onClick={() => {
+                      if (!m.stays) setOpen(false);
+                      m.run();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2 h-8 rounded-md text-left text-[13px] text-zinc-200 hover:bg-fg/[0.06] transition-colors"
+                  >
+                    <span className="text-zinc-500">{m.icon}</span>
+                    <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                    {m.combo && <span className="flex-shrink-0 text-[11px] text-zinc-600">{m.combo}</span>}
+                    {m.checked && <Check size={13} className="text-zinc-300" />}
+                    {m.fresh && <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
+                    {m.alert && <span className="size-2 rounded-full bg-red-500" aria-hidden />}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 };
@@ -147,6 +247,8 @@ export interface ChromeToolsProps {
   /** Opens the release notes; `whatsNewUnseen` marks the menu while there are new ones. */
   onOpenWhatsNew?: () => void;
   whatsNewUnseen?: boolean;
+  /** What the view itself adds, at the top of the menu. */
+  viewItems?: MenuItem[];
 }
 
 /** The end of the main header: search, changes, a menu for the rest, and the window controls off macOS. */
@@ -169,10 +271,10 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onOpenGuide,
   onOpenWhatsNew,
   whatsNewUnseen,
+  viewItems = [],
 }) => {
   const { t, lang } = useI18n();
   const keymap = useShortcuts();
-  const [moreOpen, setMoreOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const hasWindowControls = typeof window !== 'undefined' && !isMacWindow() && !!window.warpApi?.windowMinimize;
 
@@ -184,49 +286,44 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   }, []);
 
   // Search and the worktrees live in this menu too, so the header keeps only a few buttons.
-  const more: Array<{ icon: React.ReactNode; label: string; hint: string; combo?: string; run: () => void; fresh?: boolean; alert?: boolean }> = [
-    { icon: <Search size={13} />, label: lang === 'tr' ? 'Ara' : 'Search', hint: t.topbar.paletteHint, combo: displayCombo(keymap.palette), run: onOpenPalette },
+  const tr = lang === 'tr';
+  const project: MenuItem[] = [
+    { icon: <Search size={14} />, label: tr ? 'Ara' : 'Search', hint: t.topbar.paletteHint, combo: displayCombo(keymap.palette), run: onOpenPalette },
+    ...(onSplit
+      ? [
+          { icon: <Columns2 size={14} />, label: tr ? 'Sağa böl' : 'Split right', hint: t.workspace.splitRightHint, combo: displayCombo(keymap.splitH), run: () => onSplit('h') },
+          { icon: <Rows2 size={14} />, label: tr ? 'Alta böl' : 'Split down', hint: t.workspace.splitDownHint, combo: displayCombo(keymap.splitV), run: () => onSplit('v') },
+        ]
+      : []),
     ...(onOpenWorktrees
       ? [{
-          icon: <GitFork size={13} />,
-          label: lang === 'tr' ? 'Worktree’ler' : 'Worktrees',
-          hint: hasUnreadSandbox ? (lang === 'tr' ? 'Yeni ajan sonucu var' : 'A new agent result is waiting') : (lang === 'tr' ? 'Ajanların ayrı çalışma kopyaları' : 'The agents’ separate working copies'),
+          icon: <GitFork size={14} />,
+          label: tr ? 'Worktree’ler' : 'Worktrees',
+          hint: hasUnreadSandbox ? (tr ? 'Yeni ajan sonucu var' : 'A new agent result is waiting') : (tr ? 'Ajanların ayrı çalışma kopyaları' : 'The agents’ separate working copies'),
           run: onOpenWorktrees,
           alert: hasUnreadSandbox,
         }]
       : []),
-    ...(onSplit
-      ? [
-          { icon: <Columns2 size={13} />, label: lang === 'tr' ? 'Sağa böl' : 'Split right', hint: t.workspace.splitRightHint, combo: displayCombo(keymap.splitH), run: () => onSplit('h') },
-          { icon: <Rows2 size={13} />, label: lang === 'tr' ? 'Alta böl' : 'Split down', hint: t.workspace.splitDownHint, combo: displayCombo(keymap.splitV), run: () => onSplit('v') },
-        ]
+    ...(onOpenRepository
+      ? [{ icon: <Workflow size={14} />, label: tr ? 'Depo' : 'Repository', hint: tr ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: onOpenRepository }]
       : []),
-    ...(onOpenWhatsNew
-      ? [
-          {
-            icon: <Megaphone size={13} />,
-            label: lang === 'tr' ? 'Yenilikler' : "What's new",
-            hint: lang === 'tr' ? 'Bu sürümde neler değişti' : 'What changed in this version',
-            run: onOpenWhatsNew,
-            fresh: whatsNewUnseen,
-          },
-        ]
-      : []),
-    { icon: <Sliders size={13} />, label: t.topbar.memory, hint: t.topbar.memoryHint, run: onOpenSkills },
     ...(onOpenPackages
-      ? [{ icon: <Package size={13} />, label: lang === 'tr' ? 'Paketler' : 'Packages', hint: lang === 'tr' ? 'Proje paketlerini yönet' : 'Manage project packages', run: onOpenPackages }]
+      ? [{ icon: <Package size={14} />, label: tr ? 'Paketler' : 'Packages', hint: tr ? 'Proje paketlerini yönet' : 'Manage project packages', run: onOpenPackages }]
       : []),
+    { icon: <Sliders size={14} />, label: t.topbar.memory, hint: t.topbar.memoryHint, run: onOpenSkills },
     ...(onOpenBot
-      ? [{ icon: <Bot size={13} />, label: 'Bot', hint: lang === 'tr' ? 'İş ver, görevleri ve PR’ları takip etsin' : 'Hand off work; it tracks tasks and pull requests', run: onOpenBot }]
+      ? [{ icon: <MessageCircle size={14} />, label: tr ? 'Bot sohbeti' : 'Bot chat', hint: tr ? 'İş ver, görevleri ve PR’ları takip etsin' : 'Hand off work; it tracks tasks and pull requests', run: onOpenBot }]
       : []),
     ...(onOpenBots
-      ? [{ icon: <Bot size={13} />, label: lang === 'tr' ? 'Botlar' : 'Bots', hint: lang === 'tr' ? 'Bağlantılar · seni bekleyenler · telefon' : 'Connections · needs you · phone', run: onOpenBots }]
+      ? [{ icon: <Bot size={14} />, label: tr ? 'Botlar' : 'Bots', hint: tr ? 'Bağlantılar · seni bekleyenler · telefon' : 'Connections · needs you · phone', run: onOpenBots }]
       : []),
-    ...(onOpenRepository
-      ? [{ icon: <Workflow size={13} />, label: lang === 'tr' ? 'Depo' : 'Repository', hint: lang === 'tr' ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: onOpenRepository }]
+  ];
+  const app: MenuItem[] = [
+    ...(onOpenWhatsNew
+      ? [{ icon: <Megaphone size={14} />, label: tr ? 'Yenilikler' : "What's new", hint: tr ? 'Bu sürümde neler değişti' : 'What changed in this version', run: onOpenWhatsNew, fresh: whatsNewUnseen }]
       : []),
-    { icon: <FileDown size={13} />, label: t.topbar.report, hint: t.topbar.reportHint, run: onOpenReport },
-    { icon: <CircleHelp size={13} />, label: t.topbar.help, hint: t.topbar.helpHint, run: onOpenGuide },
+    { icon: <FileDown size={14} />, label: t.topbar.report, hint: t.topbar.reportHint, run: onOpenReport },
+    { icon: <CircleHelp size={14} />, label: t.topbar.help, hint: t.topbar.helpHint, run: onOpenGuide },
   ];
 
   return (
@@ -256,46 +353,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
           {hasUncommittedDiff && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-signal" />}
         </button>
       )}
-      <div className="relative">
-        <button
-          type="button"
-          onClick={() => setMoreOpen((v) => !v)}
-          className={`relative ${iconBtn(moreOpen)}`}
-          title={lang === 'tr' ? 'Diğer' : 'More'}
-          aria-label={lang === 'tr' ? 'Diğer' : 'More'}
-          aria-expanded={moreOpen}
-        >
-          <MoreHorizontal size={14} />
-          {hasUnreadSandbox ? (
-            <span className="absolute top-1 right-1 size-2 rounded-full bg-red-500" aria-hidden />
-          ) : whatsNewUnseen && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
-        </button>
-        {moreOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
-            <div className="absolute right-0 top-full mt-2 z-50 w-56 rounded-lg border border-white/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-1">
-              {more.map((m) => (
-                <button
-                  key={m.label}
-                  type="button"
-                  title={m.hint}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    m.run();
-                  }}
-                  className="w-full flex items-center gap-2 px-2 h-7 rounded-md text-left text-[12px] text-zinc-300 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors"
-                >
-                  <span className="text-zinc-500">{m.icon}</span>
-                  <span className="min-w-0 truncate">{m.label}</span>
-                  {m.combo && <span className="ml-auto pl-3 flex-shrink-0 text-[11px] text-zinc-600">{m.combo}</span>}
-                  {m.fresh && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
-                  {m.alert && <span className="ml-auto size-2 rounded-full bg-red-500" aria-hidden />}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
+      <MoreMenu groups={[viewItems, project, app]} />
       {hasWindowControls && (
         <div className="flex items-center h-10 -mr-2 ml-1">
           <button

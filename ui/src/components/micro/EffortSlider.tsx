@@ -10,9 +10,13 @@ import { useTheme } from '../../theme.js';
 import { effortRgba, mixEffortColor } from '../../utils/effortVisuals.js';
 import { FireCanvas } from './FireCanvas.js';
 
-const EDGE = 10;
-const TRACK_H = 20;
-const PLUME_H = 58;
+/** Half the thumb: how far the ends of the scale sit inside the track. */
+const EDGE = 7;
+/** The line is thin; the area that takes the pointer is taller. */
+const HIT_H = 20;
+const TRACK_H = 4;
+const TRACK_TOP = (HIT_H - TRACK_H) / 2;
+const PLUME_H = 40;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export interface EffortSliderProps<T extends string> {
@@ -78,7 +82,7 @@ export function EffortSlider<T extends string>({ levels, value, onChange, labelO
 
   const stepPx = (trackW - 2 * EDGE) / Math.max(1, n - 1);
   const thumbX = EDGE + index * stepPx;
-  const fillW = thumbX + 10;
+  const fillW = thumbX;
   const thumbK = thumbX / Math.max(1, trackW);
   const fillK = fillW / Math.max(1, trackW);
   const glow = effortRgba(accent.toLowerCase() === '#d72323' ? '#ff6428' : mixEffortColor(accent, '#ffffff', 0.25), 0.8);
@@ -92,18 +96,21 @@ export function EffortSlider<T extends string>({ levels, value, onChange, labelO
 
   return (
     <div
-      className="relative px-3.5 pt-3 pb-3 select-none"
+      className="relative px-3.5 py-2.5 select-none"
       style={{ '--effort-accent': accent } as CSSProperties}
     >
       <div className="relative z-10 flex items-baseline justify-between text-[12px]">
         <span className="text-zinc-500">{title}</span>
-        <span className={`font-mono text-[11px] uppercase tracking-[0.1em] ${hot ? 'effort-hot-label' : 'text-zinc-300'}`}>{value ? labelOf(levels[index]) : ''}</span>
+        <span className={hot ? 'effort-hot-label' : 'text-zinc-300'}>{value ? labelOf(levels[index]) : ''}</span>
       </div>
 
-      <div className="relative mt-8">
+      <div className="mt-1.5 flex items-center gap-3 text-[11px] text-zinc-500">
+      <span className="relative z-10">{lowHint}</span>
+      <div className="relative min-w-0 flex-1">
         <div
           ref={trackRef}
-          className="relative h-5 rounded-[10px] overflow-hidden cursor-pointer touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring bg-fg/[0.07]"
+          className="relative rounded-md cursor-pointer touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          style={{ height: HIT_H }}
           role="slider"
           tabIndex={0}
           aria-label={title}
@@ -127,22 +134,25 @@ export function EffortSlider<T extends string>({ levels, value, onChange, labelO
           onPointerCancel={() => setHold(false)}
           onKeyDown={onKey}
         >
+          <div className="absolute inset-x-0 rounded-full bg-fg/[0.12]" style={{ top: TRACK_TOP, height: TRACK_H }} />
           <div
-            className="absolute inset-y-0 left-0 rounded-[10px] transition-[width,background] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="absolute left-0 rounded-full transition-[width,background] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
             style={{
+              top: TRACK_TOP,
+              height: TRACK_H,
               width: fillW,
               background: hot
                 ? `linear-gradient(90deg, ${mixEffortColor(accent, light ? '#ffffff' : '#120605', 0.8)}, ${mixEffortColor(accent, light ? '#ffffff' : '#120605', 0.3)})`
                 : light
                   ? 'linear-gradient(90deg, #d4d4d8, #a1a1aa)'
-                  : 'linear-gradient(90deg, #33343a, #4a4b52)',
+                  : 'linear-gradient(90deg, #6b6c73, #b4b5bb)',
             }}
           />
           {levels.map((l, k) => (
             <span
               key={l}
-              className="absolute top-2 w-1 h-1 rounded-full bg-fg/25"
-              style={{ left: EDGE + k * stepPx - 2 }}
+              className="absolute w-1 h-1 rounded-full bg-fg/30"
+              style={{ top: HIT_H / 2 - 2, left: EDGE + k * stepPx - 2 }}
             />
           ))}
         </div>
@@ -156,22 +166,20 @@ export function EffortSlider<T extends string>({ levels, value, onChange, labelO
           accent={accent}
           embers={16}
           className="absolute left-0 right-0"
-          style={{ bottom: 0, width: '100%', height: TRACK_H + PLUME_H }}
+          style={{ bottom: TRACK_TOP, width: '100%', height: TRACK_H + PLUME_H }}
         />
 
         <div
-          className="absolute top-[-4px] w-4 h-7 rounded-lg bg-white pointer-events-none transition-[left,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          className="absolute top-[3px] w-3.5 h-3.5 rounded-full bg-white pointer-events-none transition-[left,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
           style={{
-            left: thumbX - 8,
-            boxShadow: `0 0 0 ${hold ? 6 : 3}px ${light ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.15)'}, 0 4px 14px ${light ? 'rgba(0,0,0,0.18)' : 'rgba(0,0,0,0.5)'}${hot ? `, 0 0 26px ${glow}` : ''}`,
+            left: thumbX - EDGE,
+            boxShadow: `0 0 0 ${hold ? 5 : 0}px ${light ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.15)'}, 0 1px 4px ${light ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.5)'}${hot ? `, 0 0 16px ${glow}` : ''}`,
             transform: hold ? 'scale(1.1)' : undefined,
           }}
         />
       </div>
 
-      <div className="mt-2 flex justify-between text-[11px] text-zinc-600">
-        <span>{lowHint}</span>
-        <span>{highHint}</span>
+      <span className="relative z-10">{highHint}</span>
       </div>
     </div>
   );

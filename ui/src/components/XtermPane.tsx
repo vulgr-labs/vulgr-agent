@@ -878,9 +878,7 @@ export const XtermPane: React.FC<XtermPaneProps> = ({
           y: Math.min(e.clientY - box.top, box.height - 260),
         });
       }}
-      className={`group relative flex flex-col h-full w-full min-h-0 min-w-0 bg-base-app overflow-hidden ${
-        isSplitView && isActive ? 'ring-1 ring-inset ring-primary/40' : ''
-      }`}
+      className="group relative flex flex-col h-full w-full min-h-0 min-w-0 bg-base-app overflow-hidden"
     >
       {isShellSession ? (
         /* Shell sessions: no external header — per-command "~ <cwd>" markers

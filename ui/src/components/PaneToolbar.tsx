@@ -17,7 +17,7 @@ export const PaneToolbar: React.FC<PaneToolbarProps> = ({ tab, leading, trailing
   const panes = tab?.sessions.length ?? 0;
 
   return (
-    <div className={`${CHROME_ROW} flex items-center justify-between gap-3 pr-3 border-b border-line bg-base-app select-none`} style={DRAG}>
+    <div className={`${CHROME_ROW} flex items-center justify-between gap-3 pr-3 bg-base-app select-none`} style={DRAG}>
       <div className={`flex items-center gap-3 min-w-0 ${leading ? '' : 'pl-3'}`}>
         {leading}
         {tab && (

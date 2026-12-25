@@ -462,7 +462,7 @@ export function BotChat({ bot: view, tr, lead, onDelete }: {
   return (
     <BotIdContext.Provider value={view.id}>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className={`${CHROME_ROW} flex items-center justify-between gap-3 border-b border-line pr-3 ${lead ? '' : 'pl-3'}`} style={DRAG}>
+      <header className={`${CHROME_ROW} flex items-center justify-between gap-3 pr-3 ${lead ? '' : 'pl-3'}`} style={DRAG}>
         <div className="flex min-w-0 items-center gap-2.5">
           {lead}
           <BotAvatar profile={profile} size={24} pulse={running > 0 || view.thinking} />
@@ -489,7 +489,7 @@ export function BotChat({ bot: view, tr, lead, onDelete }: {
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <div ref={scroller} className="fade-top min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
             {!view.messages.length && !view.thinking ? (
               <div className="mx-auto flex max-w-[620px] flex-col items-center px-8 pb-10 pt-[12vh] text-center">
                 <BotAvatar profile={profile} size={76} glow />

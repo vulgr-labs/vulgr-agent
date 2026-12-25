@@ -5,6 +5,7 @@ import type { SessionType, WorkspaceTab } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
 import { runningAgent, shortType } from './Sidebar.js';
+import { SIDE_ROW } from './SidebarParts.js';
 import { NO_DRAG, TerminalGlyph } from './WindowChrome.js';
 
 /** Untitled terminals are named after their agent, numbered when there are several of a kind. */
@@ -185,31 +186,30 @@ export interface TerminalNav {
   /** The folder a terminal is in now, to file it under its project. */
   cwdOf: (tab: WorkspaceTab) => string;
   onSelect: (id: string) => void;
+  /** Makes a terminal part of a chat, whose row then shows it. */
+  onAttach: (id: string, chatId: string) => void;
   onClose: (id: string) => void;
   /** A new terminal, in the given project's folder. */
   onNew: (cwd?: string) => void;
 }
 
 /**
- * A terminal in the chat sidebar, under its project: the name and how long it has been
- * open on top, the agent and whether it is running below. Clicking opens it beside the chat.
+ * A terminal found by the chat sidebar's search: a row like a chat's, with the terminal's mark at
+ * its end. Clicking opens it beside the chat.
  */
-export const TerminalCard: React.FC<{
+export const TerminalRow: React.FC<{
   tab: WorkspaceTab;
   title: string;
   active: boolean;
   live: boolean;
-  ago: string;
   onSelect: () => void;
   onClose?: () => void;
   isTr: boolean;
-}> = ({ tab, title, active, live, ago, onSelect, onClose, isTr }) => {
+}> = ({ tab, title, active, live, onSelect, onClose, isTr }) => {
   const { t } = useI18n();
-  const type = runningAgent(tab);
-  const name = shortType(t.common.sessionType[type]);
   const panes = tab.sessions.length;
   return (
-    <div className="group/term relative">
+    <div className={`group/term ${SIDE_ROW} pr-1 text-zinc-100 ${active ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]'}`}>
       <button
         type="button"
         onClick={onSelect}
@@ -219,43 +219,24 @@ export const TerminalCard: React.FC<{
           e.dataTransfer.effectAllowed = 'move';
         }}
         aria-current={active || undefined}
-        title={isTr ? 'Sohbetin yanında aç; sürükleyip bir bölmeye bırak' : 'Open beside the chat; drag onto a pane to place it'}
-        className={`w-full flex flex-col gap-1.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
-          active ? 'bg-fg/[0.08]' : 'bg-fg/[0.025] hover:bg-fg/[0.05]'
-        }`}
+        title={[isTr ? 'Sohbetin yanında aç; sürükleyip bir bölmeye bırak' : 'Open beside the chat; drag onto a pane to place it', panes > 1 ? t.sidebar.panes(panes) : ''].filter(Boolean).join(' · ')}
+        className="min-w-0 flex-1 h-full pl-2.5 pr-1 truncate text-left"
       >
-        <span className="w-full flex items-center gap-2 min-w-0">
-          <span className={`flex-1 min-w-0 truncate text-[13px] ${active ? 'text-zinc-100' : 'text-zinc-300'}`}>{title}</span>
-          <span className={`flex-shrink-0 text-[11px] tabular-nums text-zinc-600 transition-opacity ${onClose ? 'group-hover/term:opacity-0' : ''}`}>{ago}</span>
-        </span>
-        <span className="w-full flex items-center gap-1.5 min-w-0 text-[11px] text-zinc-500">
-          <TerminalTabIcon type={type} name={name} active={active} live={false} />
-          <span className="min-w-0 truncate">{name}</span>
-          {panes > 1 && <span className="flex-shrink-0 text-zinc-600">· {t.sidebar.panes(panes)}</span>}
-          <span className="flex-1" />
-          {live ? (
-            <span className="flex-shrink-0 flex items-center gap-1.5 text-emerald-400/90">
-              <span className="relative flex h-1.5 w-1.5" aria-hidden>
-                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400/60 animate-ping motion-reduce:animate-none" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              </span>
-              {isTr ? 'çalışıyor' : 'running'}
-            </span>
-          ) : (
-            <span className="flex-shrink-0 text-zinc-600">{isTr ? 'boşta' : 'idle'}</span>
-          )}
-        </span>
+        {title}
       </button>
       {onClose && (
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-1.5 top-1.5 w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.08] opacity-0 group-hover/term:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="hidden group-hover/term:flex group-focus-within/term:flex w-6 h-6 flex-shrink-0 items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.08]"
           aria-label={isTr ? `${title} kapat` : `Close ${title}`}
         >
           <X size={12} />
         </button>
       )}
+      <span className="w-6 h-6 flex-shrink-0 flex items-center justify-center" title={live ? (isTr ? 'Terminal çalışıyor' : 'Terminal running') : 'Terminal'}>
+        <TerminalTabIcon type="shell" name="Terminal" active={active} live={live} />
+      </span>
     </div>
   );
 };

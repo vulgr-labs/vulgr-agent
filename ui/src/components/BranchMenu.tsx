@@ -9,46 +9,28 @@ interface WorkSession {
   cwd: string;
 }
 
-/**
- * The branch pill of the status bar, as a menu: pick a branch to switch to,
- * or type a new name to create it from the current commit.
- */
-export const BranchMenu: React.FC<{
+interface BranchPanelProps {
   cwd?: string;
-  branch: string;
-  isDirty: boolean;
-  title: string;
   /** After a switch, so the app refreshes branch and changes. */
   onSwitched: () => void;
   onOpenPullRequest?: () => void;
-  /**
-   * Inside a sidebar card: a plain inline trigger, and a menu as wide as the card.
-   */
-  inline?: { menuWidth: number };
-}> = ({ cwd, branch, isDirty, title, onSwitched, onOpenPullRequest, inline }) => {
+  onClose: () => void;
+}
+
+/** The branches to switch to, a new one under a typed name, and the session's own actions. */
+export const BranchPanel: React.FC<BranchPanelProps> = ({ cwd, onSwitched, onOpenPullRequest, onClose }) => {
   const { t } = useI18n();
   const b = t.branches;
-  const [open, setOpen] = useState(false);
   const [branches, setBranches] = useState<{ name: string; current: boolean }[] | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [session, setSession] = useState<WorkSession | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setActive(0);
-    setBranches(null);
     window.warpApi?.listBranches?.(cwd).then(setBranches).catch(() => setBranches([]));
     window.warpApi?.getWorkSession?.().then(setSession).catch(() => setSession(null));
-    const close = (e: MouseEvent) => {
-      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
-  }, [open]);
+  }, []);
 
   const name = query.trim();
   const shown = useMemo(
@@ -69,7 +51,7 @@ export const BranchMenu: React.FC<{
       return;
     }
     toast.success(create ? b.created(target) : b.switched(target));
-    setOpen(false);
+    onClose();
     onSwitched();
   };
 
@@ -79,7 +61,7 @@ export const BranchMenu: React.FC<{
     const res = await window.warpApi?.openWorkSession?.({ mode }).catch((err: any) => ({ error: String(err) }));
     setBusy(null);
     if (!res?.session) return void toast.error(b.sessionFailed(res?.error ?? ''));
-    setOpen(false);
+    onClose();
     onSwitched();
   };
 
@@ -94,7 +76,7 @@ export const BranchMenu: React.FC<{
     }
     if (res?.error) return void toast.error(b.sessionFailed(res.error));
     if (res?.keptBranch) toast.info(b.branchKept(res.keptBranch));
-    setOpen(false);
+    onClose();
     onSwitched();
   };
 
@@ -102,129 +84,151 @@ export const BranchMenu: React.FC<{
   const locked = !!session?.branch;
 
   return (
-    // Inline, the menu anchors to the card around it rather than to the trigger.
-    <div ref={boxRef} className={inline ? '' : 'relative'}>
+    <>
+      {!locked && <input
+        autoFocus
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose();
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive((i) => Math.min(i + 1, rows.length - 1));
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+          }
+          if (e.key === 'Enter') {
+            // The menu may stand inside a form.
+            e.preventDefault();
+            if (rows[active]) void go(rows[active].name, rows[active].kind === 'create');
+          }
+        }}
+        placeholder={b.search}
+        aria-label={b.search}
+        className="w-full border-b border-zinc-800 bg-transparent px-3 py-2 text-[12px] text-zinc-100 outline-none placeholder:text-zinc-600"
+      />}
+      {!locked && <ul className="max-h-64 overflow-y-auto py-1">
+        {branches === null ? (
+          <li className="flex justify-center py-3 text-zinc-500">
+            <Loader2 size={13} className="animate-spin" />
+          </li>
+        ) : rows.length === 0 ? (
+          <li className="px-3 py-2 text-[11.5px] text-zinc-500">{b.empty}</li>
+        ) : (
+          rows.map((row, i) => (
+            <li key={`${row.kind}-${row.name}`}>
+              <button
+                type="button"
+                onMouseEnter={() => setActive(i)}
+                onClick={() => void go(row.name, row.kind === 'create')}
+                disabled={row.current}
+                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] ${
+                  i === active ? 'bg-zinc-800/80 text-zinc-100' : 'text-zinc-300'
+                } disabled:cursor-default`}
+              >
+                {busy === row.name ? (
+                  <Loader2 size={12} className="flex-shrink-0 animate-spin text-zinc-400" />
+                ) : row.kind === 'create' ? (
+                  <Plus size={12} className="flex-shrink-0 text-zinc-400" />
+                ) : row.current ? (
+                  <Check size={12} className="flex-shrink-0 text-zinc-200" />
+                ) : (
+                  <GitBranch size={12} className="flex-shrink-0 text-zinc-500" />
+                )}
+                <span className="min-w-0 truncate font-mono text-[11.5px]">{row.kind === 'create' ? b.create(row.name) : row.name}</span>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>}
+      {session ? (
+        <div className="flex items-center gap-2 border-t border-zinc-800 px-3 py-2 text-[12px] text-zinc-300">
+          <Users size={12} className="flex-shrink-0 text-zinc-400" />
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={session.cwd}>
+            {b.sessionOn(session.branch ?? session.mode)}
+          </span>
+          <button type="button" onClick={() => void closeSession()} title={b.closeSession} aria-label={b.closeSession} className="text-zinc-400 hover:text-zinc-100">
+            {busy === 'close-session' ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+          </button>
+        </div>
+      ) : (
+        (['shared-tree', 'session-branch'] as const).map((mode, i) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => void startSession(mode)}
+            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100 ${i === 0 ? 'border-t border-zinc-800' : ''}`}
+          >
+            {busy === mode ? <Loader2 size={12} className="animate-spin text-zinc-400" /> : <Users size={12} className="text-zinc-400" />}
+            {mode === 'shared-tree' ? b.sharedTree : b.sessionBranch}
+          </button>
+        ))
+      )}
+      {onOpenPullRequest && (
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenPullRequest();
+          }}
+          title={t.pr.openHint}
+          className="flex w-full items-center gap-2 border-t border-zinc-800 px-3 py-2 text-left text-[12px] text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100"
+        >
+          <GitPullRequest size={12} className="text-zinc-400" />
+          {t.pr.open}
+        </button>
+      )}
+    </>
+  );
+};
+
+/** The branch as a button; clicking it opens the branches. */
+export const BranchMenu: React.FC<Omit<BranchPanelProps, 'onClose'> & {
+  branch: string;
+  isDirty: boolean;
+  title: string;
+  /** Opens below the branch, from its right edge, instead of above it. */
+  below?: boolean;
+  /** The trigger's own look: size, height and colors. */
+  className: string;
+}> = ({ branch, isDirty, title, below, className, ...panel }) => {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
+
+  return (
+    <div ref={boxRef} className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title={`${title} · ${b.hint}`}
+        title={`${title} · ${t.branches.hint}`}
         aria-expanded={open}
-        className={
-          inline
-            ? `flex items-center gap-1.5 rounded-md px-1.5 h-6 text-[12px] text-zinc-400 hover:text-zinc-200 transition-colors hover:bg-fg/[0.06]`
-            : `flex items-center space-x-1 px-1.5 py-0.2 rounded border text-[9px] transition-colors ${
-                isDirty
-                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 [.light_&]:text-amber-700'
-                  : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:bg-zinc-800'
-              }`
-        }
+        className={`flex max-w-full items-center gap-1.5 rounded-md transition-colors hover:bg-fg/[0.06] ${className}`}
       >
-        <GitBranch size={inline ? 13 : 10} />
-        <span className={inline ? '' : 'font-semibold'}>{branch}</span>
-        <span className={`w-1 h-1 rounded-full ${isDirty ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+        <GitBranch size={12} className="flex-shrink-0" />
+        <span className="min-w-0 max-w-48 truncate">{branch}</span>
+        {isDirty && <span className="w-1 h-1 flex-shrink-0 rounded-full bg-amber-400" />}
       </button>
-
       {open && (
         <div
-          className={`absolute bottom-full left-0 z-50 overflow-hidden rounded-[10px] border border-zinc-800 bg-base-elevated font-sans shadow-[var(--shadow-modal)] ${
-            inline ? 'mb-2' : 'mb-1.5 w-64'
+          className={`absolute z-50 w-64 overflow-hidden rounded-[10px] border border-zinc-800 bg-base-elevated font-sans shadow-[var(--shadow-modal)] ${
+            below ? 'top-full right-0 mt-1.5' : 'bottom-full left-0 mb-1.5'
           }`}
-          style={inline ? { width: inline.menuWidth } : undefined}
         >
-          {!locked && <input
-            autoFocus
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setOpen(false);
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setActive((i) => Math.min(i + 1, rows.length - 1));
-              }
-              if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActive((i) => Math.max(i - 1, 0));
-              }
-              if (e.key === 'Enter' && rows[active]) void go(rows[active].name, rows[active].kind === 'create');
-            }}
-            placeholder={b.search}
-            aria-label={b.search}
-            className="w-full border-b border-zinc-800 bg-transparent px-3 py-2 text-[12px] text-zinc-100 outline-none placeholder:text-zinc-600"
-          />}
-          {!locked && <ul className="max-h-64 overflow-y-auto py-1">
-            {branches === null ? (
-              <li className="flex justify-center py-3 text-zinc-500">
-                <Loader2 size={13} className="animate-spin" />
-              </li>
-            ) : rows.length === 0 ? (
-              <li className="px-3 py-2 text-[11.5px] text-zinc-500">{b.empty}</li>
-            ) : (
-              rows.map((row, i) => (
-                <li key={`${row.kind}-${row.name}`}>
-                  <button
-                    type="button"
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => void go(row.name, row.kind === 'create')}
-                    disabled={row.current}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] ${
-                      i === active ? 'bg-zinc-800/80 text-zinc-100' : 'text-zinc-300'
-                    } disabled:cursor-default`}
-                  >
-                    {busy === row.name ? (
-                      <Loader2 size={12} className="flex-shrink-0 animate-spin text-zinc-400" />
-                    ) : row.kind === 'create' ? (
-                      <Plus size={12} className="flex-shrink-0 text-zinc-400" />
-                    ) : row.current ? (
-                      <Check size={12} className="flex-shrink-0 text-zinc-200" />
-                    ) : (
-                      <GitBranch size={12} className="flex-shrink-0 text-zinc-500" />
-                    )}
-                    <span className="min-w-0 truncate font-mono text-[11.5px]">{row.kind === 'create' ? b.create(row.name) : row.name}</span>
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>}
-          {session ? (
-            <div className="flex items-center gap-2 border-t border-zinc-800 px-3 py-2 text-[12px] text-zinc-300">
-              <Users size={12} className="flex-shrink-0 text-zinc-400" />
-              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={session.cwd}>
-                {b.sessionOn(session.branch ?? session.mode)}
-              </span>
-              <button type="button" onClick={() => void closeSession()} title={b.closeSession} aria-label={b.closeSession} className="text-zinc-400 hover:text-zinc-100">
-                {busy === 'close-session' ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
-              </button>
-            </div>
-          ) : (
-            (['shared-tree', 'session-branch'] as const).map((mode, i) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => void startSession(mode)}
-                className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100 ${i === 0 ? 'border-t border-zinc-800' : ''}`}
-              >
-                {busy === mode ? <Loader2 size={12} className="animate-spin text-zinc-400" /> : <Users size={12} className="text-zinc-400" />}
-                {mode === 'shared-tree' ? b.sharedTree : b.sessionBranch}
-              </button>
-            ))
-          )}
-          {onOpenPullRequest && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onOpenPullRequest();
-              }}
-              title={t.pr.openHint}
-              className="flex w-full items-center gap-2 border-t border-zinc-800 px-3 py-2 text-left text-[12px] text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100"
-            >
-              <GitPullRequest size={12} className="text-zinc-400" />
-              {t.pr.open}
-            </button>
-          )}
+          <BranchPanel {...panel} onClose={() => setOpen(false)} />
         </div>
       )}
     </div>

@@ -1,9 +1,8 @@
 import React, { useState, useMemo, useCallback, memo } from 'react';
-import { Plus, FolderPlus, Trash2, Pencil, X, FolderOpen, ChevronRight } from 'lucide-react';
+import { ChevronDown, Plus, FolderPlus, Trash2, Pencil, X, FolderOpen } from 'lucide-react';
 import type { WorkspaceTab, TerminalGroup, SessionType, PastProjectConversation } from '../types/warp.js';
-import { WorkspaceCard } from './WorkspaceCard.js';
 import { SidebarUser } from './SidebarUser.js';
-import { BotsSection, NavRow, SearchRow, SIDEBAR_WIDTH, type BotNav } from './SidebarParts.js';
+import { BotsSection, FADE_END, MoreRow, NavRow, rowAction, RowMenu, SearchRow, SIDE_ROW, type BotNav, type RowMenuItem } from './SidebarParts.js';
 import { useI18n } from '../i18n/index.js';
 import { displayCombo, useShortcuts } from '../shortcuts.js';
 import { titleFromWork } from '../utils/workTitle.js';
@@ -21,12 +20,10 @@ import { TAB_DRAG_TYPE } from '../paneTree.js';
  */
 interface SidebarProps {
   gitBranch: string | null;
-  /** For the workspace card at the bottom (folder, branch menu, sandboxes). */
+  /** The open folder, named above its terminals. */
   cwd?: string;
-  isDirty?: boolean;
-  onBranchSwitched?: () => void;
-  sandboxCount?: number;
-  onOpenSandbox?: () => void;
+  /** The app's own entries of the "More" menu. */
+  moreItems?: RowMenuItem[];
   tabs: WorkspaceTab[];
   /** Null while another page (Agents) is in front, so no terminal reads as selected. */
   activeTabId: string | null;
@@ -48,12 +45,11 @@ interface SidebarProps {
   onDeleteGroup?: (groupId: string) => void;
   /** File a terminal under a group, or take it out of its group with null. */
   onMoveTab?: (tabId: string, groupId: string | null) => void;
-  /** Open a pull request for the current branch. */
-  onOpenPullRequest?: () => void;
   onOpenProfile: () => void;
   onOpenSettings?: () => void;
   pastConversations?: PastProjectConversation[];
   onSelectConversation?: (conv: PastProjectConversation) => void;
+  /** The Bots section: its page, what waits on the user, and a row per bot. */
   botNav?: BotNav;
 }
 
@@ -128,8 +124,8 @@ const SessionRow: React.FC<{
         aria-label={editing ? undefined : title}
         aria-current={active || undefined}
         title={editing ? undefined : tooltip}
-        className={`h-8 flex items-center pl-2.5 ${onClose ? 'pr-8' : 'pr-2.5'} rounded-lg text-[13px] cursor-pointer transition-colors ${
-          active || editing ? 'bg-fg/[0.07] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-fg/[0.04]'
+        className={`${SIDE_ROW} pl-2.5 ${onClose ? 'pr-8' : 'pr-2.5'} text-zinc-100 cursor-pointer ${
+          active || editing ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]'
         }`}
       >
         {editing ? (
@@ -156,7 +152,7 @@ const SessionRow: React.FC<{
               setDraft(untitled ? '' : title);
               setEditing(true);
             }}
-            className="truncate"
+            className={`flex-1 min-w-0 ${FADE_END}`}
           >
             {title}
           </span>
@@ -169,7 +165,7 @@ const SessionRow: React.FC<{
             e.stopPropagation();
             onClose();
           }}
-          className="absolute right-1 top-1 w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="absolute right-1 top-[5px] w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity"
           title={closeLabel}
           aria-label={closeLabel}
         >
@@ -192,7 +188,7 @@ const PaneRow: React.FC<{ title: string; active: boolean; onClick: () => void }>
         e.stopPropagation();
         onClick();
       }}
-      className={`w-full h-7 flex items-center px-2.5 rounded-md text-left text-[12px] transition-colors ${
+      className={`w-full h-7 flex items-center px-2.5 rounded-lg text-left text-[13px] transition-colors ${
         active ? 'text-zinc-200 bg-fg/[0.05]' : 'text-zinc-500 hover:text-zinc-300 hover:bg-fg/[0.04]'
       }`}
     >
@@ -204,10 +200,7 @@ const PaneRow: React.FC<{ title: string; active: boolean; onClick: () => void }>
 export const Sidebar: React.FC<SidebarProps> = ({
   gitBranch,
   cwd,
-  isDirty,
-  onBranchSwitched,
-  sandboxCount,
-  onOpenSandbox,
+  moreItems = [],
   tabs,
   activeTabId,
   onSelectTab,
@@ -221,7 +214,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectGroupFolder,
   onDeleteGroup,
   onMoveTab,
-  onOpenPullRequest,
   onOpenProfile,
   onOpenSettings,
   pastConversations = [],
@@ -362,41 +354,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const projectName = cwd?.split(/[\\/]/).filter(Boolean).pop() || t.sidebar.terminals;
-  const groupAction = 'w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors';
 
   return (
     <div className="relative flex flex-col h-full select-none text-zinc-100 overflow-hidden">
-      <div className="px-2 pt-1 flex-shrink-0">
+      <div className="px-2 pt-1 flex-shrink-0 space-y-px">
         <NavRow
-          icon={<Plus size={15} />}
+          icon={<Plus size={18} strokeWidth={1.75} />}
           label={t.sidebar.newTerminal}
           combo={displayCombo(keymap.newTab)}
           onClick={() => onNewTerminal?.()}
         />
         <SearchRow value={searchQuery} onChange={setSearchQuery} placeholder={t.sidebar.search.replace(/\.+$/, '')} />
         {botNav && <BotsSection bot={botNav} isTr={lang === 'tr'} />}
+        <MoreRow isTr={lang === 'tr'} groups={[[{ icon: <FolderPlus size={13} />, label: t.sidebar.newGroup, run: handleCreateGroup }], moreItems]} />
       </div>
 
-      {/* Project heading: the open folder, its terminal count, and a new group */}
-      <div className="flex items-center justify-between pl-[18px] pr-2 mt-3 mb-1 h-6 flex-shrink-0">
-        <span className="flex items-baseline gap-2 min-w-0 text-[13px]">
-          <span className="truncate text-zinc-400" title={cwd}>
-            {projectName}
-          </span>
-          {tabs.length > 0 && <span className="text-[11px] tabular-nums text-zinc-600">{tabs.length}</span>}
-        </span>
-        <button onClick={handleCreateGroup} className={groupAction} title={t.sidebar.newGroup} aria-label={t.sidebar.newGroup}>
-          <FolderPlus size={13} />
-        </button>
-      </div>
-
-      <div className="relative flex-1 min-h-0 overflow-y-auto px-2 pb-3 space-y-3">
+      <div className="relative flex-1 min-h-0 overflow-y-auto px-2 pb-3">
+        {/* The open folder, as the heading of its terminals */}
+        <div data-menu-row className="group/row mt-3 h-[34px] flex items-center pl-2.5 pr-1 text-[13px] text-zinc-500">
+          <span className="truncate" title={cwd}>{projectName}</span>
+          <button type="button" onClick={() => onNewTerminal?.()} className={`ml-auto ${rowAction()}`} title={t.sidebar.newTerminal} aria-label={t.sidebar.newTerminal}>
+            <Plus size={15} />
+          </button>
+        </div>
         {/* Ungrouped terminals (also the drop zone that takes a terminal out of its group) */}
         <div
           onDragOver={handleTabDragOver('')}
           onDragLeave={handleTabDragLeave}
           onDrop={handleTabDrop('')}
-          className={`space-y-0.5 rounded-lg transition-colors ${dropTarget === '' ? 'bg-fg/[0.05] outline-1 outline-dashed outline-zinc-700' : ''}`}
+          className={`space-y-px rounded-lg transition-colors ${dropTarget === '' ? 'bg-fg/[0.05] outline-1 outline-dashed outline-zinc-700' : ''}`}
         >
           {filteredTabs.filter((tab) => !tab.groupId || !groups.some((g) => g.id === tab.groupId)).map(renderTabCard)}
 
@@ -426,14 +412,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onDragOver={handleTabDragOver(group.id)}
               onDragLeave={handleTabDragLeave}
               onDrop={handleTabDrop(group.id)}
-              className={`rounded-lg transition-colors ${dropTarget === group.id ? 'bg-fg/[0.05] outline-1 outline-dashed outline-zinc-700' : ''}`}
+              className={`mt-[18px] rounded-lg transition-colors ${dropTarget === group.id ? 'bg-fg/[0.05] outline-1 outline-dashed outline-zinc-700' : ''}`}
             >
-              <div className="group/folder relative flex items-center h-7 pl-2.5 pr-1">
+              <div data-menu-row className="group/row flex items-center h-[34px] pl-2.5 pr-1">
                 <button
                   onClick={() => !renaming && toggleGroup(group.id)}
                   onDoubleClick={() => startRenamingGroup(group)}
                   aria-expanded={open}
-                  className="flex items-center gap-1.5 min-w-0 flex-1 h-full text-left"
+                  className="flex items-center gap-1.5 min-w-0 flex-1 h-full text-left text-[13px] text-zinc-500 hover:text-zinc-300 transition-colors"
                   title={group.cwd ? `${group.name} (${group.cwd})` : group.name}
                 >
                   {renaming ? (
@@ -449,45 +435,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         if (e.key === 'Enter') commitGroupName();
                         if (e.key === 'Escape') setRenamingGroupId(null);
                       }}
-                      className="flex-1 min-w-0 bg-transparent outline-none text-[12px] text-zinc-100 border-b border-zinc-600"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-zinc-100 border-b border-zinc-600"
                     />
                   ) : (
                     <>
-                      <ChevronRight size={12} className={`flex-shrink-0 text-zinc-600 transition-transform ${open ? 'rotate-90' : ''}`} />
-                      <span className="truncate text-[12px] text-zinc-400 group-hover/folder:text-zinc-200 transition-colors">{group.name}</span>
-                      <span className="flex-shrink-0 text-[11px] tabular-nums text-zinc-600">{groupTabs.length}</span>
-                      {group.cwd && <span className="truncate text-[11px] text-zinc-600">· {group.cwd.split(/[\\/]/).filter(Boolean).pop()}</span>}
+                      <span className="truncate">{group.name}</span>
+                      <ChevronDown size={13} className={`flex-shrink-0 transition-transform duration-150 motion-reduce:transition-none ${open ? '' : '-rotate-90'}`} />
                     </>
                   )}
                 </button>
                 {!renaming && (
-                  <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center rounded-md bg-shell opacity-0 group-hover/folder:opacity-100 focus-within:opacity-100 transition-opacity">
-                    <button onClick={() => onNewTerminal?.(group.id)} className={groupAction} title={t.sidebar.newTerminalInGroup} aria-label={t.sidebar.newTerminalInGroup}>
-                      <Plus size={13} />
+                  <>
+                    <RowMenu
+                      label={lang === 'tr' ? 'Grup seçenekleri' : 'Group options'}
+                      groups={[
+                        [
+                          { icon: <FolderOpen size={13} />, label: group.cwd ? t.sidebar.changeGroupFolder : t.sidebar.selectGroupFolder, hint: group.cwd, run: () => onSelectGroupFolder?.(group.id) },
+                          { icon: <Pencil size={12} />, label: t.sidebar.renameGroup, run: () => startRenamingGroup(group) },
+                        ],
+                        [{ icon: <Trash2 size={12} />, label: t.sidebar.deleteGroup, danger: true, run: () => onDeleteGroup?.(group.id) }],
+                      ]}
+                    />
+                    <button type="button" onClick={() => onNewTerminal?.(group.id)} className={rowAction()} title={t.sidebar.newTerminalInGroup} aria-label={t.sidebar.newTerminalInGroup}>
+                      <Plus size={15} />
                     </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectGroupFolder?.(group.id);
-                      }}
-                      className={groupAction}
-                      title={group.cwd ? `${t.sidebar.changeGroupFolder}: ${group.cwd}` : t.sidebar.selectGroupFolder}
-                      aria-label={group.cwd ? `${t.sidebar.changeGroupFolder}: ${group.cwd}` : t.sidebar.selectGroupFolder}
-                    >
-                      <FolderOpen size={13} />
-                    </button>
-                    <button onClick={() => startRenamingGroup(group)} className={groupAction} title={t.sidebar.renameGroup} aria-label={t.sidebar.renameGroup}>
-                      <Pencil size={12} />
-                    </button>
-                    <button
-                      onClick={() => onDeleteGroup?.(group.id)}
-                      className={`${groupAction} hover:!text-red-400`}
-                      title={t.sidebar.deleteGroup}
-                      aria-label={t.sidebar.deleteGroup}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
+                  </>
                 )}
               </div>
 
@@ -498,14 +470,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 <div className="min-h-0 overflow-hidden">
-                  <div className="pt-px space-y-0.5">
+                  <div className="space-y-px">
                     {groupTabs.map(renderTabCard)}
                     {groupTabs.length === 0 && (
                       <button
                         onClick={() => onNewTerminal?.(group.id)}
-                        className="w-full h-7 flex items-center gap-2 pl-2.5 rounded-md text-[11px] text-zinc-600 hover:text-zinc-300 hover:bg-fg/[0.05] transition-colors text-left"
+                        className={`w-full ${SIDE_ROW} pl-2.5 text-left text-zinc-600 hover:bg-fg/[0.06] hover:text-zinc-300`}
                       >
-                        <Plus size={12} className="flex-shrink-0" />
                         <span className="truncate">{t.sidebar.emptyGroup}</span>
                       </button>
                     )}
@@ -517,16 +488,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </div>
 
-      <WorkspaceCard
-        cwd={cwd || ''}
-        branch={gitBranch}
-        isDirty={!!isDirty}
-        sidebarWidth={SIDEBAR_WIDTH}
-        onBranchSwitched={onBranchSwitched}
-        onOpenPullRequest={onOpenPullRequest}
-        sandboxCount={sandboxCount}
-        onOpenSandbox={onOpenSandbox}
-      />
       <SidebarUser onOpenProfile={onOpenProfile} onOpenSettings={onOpenSettings} />
     </div>
   );

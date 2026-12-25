@@ -24,6 +24,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group.js';
 import { DiffViewer } from './DiffViewer.js';
 import type { SandboxSession, SandboxMergeResult } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
+import { ipcErrorText } from '../utils/ipcError.js';
 
 interface SandboxDrawerProps {
   cwd: string;
@@ -32,6 +33,12 @@ interface SandboxDrawerProps {
   onClose: () => void;
   onOpenTerminalInSandbox: (worktreePath: string) => void;
   onRefreshDiff?: () => void;
+  /** The worktree to show first: the one the open chat works in. */
+  current?: string;
+  /** An agent is at work in that folder, so it must not be merged away or thrown out now. */
+  isBusy?: (worktreePath: string) => boolean;
+  /** The worktree's folder is gone, after a merge or when it was thrown out. */
+  onRemoved?: (worktreePath: string) => void;
 }
 
 export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
@@ -41,6 +48,9 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
   onClose,
   onOpenTerminalInSandbox,
   onRefreshDiff,
+  current,
+  isBusy,
+  onRemoved,
 }) => {
   const { t, lang } = useI18n();
   const tr = lang === 'tr';
@@ -51,6 +61,8 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
   const [merging, setMerging] = useState(false);
   const [mergeResult, setMergeResult] = useState<SandboxMergeResult | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  /** Throwing out a worktree deletes work that is nowhere else, so its button asks once more. */
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [diffError, setDiffError] = useState('');
 
   useEffect(() => {
@@ -62,12 +74,18 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
       try {
         const list: SandboxSession[] = await window.warpApi.listSandboxes(cwd);
         setSandboxes(list);
-        setSelectedId((id) => list.some((s) => s.id === id) ? id : (list.at(-1)?.id ?? null));
+        setSelectedId((id) => list.some((s) => s.id === id) ? id : (list.find((s) => s.worktreePath === current) ?? list.at(-1))?.id ?? null);
       } catch (err) {
         console.error('Failed to load sandboxes:', err);
       }
     }
   };
+
+  useEffect(() => {
+    const own = isOpen && sandboxes.find((s) => s.worktreePath === current);
+    if (own) setSelectedId(own.id);
+  }, [isOpen, current]);
+  useEffect(() => setConfirmDiscard(false), [isOpen, selectedId]);
 
   const selectedSandbox = sandboxes.find((s) => s.id === selectedId) || null;
   const sandboxPath = selectedSandbox?.worktreePath;
@@ -89,8 +107,21 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
     return () => { active = false; };
   }, [isOpen, sandboxPath, cwd, revision]);
 
+  const errorText = (error: unknown) => {
+    const text = ipcErrorText(error);
+    return text === 'nested-worktrees'
+      ? (tr ? 'Bu worktree’nin içinde açılmış başka worktree’ler var. Önce onları birleştir ya da at.' : 'Other worktrees were made inside this one. Merge or discard those first.')
+      : text;
+  };
+
+  const stillBusy = (sandbox: SandboxSession) => {
+    if (!isBusy?.(sandbox.worktreePath)) return false;
+    setMergeResult({ success: false, error: tr ? 'Bu worktree’de bir ajan hâlâ çalışıyor. Bitmesini bekle ya da durdur.' : 'An agent is still working in this worktree. Wait for it to finish or stop it.' });
+    return true;
+  };
+
   const handleMerge = async () => {
-    if (!selectedSandbox || !window.warpApi?.mergeSandbox) return;
+    if (!selectedSandbox || !window.warpApi?.mergeSandbox || stillBusy(selectedSandbox)) return;
     setMerging(true);
     setMergeResult(null);
 
@@ -100,15 +131,16 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
         ? await window.warpApi.applySandbox({ cwd, worktreePath })
         : await window.warpApi.mergeSandbox({ cwd, worktreePath, branchName: selectedSandbox.branchName });
 
-      setMergeResult(res);
+      setMergeResult(res.error ? { ...res, error: errorText(res.error) } : res);
       if (res.success) {
+        if (!applyOnly) onRemoved?.(worktreePath);
         onRefreshDiff?.();
         if (!applyOnly) await loadSandboxes();
       }
     } catch (err: any) {
       setMergeResult({
         success: false,
-        error: err.message || t.modals.sandbox.mergeFailed,
+        error: errorText(err) || t.modals.sandbox.mergeFailed,
       });
     } finally {
       setMerging(false);
@@ -116,7 +148,12 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
   };
 
   const handleDiscard = async () => {
-    if (!selectedSandbox || !window.warpApi?.destroySandbox) return;
+    if (!selectedSandbox || !window.warpApi?.destroySandbox || stillBusy(selectedSandbox)) return;
+    if (!confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
     setDiscarding(true);
 
     try {
@@ -127,10 +164,11 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
         force: true,
       });
       if (!removed) throw new Error(tr ? 'Worktree kaldırılamadı. Ajan hâlâ çalışıyor olabilir.' : 'Could not remove the worktree. The agent may still be working.');
+      onRemoved?.(selectedSandbox.worktreePath);
       await loadSandboxes();
       onRefreshDiff?.();
     } catch (err) {
-      setMergeResult({ success: false, error: err instanceof Error ? err.message : String(err) });
+      setMergeResult({ success: false, error: errorText(err) });
     } finally {
       setDiscarding(false);
     }
@@ -243,7 +281,7 @@ export const SandboxDrawer: React.FC<SandboxDrawerProps> = ({
               </Button>
               <Button variant="destructive" disabled={discarding || merging} onClick={handleDiscard}>
                 {discarding ? <Spinner data-icon="inline-start" /> : <Trash2Icon data-icon="inline-start" />}
-                {discarding ? t.modals.sandbox.discarding : t.modals.sandbox.discard}
+                {discarding ? t.modals.sandbox.discarding : confirmDiscard ? (tr ? 'Emin misin? Dalı ve işi siler' : 'Sure? Deletes the branch and its work') : t.modals.sandbox.discard}
               </Button>
             </div>
             <Button disabled={merging || discarding || !!diffError || (applyOnly && (!diff.trim() || !!mergeResult?.success))} onClick={handleMerge}>

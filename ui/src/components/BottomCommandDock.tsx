@@ -5,7 +5,6 @@ import {
   Shield,
   Bot,
   CheckCircle2,
-  GitBranch,
   CornerDownLeft,
   Copy,
   Check,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import { formatCwdLabel } from './XtermPane.js';
 import type { TerminalSession, CommandSuggestion, AutoSuggestItem } from '../types/warp.js';
+import { BranchMenu } from './BranchMenu.js';
 import { useI18n } from '../i18n/index.js';
 
 /**
@@ -43,6 +43,8 @@ interface BottomCommandDockProps {
   primaryModel?: string;
   onSelectModel?: (model: string) => void;
   gitBranch?: string | null;
+  onBranchSwitched?: () => void;
+  onOpenPullRequest?: () => void;
   cwd?: string;
   onContinueWorking?: () => void;
   onCommitAndPush?: () => void;
@@ -85,6 +87,8 @@ export const BottomCommandDock: React.FC<BottomCommandDockProps> = ({
   primaryModel = 'claude',
   onSelectModel,
   gitBranch,
+  onBranchSwitched,
+  onOpenPullRequest,
   cwd,
   onContinueWorking,
   onCommitAndPush,
@@ -436,12 +440,16 @@ export const BottomCommandDock: React.FC<BottomCommandDockProps> = ({
             <span className="truncate max-w-[40cqw]">{pathCopied ? t.dock.copied : shortCwd}</span>
           </button>
           {gitBranch && (
-            <span
-              className="min-w-0 h-full hidden @md:flex items-center gap-1.5 px-1.5"
-              title={gitBranch}
-            >
-              <GitBranch size={11} className="flex-shrink-0 text-zinc-500" />
-              <span className="truncate max-w-[24cqw]">{gitBranch}</span>
+            <span className="min-w-0 h-full hidden @md:flex">
+              <BranchMenu
+                cwd={cwd || undefined}
+                branch={gitBranch}
+                isDirty={!!changes?.files}
+                title={changes?.files ? t.workspace.branchDirty(gitBranch) : t.workspace.branchClean(gitBranch)}
+                onSwitched={() => onBranchSwitched?.()}
+                onOpenPullRequest={onOpenPullRequest}
+                className="h-[22px] px-1.5 hover:text-zinc-200"
+              />
             </span>
           )}
           {changes && changes.files > 0 && (

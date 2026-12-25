@@ -21,6 +21,8 @@ export interface WorkspaceTab {
   paneSizes?: number[];
   /** User-made sidebar group this terminal is filed under; none = ungrouped. */
   groupId?: string;
+  /** The AI chat this terminal was opened from; the sidebar then shows it as part of that chat. */
+  chatId?: string;
   /** True when the title is generated from the work done in the tab ('' = untitled). */
   autoTitle?: boolean;
   /** Recent meaningful commands / agent requests run in this tab, oldest first. */
@@ -467,6 +469,12 @@ export interface ChatMessage {
 
 export interface ChatSessionMeta {
   claudeSessionId?: string;
+  /** The Claude session of the chat this one was continued from: the first turn leaves it untouched and goes on in a new one. */
+  forkFrom?: string;
+  /** The chat this one was continued from. */
+  forkOf?: { id: string; title: string };
+  /** A name of its own, instead of the first message. */
+  customTitle?: string;
   model?: string;
   cwd?: string;
   totalCostUsd?: number;
