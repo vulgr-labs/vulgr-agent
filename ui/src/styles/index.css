@@ -14,6 +14,8 @@
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", "Geist", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "Fira Code Variable", "Cascadia Code", Consolas, monospace;
+  /* Code inside reading text: Geist's own mono, so it sits quietly beside the words. */
+  --font-code: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

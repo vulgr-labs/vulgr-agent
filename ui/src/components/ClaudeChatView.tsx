@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   Loader2,
-  Terminal as TerminalIcon,
   FileDiff,
   AlertTriangle,
   GitBranch,
@@ -66,6 +65,7 @@ import { TerminalRow, TerminalTabIcon, terminalTitles, type TerminalNav } from '
 import type { WorkspaceTab } from '../types/warp.js';
 import { ToolTrace, type ToolTraceStep } from '../zeron/ToolCall.js';
 import { ThinkingMark, ShimmerLabel } from './micro/ThinkingMark.js';
+import { DotMark, FoldPill, LivePill, ThoughtRail, Took, tookText, useSeconds, type Doing } from './micro/WorkLine.js';
 import { SendGlyph } from './micro/PromptBarParts.js';
 import { setAmbience, useAmbience } from '../ambience.js';
 import { OctopusBackdrop } from './micro/OctopusBackdrop.js';
@@ -386,11 +386,10 @@ function thinkingSteps(text: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Reasoning shown inline (from the "AI Thinking Chat" design): the Vulgr mark turns
- * while the agent thinks and the latest steps scroll by underneath; once it settles
- * the mark folds into a check and the trace collapses to a summary.
- */
+/** How long each thought we watched took, by message; the block is built anew when it moves into the agent's work. */
+const thoughtSecs = new Map<string, number>();
+
+/** Reasoning shown inline: a live pill with the latest steps under it, which settles to "Thought for 8s". */
 const ThinkingBlock: React.FC<{ message: ChatMessage; isTr: boolean; openAll: boolean; openAllVersion: number }> = ({
   message,
   isTr,
@@ -400,57 +399,31 @@ const ThinkingBlock: React.FC<{ message: ChatMessage; isTr: boolean; openAll: bo
   const [open, setOpen] = useState(openAll);
   useEffect(() => setOpen(openAll), [openAll, openAllVersion]);
   const working = !!message.streaming;
-  // Only time thinking we watched happen; reloaded history has no duration.
-  const startedAtRef = useRef<number | null>(working ? Date.now() : null);
-  const [tookSecs, setTookSecs] = useState<number | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!working) {
-      if (startedAtRef.current != null) setTookSecs((Date.now() - startedAtRef.current) / 1000);
-      return undefined;
-    }
-    if (startedAtRef.current == null) startedAtRef.current = Date.now();
-    const id = setInterval(() => setElapsed((Date.now() - (startedAtRef.current ?? Date.now())) / 1000), 100);
-    return () => clearInterval(id);
-  }, [working]);
+  const secs = useSeconds(working);
+  // Only thinking we watched has a duration; reloaded history does not.
+  if (working) thoughtSecs.set(message.id, secs);
+  const watchedSecs = thoughtSecs.get(message.id);
 
   const steps = thinkingSteps(message.text || '');
   const recent = steps.slice(-3);
   const offset = steps.length - recent.length;
-  const fmtSecs = (v: number) => (v < 60 ? `${v.toFixed(1)}s` : `${Math.floor(v / 60)}m ${Math.round(v % 60)}s`);
-  const stepWord = (n: number) => (isTr ? `${n} adım` : `${n} step${n === 1 ? '' : 's'}`);
+  const took = <Took>{tookText(watchedSecs ?? 0, isTr)}</Took>;
 
   return (
-    <div className="px-0.5">
-      <div className="flex items-center gap-2 text-[12px] text-zinc-500">
-        <ThinkingMark working={working} size={15} accent={BRAND_RED} />
-        {working ? (
-          <>
-            <ShimmerLabel text={isTr ? 'Düşünüyor' : 'Thinking'} accent={BRAND_RED} />
-            <span className="font-mono text-[11px] tabular-nums text-zinc-600">{fmtSecs(elapsed)}</span>
-          </>
-        ) : tookSecs != null ? (
-          <span className="text-[#3fb36b]">
-            {isTr ? 'Düşündü' : 'Thought'}
-            <span className="text-zinc-500">
-              {' '}
-              · {fmtSecs(tookSecs)}
-              {steps.length > 0 && `, ${stepWord(steps.length)}`}
-            </span>
-          </span>
-        ) : (
-          <span>{isTr ? 'Düşünce süreci' : 'Thought process'}</span>
-        )}
-        {message.agent && <span className="text-zinc-600">· {agentLabel(message.agent)}</span>}
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-fg/[0.06] transition-colors"
+    <div>
+      {working ? (
+        <LivePill doing="think" label={isTr ? 'Düşünüyor' : 'Thinking'} secs={secs} isTr={isTr} />
+      ) : (
+        <FoldPill
+          open={open}
+          onToggle={() => setOpen((v) => !v)}
           title={open ? (isTr ? 'Düşünceyi gizle' : 'Hide thinking') : isTr ? 'Düşünceyi göster' : 'Show thinking'}
+          state="rest"
+          details={message.agent ? [agentLabel(message.agent)] : []}
         >
-          <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
-        </button>
-      </div>
+          {watchedSecs != null ? (isTr ? <>{took} düşündü</> : <>Thought for {took}</>) : isTr ? 'Düşünce süreci' : 'Thought process'}
+        </FoldPill>
+      )}
       {/* Live trace while thinking; folds away when it settles. */}
       <div
         className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${
@@ -458,71 +431,45 @@ const ThinkingBlock: React.FC<{ message: ChatMessage; isTr: boolean; openAll: bo
         }`}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="mt-2 ml-[7px] pl-3 border-l-2 border-zinc-800 flex flex-col gap-1">
-            {recent.map((step, i) => {
-              const current = i === recent.length - 1;
-              return (
-                <div
-                  key={offset + i}
-                  className="flex items-center gap-2 font-mono text-[11px] min-w-0 transition-colors duration-300 starting:opacity-0 starting:-translate-x-2 [transition-property:opacity,transform,color]"
-                  style={{ color: current ? 'var(--color-zinc-400)' : 'var(--color-zinc-500)' }}
-                >
-                  <span className="w-3 flex-none text-center" style={{ color: current ? 'var(--color-zinc-500)' : BRAND_RED }}>
-                    {current ? '›' : '✓'}
-                  </span>
-                  <span className="truncate">{step}</span>
-                </div>
-              );
-            })}
+          <div className="pt-2.5 pb-1">
+            <ThoughtRail steps={recent} first={offset} live />
           </div>
         </div>
       </div>
       {open && !working && (
-        <div className="mt-1 ml-[7px] pl-3 border-l-2 border-zinc-800 text-[13px] text-zinc-500 leading-relaxed whitespace-pre-wrap break-words">
-          {message.text}
+        <div className="pt-2.5 pb-1 transition-opacity duration-300 starting:opacity-0">
+          <ThoughtRail steps={(message.text || '').trim().split(/\n\s*\n/)} />
         </div>
       )}
     </div>
   );
 };
 
-/** Run status under the transcript, in the same language as ThinkingBlock: the mark turns while the agent works and folds into a check when the run ends. */
-const RunStatus: React.FC<{ running: boolean; outcome?: 'done' | 'error'; label: string; isTr: boolean }> = ({
+/** Run status under the transcript, in the same look as ThinkingBlock. */
+const RunStatus: React.FC<{ running: boolean; outcome?: 'done' | 'error'; doing: Doing; isTr: boolean }> = ({
   running,
   outcome,
-  label,
+  doing,
   isTr,
 }) => {
-  const startedAtRef = useRef(Date.now());
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!running) return undefined;
-    startedAtRef.current = Date.now();
-    setElapsed(0);
-    const id = setInterval(() => setElapsed((Date.now() - startedAtRef.current) / 1000), 100);
-    return () => clearInterval(id);
-  }, [running]);
-  const took = elapsed < 60 ? `${elapsed.toFixed(1)}s` : `${Math.floor(elapsed / 60)}m ${Math.round(elapsed % 60)}s`;
-  const failed = !running && outcome === 'error';
+  const secs = useSeconds(running);
+  if (running) {
+    const label = {
+      think: isTr ? 'Düşünüyor' : 'Thinking',
+      write: isTr ? 'Yazıyor' : 'Writing',
+      tools: isTr ? 'Araç kullanıyor' : 'Using tools',
+    }[doing];
+    return <LivePill doing={doing} label={label} secs={secs} isTr={isTr} />;
+  }
+  const failed = outcome === 'error';
   return (
-    <div className="flex items-center gap-2 text-[12px] text-zinc-500">
-      <ThinkingMark working={running} size={15} accent={BRAND_RED} morph={!failed} />
-      {running ? (
-        <>
-          <ShimmerLabel text={label} accent={BRAND_RED} />
-          <span className="font-mono text-[11px] tabular-nums text-zinc-600">{took}</span>
-        </>
-      ) : failed ? (
-        <span className="text-red-400">
-          {isTr ? 'Hata ile bitti' : 'Failed'}
-          <span className="text-zinc-500"> · {took}</span>
-        </span>
-      ) : (
-        <span className="text-zinc-400">
-          {isTr ? 'Tamamlandı' : 'Completed'}
-          <span className="text-zinc-500"> · {took}</span>
-        </span>
-      )}
+    <div className="flex items-center gap-2.5 h-9 pl-3 text-[13px] leading-5 tabular-nums text-zinc-500">
+      <DotMark state={failed ? 'error' : 'done'} />
+      <span className={failed ? 'text-red-400' : 'text-zinc-400'}>
+        {failed ? (isTr ? 'Hata ile bitti' : 'Failed') : isTr ? 'Tamamlandı' : 'Completed'}
+      </span>
+      {/* Zero when this line did not see the run, such as after coming back to the chat. */}
+      {secs > 0 && tookText(secs, isTr)}
     </div>
   );
 };
@@ -591,7 +538,7 @@ const AssistantBubble: React.FC<{ message: ChatMessage; isTr: boolean; hideActiv
       </div>
       {!hideActivity && steps.length > 0 && <ActivityList items={steps} streaming={message.streaming} isTr={isTr} />}
       {placeholder ? null /* the run status line under the transcript shows progress */ : message.streaming ? (
-        <div className="whitespace-pre-wrap break-words"><ChatText text={message.text} /></div>
+        <div className="whitespace-pre-wrap break-words leading-[1.65]"><ChatText text={message.text} /></div>
       ) : (
         <ChatText text={message.text} markdown />
       )}
@@ -784,99 +731,27 @@ type RenderItem =
   | DiscussionItem
   | { kind: 'team_discussion'; group: TeamDiscussionGroup };
 
-/** One collapsible discussion turn within the team discussion drawer. */
-const DiscussionTurnRow: React.FC<{
-  message: ChatMessage;
-  isTr: boolean;
-  openAll: boolean;
-  openAllVersion: number;
-}> = ({ message, isTr, openAll, openAllVersion }) => {
-  const [open, setOpen] = useState(message.streaming ?? false);
-  const userToggledRef = useRef(false);
-
-  useEffect(() => {
-    if (!userToggledRef.current) {
-      setOpen(openAll);
-    }
-  }, [openAll, openAllVersion]);
-
-  useEffect(() => {
-    if (message.streaming && !userToggledRef.current) {
-      setOpen(true);
-    }
-  }, [message.streaming]);
-
-  const agent = message.agent || 'claude';
+/** One turn of a lone agent inside its opened work: the steps it took and what it said, without a card of its own. */
+const WorkTurn: React.FC<{ message: ChatMessage; isTr: boolean }> = ({ message, isTr }) => {
   const steps = message.activity ?? [];
-  const preview = message.text
-    ? message.text.replace(/\s+/g, ' ').slice(0, 90) + (message.text.length > 90 ? '…' : '')
-    : message.streaming
-    ? isTr
-      ? 'Yanıt yazılıyor…'
-      : 'Writing reply…'
-    : '';
-
+  const meta = [message.model, message.tokensUsed != null && `${message.tokensUsed.toLocaleString()} tok`].filter(Boolean);
   return (
-    <div data-message-id={message.id} className="rounded-lg border border-fg/[0.06] bg-fg/[0.02] overflow-hidden text-[13px]">
-      <button
-        type="button"
-        onClick={() => {
-          userToggledRef.current = true;
-          setOpen((v) => !v);
-        }}
-        className="w-full flex items-center justify-between px-3 py-2 hover:bg-fg/[0.04] transition-colors text-left"
-        aria-expanded={open}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <ChevronRight
-            size={12}
-            className={`text-zinc-500 transition-transform duration-150 flex-shrink-0 ${open ? 'rotate-90' : ''}`}
-          />
-          <AgentLogo id={agent} name={agentLabel(agent)} size={14} className="flex-shrink-0" />
-          <span className="font-semibold text-zinc-200 truncate">{seatLabel(agent, message.member)}</span>
-          {message.replyTo ? (
-            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 truncate">
-              <CornerDownRight size={10} />
-              {seatLabel(message.replyTo, message.replyToMember)}
-            </span>
-          ) : (
-            message.roleLabel && (
-              <span className="text-[11px] text-zinc-500 truncate">· {message.roleLabel}</span>
-            )
-          )}
-          {!open && preview && (
-            <span className="text-zinc-500 truncate text-[12px] max-w-[280px]">
-              {preview}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0 text-[11px] text-zinc-500">
-          {message.model && <span className="font-mono text-[10px] text-zinc-600">{message.model}</span>}
-          {message.tokensUsed != null && (
-            <span className="font-mono text-[10px] text-zinc-600">{message.tokensUsed.toLocaleString()} tok</span>
-          )}
-          {message.streaming && <ThinkingMark working size={11} accent={BRAND_RED} morph={false} />}
-        </div>
-      </button>
-
-      {open && (
-        <div className="px-3 pt-2 pb-3 border-t border-fg/[0.04] text-zinc-300 leading-relaxed">
-          {steps.length > 0 && <ActivityList items={steps} streaming={message.streaming} isTr={isTr} />}
-          {message.streaming ? (
-            <div className="whitespace-pre-wrap break-words"><ChatText text={message.text} /></div>
-          ) : (
-            <ChatText text={message.text} markdown />
-          )}
-          <ChatImageGrid images={message.images} alt={isTr ? 'Ajan görseli' : 'Agent image'} />
-        </div>
+    <div data-message-id={message.id} className="text-[13px] leading-relaxed text-zinc-400 break-words">
+      {steps.length > 0 && <ActivityList items={steps} streaming={message.streaming} isTr={isTr} />}
+      {message.streaming ? (
+        <div className="whitespace-pre-wrap"><ChatText text={message.text} /></div>
+      ) : (
+        <ChatText text={message.text} markdown />
       )}
+      <ChatImageGrid images={message.images} alt={isTr ? 'Ajan görseli' : 'Agent image'} />
+      {meta.length > 0 && <div className="mt-0.5 text-[11px] text-zinc-600">{meta.join(' · ')}</div>}
     </div>
   );
 };
 
 /**
- * Collapsible Antigravity-style drawer displaying the intermediate team discussion,
- * turns, tool executions, and thinking above the main answer.
+ * A lone agent's work above its answer: one pill ("Worked for 4s | 2 turns") that
+ * opens the turns, tool runs and thinking behind it.
  */
 const WorkDrawer: React.FC<{
   group: TeamDiscussionGroup;
@@ -901,84 +776,38 @@ const WorkDrawer: React.FC<{
     }
   }, [group.isRunning]);
 
+  const details = [
+    group.turnCount > 1 && (isTr ? `${group.turnCount} tur` : `${group.turnCount} turns`),
+    group.activities?.length &&
+      (isTr ? `${group.activities.length} adım` : `${group.activities.length} step${group.activities.length === 1 ? '' : 's'}`),
+  ].filter((d): d is string => !!d);
+  const took = group.durationSec ? <Took>{tookText(group.durationSec, isTr)}</Took> : null;
+  // The turns below show their own steps; the answer under this line leaves its steps to be shown here.
+  const inTurns = new Set(group.items.flatMap((it) => (it.kind === 'message' ? it.message.activity ?? [] : [])));
+  const answerSteps = (group.activities ?? []).filter((step) => !inTurns.has(step));
+
   return (
-    <div className="rounded-xl border border-fg/[0.08] bg-base-elevated overflow-hidden my-3 shadow-sm">
-      <button
-        type="button"
-        onClick={() => {
+    <div>
+      <FoldPill
+        open={isOpen}
+        onToggle={() => {
           userToggledRef.current = true;
           setIsOpen((v) => !v);
         }}
-        className="w-full flex items-center justify-between px-4 py-3 bg-fg/[0.02] hover:bg-fg/[0.05] transition-colors text-left"
-        aria-expanded={isOpen}
-        aria-label={
-          isOpen
-            ? isTr
-              ? 'Tartışma çekmecesini kapat'
-              : 'Collapse discussion drawer'
-            : isTr
-            ? 'Tartışma çekmecesini aç'
-            : 'Expand discussion drawer'
-        }
+        title={isOpen ? (isTr ? 'Ayrıntıları gizle' : 'Hide details') : isTr ? 'Ayrıntıları göster' : 'Show details'}
+        // The run status under the chat is the one that moves.
+        state={group.isRunning ? 'rest' : 'done'}
+        details={details}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <ChevronRight
-            size={13}
-            className={`text-zinc-500 transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-90' : ''}`}
-            aria-hidden="true"
-          />
-          {group.isRunning ? (
-            <ThinkingMark working size={13} accent={BRAND_RED} morph={false} />
-          ) : (
-            <Users size={13} className="text-zinc-400 flex-shrink-0" aria-hidden="true" />
-          )}
-          <div className="flex items-center gap-2 min-w-0 text-[13px]">
-            {group.isRunning ? (
-              <span className="text-zinc-200 font-medium truncate">
-                {isTr
-                  ? `Ekip çalışıyor… · ${group.turnCount}. tur${group.activeSpeaker ? ` (${group.activeSpeaker.toUpperCase()} yanıtlıyor)` : ''}`
-                  : `Team working… · Turn ${group.turnCount}${group.activeSpeaker ? ` (${group.activeSpeaker.toUpperCase()} replying)` : ''}`}
-              </span>
-            ) : (
-              <>
-                <span className="text-zinc-300 font-medium">
-                  {group.durationSec != null && group.durationSec > 0
-                    ? isTr
-                      ? `${group.durationSec} sn çalıştı`
-                      : `Worked for ${group.durationSec}s`
-                    : isTr
-                    ? 'İşlem tamamlandı'
-                    : 'Work completed'}
-                </span>
-                <span className="text-zinc-600">·</span>
-                <span className="text-zinc-400 truncate">
-                  {isTr
-                    ? `${group.agents.length > 1 ? `${group.agents.length} ajan · ` : ''}${group.turnCount > 1 ? `${group.turnCount} tur` : ''}${
-                        group.activities?.length ? `${group.turnCount > 1 ? ' · ' : ''}${group.activities.length} araç adımı` : group.turnCount <= 1 ? 'Tamamlandı' : ''
-                      }`
-                    : `${group.agents.length > 1 ? `${group.agents.length} agents · ` : ''}${group.turnCount > 1 ? `${group.turnCount} turns` : ''}${
-                        group.activities?.length ? `${group.turnCount > 1 ? ' · ' : ''}${group.activities.length} tool steps` : group.turnCount <= 1 ? 'Completed' : ''
-                      }`}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 flex-shrink-0 ml-3">
-          <div className="flex -space-x-2 items-center">
-            {group.agents.map((a) => (
-              <AgentLogo key={a} id={a} name={agentLabel(a)} size={16} className="ring-2 ring-base-elevated" />
-            ))}
-          </div>
-          <span className="text-[11px] text-zinc-500 font-medium">
-            {isOpen ? (isTr ? 'Gizle' : 'İncele') : (isTr ? 'İncele' : 'Details')}
-          </span>
-        </div>
-      </button>
+        {group.isRunning
+          ? isTr ? 'Çalışıyor' : 'Working'
+          : took
+          ? isTr ? <>{took} çalıştı</> : <>Worked for {took}</>
+          : isTr ? 'Tamamlandı' : 'Completed'}
+      </FoldPill>
 
       {isOpen && (
-        <div className="border-t border-fg/[0.06] p-3 space-y-3 bg-black/15">
+        <div className="mt-3 ml-[17px] pl-5 border-l border-zinc-800 space-y-3 transition-opacity duration-300 starting:opacity-0">
           {withToolRuns(group.items).map((it) => {
             if (it.kind === 'tool_run') {
               return <ToolTrace key={it.key} steps={it.steps} isTr={isTr} active={!!group.isRunning} />;
@@ -986,15 +815,7 @@ const WorkDrawer: React.FC<{
             if (it.kind === 'tool') return null; // folded into a tool_run above
             const m = it.message;
             if (m.kind === 'assistant') {
-              return (
-                <DiscussionTurnRow
-                  key={m.id}
-                  message={m}
-                  isTr={isTr}
-                  openAll={openAll}
-                  openAllVersion={openAllVersion}
-                />
-              );
+              return <WorkTurn key={m.id} message={m} isTr={isTr} />;
             }
             if (m.kind === 'thinking') {
               return <ThinkingBlock key={m.id} message={m} isTr={isTr} openAll={openAll} openAllVersion={openAllVersion} />;
@@ -1008,19 +829,7 @@ const WorkDrawer: React.FC<{
             return null;
           })}
 
-          {group.activities && group.activities.length > 0 && (
-            <div className="rounded-lg border border-fg/[0.06] bg-fg/[0.02] p-3">
-              <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400 mb-2">
-                <TerminalIcon size={12} className="text-zinc-500" />
-                <span>
-                  {isTr
-                    ? `Çalıştırılan komutlar ve araçlar (${group.activities.length} adım)`
-                    : `Executed commands and tools (${group.activities.length} steps)`}
-                </span>
-              </div>
-              <ActivityList items={group.activities} isTr={isTr} />
-            </div>
-          )}
+          {answerSteps.length > 0 && <ActivityList items={answerSteps} streaming={group.isRunning} isTr={isTr} />}
         </div>
       )}
     </div>
@@ -1616,7 +1425,8 @@ function buildRenderItems(messages: ChatMessage[], isRunning = false, liveTeam?:
 
       const hasSummary = assistantItems.some((it) => it.message.isSummary);
       const teamMarks = turnItems.some(
-        (it) => it.kind === 'message' && (it.message.kind === 'task_plan' || !!it.message.roleLabel)
+        // A thought always carries a label ("Thinking process"), also when one agent works alone.
+        (it) => it.kind === 'message' && it.message.kind !== 'thinking' && (it.message.kind === 'task_plan' || !!it.message.roleLabel)
       );
       const isTeamDiscussion =
         hasSummary ||
@@ -4700,18 +4510,12 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
   // What the agent is doing right now, for the run status line.
   const lastMsg = state.messages[state.messages.length - 1];
-  const runLabel =
+  const doing: Doing =
     lastMsg?.kind === 'assistant' && lastMsg.streaming && lastMsg.text.trim()
-      ? isTr
-        ? 'Yazıyor'
-        : 'Writing'
+      ? 'write'
       : lastMsg?.kind === 'tool_use' || (lastMsg?.activity ?? []).some((a) => a.status === 'running')
-      ? isTr
-        ? 'Araç kullanıyor'
-        : 'Using tools'
-      : isTr
-      ? 'Düşünüyor'
-      : 'Thinking';
+      ? 'tools'
+      : 'think';
 
   const teamTalkTyped = !!collab.sessionId && isTeamTalk(input.trim(), attachments.length > 0);
   /** Who works in this chat. It lives in the message box, whichever one is shown. */
@@ -5414,11 +5218,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
                 {!liveTeam && (running || (runOutcome && runOutcome.chatId === chatIdRef.current)) && (
                   // Hidden (not unmounted, so its clock keeps going) while a thinking block shows the mark.
                   <div
-                    className={`px-0.5 pt-1 ${
+                    className={`pt-1 ${
                       state.messages.some((m) => m.kind === 'thinking' && m.streaming) ? 'hidden' : ''
                     }`}
                   >
-                    <RunStatus running={running} outcome={runOutcome?.status} label={runLabel} isTr={isTr} />
+                    <RunStatus running={running} outcome={runOutcome?.status} doing={doing} isTr={isTr} />
                   </div>
                 )}
               </div>

@@ -203,11 +203,11 @@ const ToolStep: React.FC<ToolTraceStep & { isTr?: boolean; onDone?: (ms: number)
       className="relative rounded-[10px] overflow-hidden origin-left [transition:opacity_400ms_cubic-bezier(0.23,1,0.32,1),transform_400ms_cubic-bezier(0.34,1.56,0.64,1),box-shadow_400ms_ease] starting:opacity-0 starting:translate-y-3 starting:scale-[0.97]"
       style={{
         backgroundColor: CARD,
-        backgroundImage: pending ? `linear-gradient(100deg, transparent 30%, #2a1312 50%, transparent 70%)` : 'none',
+        backgroundImage: pending ? `linear-gradient(100deg, transparent 30%, rgba(215,35,35,0.12) 50%, transparent 70%)` : 'none',
         backgroundSize: '250% 100%',
         animation: pending ? 'tc-sweep 1.4s linear infinite' : undefined,
         boxShadow: pending
-          ? 'inset 0 0 0 1px #73201f, 0 0 16px #2c0b0b'
+          ? 'inset 0 0 0 1px rgba(215,35,35,0.42), 0 0 16px rgba(215,35,35,0.12)'
           : 'inset 0 0 0 1px rgba(255,255,255,0.06), 0 0 0 transparent',
       }}
     >

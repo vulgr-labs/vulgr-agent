@@ -16,8 +16,8 @@
  *   motion via `motion-reduce:[animation:none]` and `motion-reduce:after:[animation:none]`.
  *
  * ClaudeChatView Consumption:
- * - `ThinkingMark`: Consumed in `ThinkingBlock` header, `RunStatus` active run indicator,
- *   assistant streaming avatar, `TeamOrbit` center stage, and collapsed `TeamDrawer` header.
+ * - `ThinkingMark`: Consumed in the assistant streaming avatar, `TeamOrbit` center stage,
+ *   and collapsed `TeamDrawer` header.
  * - `ShimmerLabel`: Consumed in `ThinkingBlock` label ("Thinking..."), `RunStatus` label,
  *   and `TeamDrawer` transition status ("Handing off", "Assembling team", live agent verbs).
  */
@@ -200,17 +200,19 @@ const SHIMMER_STYLE = `
 `;
 
 /** Grey label with a white sheen sweeping across it, followed by accent-colored dots. */
-export const ShimmerLabel: React.FC<{ text: string; accent?: string; base?: string; dots?: boolean }> = ({
+export const ShimmerLabel: React.FC<{ text: string; accent?: string; base?: string; dots?: boolean; seconds?: number }> = ({
   text,
   accent = '#D72323',
   base = 'var(--color-zinc-400)',
   dots = true,
+  seconds = 1.25,
 }) => (
   <span className="inline-flex items-baseline">
     <style>{SHIMMER_STYLE}</style>
     <span
-      className="font-medium [animation:vulgr-shimmer_1.25s_linear_infinite] motion-reduce:[animation:none]"
+      className="font-medium [animation:vulgr-shimmer_var(--shimmer)_linear_infinite] motion-reduce:[animation:none]"
       style={{
+        ['--shimmer' as string]: `${seconds}s`,
         backgroundImage: `linear-gradient(90deg, ${base} 35%, var(--color-zinc-50) 50%, ${base} 65%)`,
         backgroundSize: '250% 100%',
         WebkitBackgroundClip: 'text',

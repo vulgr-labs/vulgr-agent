@@ -46,14 +46,21 @@ function relativeMarkdownFile(href?: string): string | null {
   try { return href ? chatFilePath(decodeURIComponent(href)) : null; } catch { return null; }
 }
 
+/** Code inside a sentence: the text's own color on a faint tint, sized to sit level with the words around it. */
+export const INLINE_CODE = 'font-code text-[0.88em] rounded-[5px] px-[0.35em] py-[0.12em] bg-fg/[0.07] text-zinc-100 box-decoration-clone break-words';
+
+/** A paragraph that is only bold text ("**What changed:**") is a heading in all but name. */
+const isBoldLine = (node?: { children: Array<{ type: string; tagName?: string }> }) =>
+  node?.children.length === 1 && node.children[0].type === 'element' && node.children[0].tagName === 'strong';
+
 /**
- * Renders assistant markdown the way zeron does: real headings, bold, lists,
- * inline-code pills, fenced code blocks, links and tables — all themed to the
- * app's dark surface.
+ * Renders assistant markdown as calm reading text: one size and one color for
+ * the words, space instead of boxes to set parts apart, and code told apart by
+ * its typeface rather than by color.
  */
 export const Markdown: React.FC<MarkdownProps> = ({ children, renderReference }) => {
   return (
-    <div className="md-body text-[13.5px] leading-relaxed text-zinc-200">
+    <div className="md-body text-[14px] leading-[1.65] text-zinc-200">
       <ReactMarkdown
         urlTransform={(url) => renderReference && relativeMarkdownFile(url) ? url : defaultUrlTransform(url)}
         remarkPlugins={[remarkGfm]}
@@ -64,15 +71,17 @@ export const Markdown: React.FC<MarkdownProps> = ({ children, renderReference })
           ) : typeof src === 'string' && renderReference && relativeMarkdownFile(src)
             ? renderReference('file', src, alt || src) : null,
           h1: ({ children }) => (
-            <h1 className="text-[17px] font-semibold text-zinc-100 mt-3 mb-1.5 first:mt-0">{children}</h1>
+            <h1 className="text-[19px] leading-snug font-semibold tracking-[-0.015em] text-zinc-50 mt-7 mb-2.5 first:mt-0">{children}</h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-[15px] font-semibold text-zinc-100 mt-3 mb-1.5 first:mt-0">{children}</h2>
+            <h2 className="text-[16.5px] leading-snug font-semibold tracking-[-0.01em] text-zinc-50 mt-6 mb-2 first:mt-0">{children}</h2>
           ),
           h3: ({ children }) => (
-            <h3 className="text-[13.5px] font-semibold text-zinc-100 mt-2.5 mb-1 first:mt-0">{children}</h3>
+            <h3 className="text-[14.5px] leading-snug font-semibold text-zinc-50 mt-5 mb-1.5 first:mt-0">{children}</h3>
           ),
-          p: ({ children }) => <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>,
+          p: ({ children, node }) => (
+            <p className={isBoldLine(node) ? 'mt-5 mb-1.5 first:mt-0 last:mb-0' : 'my-3 first:mt-0 last:mb-0'}>{children}</p>
+          ),
           strong: ({ children }) => <strong className="font-semibold text-zinc-50">{children}</strong>,
           em: ({ children }) => <em className="italic text-zinc-200">{children}</em>,
           a: ({ children, href }) => {
@@ -86,29 +95,29 @@ export const Markdown: React.FC<MarkdownProps> = ({ children, renderReference })
               ? renderReference(kind, value, children) : <span {...props}>{children}</span>;
           },
           ul: ({ children }) => (
-            <ul className="list-disc pl-5 my-1.5 space-y-1 marker:text-zinc-600">{children}</ul>
+            <ul className="list-disc pl-[1.35em] my-3 first:mt-0 last:mb-0 space-y-1.5 marker:text-zinc-600 [&_ul]:my-1.5 [&_ol]:my-1.5">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-decimal pl-5 my-1.5 space-y-1 marker:text-zinc-500 marker:font-medium">{children}</ol>
+            <ol className="list-decimal pl-[1.6em] my-3 first:mt-0 last:mb-0 space-y-1.5 marker:text-zinc-500 marker:tabular-nums [&_ul]:my-1.5 [&_ol]:my-1.5">{children}</ol>
           ),
-          li: ({ children }) => <li className="pl-1">{children}</li>,
+          li: ({ children }) => <li className="pl-[0.25em] [&>p]:my-1.5">{children}</li>,
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-fg/15 pl-3 my-2 text-zinc-400">{children}</blockquote>
+            <blockquote className="border-l-2 border-fg/15 pl-4 my-3.5 text-zinc-400">{children}</blockquote>
           ),
-          hr: () => <hr className="my-3 border-fg/10" />,
+          hr: () => <hr className="my-6 border-fg/[0.08]" />,
           table: ({ children }) => (
-            <div className="my-2 overflow-x-auto rounded-lg border border-fg/10">
-              <table className="w-full text-[12px] border-collapse">{children}</table>
+            <div className="my-4 overflow-x-auto">
+              <table className="w-full text-[13.5px] leading-[1.5] border-collapse tabular-nums [&_tbody_tr:last-child_td]:border-b-0">{children}</table>
             </div>
           ),
           th: ({ children }) => (
-            <th className="px-2.5 py-1.5 text-left font-semibold text-zinc-300 bg-fg/[0.04] border-b border-fg/10">{children}</th>
+            <th className="py-2 pr-6 last:pr-0 text-left align-bottom text-[12.5px] font-medium text-zinc-500 border-b border-fg/[0.14]">{children}</th>
           ),
           td: ({ children }) => (
-            <td className="px-2.5 py-1.5 text-zinc-300 border-b border-fg/[0.06]">{children}</td>
+            <td className="py-2.5 pr-6 last:pr-0 align-top text-zinc-300 first:text-zinc-100 border-b border-fg/[0.07]">{children}</td>
           ),
           pre: ({ children }) => (
-            <pre className="my-2 rounded-lg bg-black/50 border border-fg/10 p-3 overflow-x-auto text-[12px] leading-5 font-mono text-zinc-200">
+            <pre className="my-3.5 rounded-xl bg-fg/[0.045] px-4 py-3 overflow-x-auto font-code text-[12.5px] leading-[1.6] text-zinc-200">
               {children}
             </pre>
           ),
@@ -118,13 +127,9 @@ export const Markdown: React.FC<MarkdownProps> = ({ children, renderReference })
             const text = String(children ?? '');
             const isBlock = /language-/.test(className || '') || text.includes('\n');
             if (isBlock) {
-              return <code className="font-mono text-[12px] text-zinc-200">{children}</code>;
+              return <code>{children}</code>;
             }
-            return (
-              <code className="font-mono text-[12px] rounded px-1 py-0.5 bg-rose-400/[0.12] text-rose-300">
-                {children}
-              </code>
-            );
+            return <code className={INLINE_CODE}>{children}</code>;
           },
         }}
       >
