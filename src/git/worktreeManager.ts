@@ -379,7 +379,8 @@ export class WorktreeManager {
 
     for (const line of lines) {
       if (line.startsWith('worktree ')) {
-        currentPath = line.substring(9).trim();
+        // Git for Windows writes paths with forward slashes; everything else here has the system's own.
+        currentPath = resolve(line.substring(9).trim());
       } else if (line.startsWith('branch ')) {
         currentBranch = line.substring(7).replace('refs/heads/', '').trim();
       } else if (line.trim().length === 0 && currentPath) {

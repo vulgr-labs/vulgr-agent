@@ -88,10 +88,13 @@ describe('WorktreeManager Suite', () => {
   });
 
   it('starts a chat’s worktree at the last commit of its folder, also from a subfolder or another worktree', async () => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vulgr-chat-worktree-')));
+    const repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'vulgr-chat-worktree-')));
     const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf-8' }).trim();
     try {
       run(repo, 'init', '-q', '-b', 'main');
+      // Merging commits too, without the names run() gives.
+      run(repo, 'config', 'user.name', 't');
+      run(repo, 'config', 'user.email', 't@example.com');
       await assert.rejects(WorktreeManager.createFor(repo), /no commits/);
       mkdirSync(join(repo, 'app'));
       writeFileSync(join(repo, 'app', 'a.txt'), 'one');
@@ -146,7 +149,7 @@ describe('WorktreeManager Suite', () => {
   });
 
   it('counts the work in each worktree, committed or not, with the newest first', async () => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vulgr-overview-')));
+    const repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'vulgr-overview-')));
     const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf-8' }).trim();
     try {
       run(repo, 'init', '-q', '-b', 'main');
@@ -192,7 +195,7 @@ describe('WorktreeManager Suite', () => {
   });
 
   it('leaves the project as it was when a merge conflicts, and never deletes work it could not commit', async () => {
-    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vulgr-conflict-')));
+    const repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'vulgr-conflict-')));
     const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();
     try {
       run(repo, 'init', '-q', '-b', 'main');
