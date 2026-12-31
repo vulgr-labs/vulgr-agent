@@ -128,6 +128,50 @@ export const PanelCloseButton: React.FC<PanelClose> = ({ label, run }) => (
   </button>
 );
 
+/** Minimize, maximize and close, for the header at the window's top right. macOS has its traffic lights instead. */
+export const WindowControls: React.FC = () => {
+  const { t } = useI18n();
+  const [isMaximized, setIsMaximized] = useState(false);
+  const hasWindowControls = typeof window !== 'undefined' && !isMacWindow() && !!window.warpApi?.windowMinimize;
+
+  useEffect(() => {
+    if (!window.warpApi?.windowIsMaximized) return;
+    window.warpApi.windowIsMaximized().then(setIsMaximized).catch(() => {});
+    const unsubscribe = window.warpApi.onWindowMaximizedChanged?.(setIsMaximized);
+    return () => unsubscribe?.();
+  }, []);
+
+  if (!hasWindowControls) return null;
+  return (
+    <div className="flex items-center h-10 -mr-2 ml-1">
+      <button
+        type="button"
+        onClick={() => window.warpApi.windowMinimize()}
+        className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
+        title={t.topbar.minimize}
+      >
+        <Minus size={13} />
+      </button>
+      <button
+        type="button"
+        onClick={() => window.warpApi.windowMaximizeToggle()}
+        className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
+        title={isMaximized ? t.topbar.restore : t.topbar.maximize}
+      >
+        {isMaximized ? <Copy size={11} className="rotate-90" /> : <Square size={11} />}
+      </button>
+      <button
+        type="button"
+        onClick={() => window.warpApi.windowClose()}
+        className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-red-600 hover:text-white transition-colors"
+        title={t.topbar.close}
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
+};
+
 export interface ChromeToolsProps {
   onOpenPalette: () => void;
   /** Only for the terminal; the chat has its own changes panel. */
@@ -144,6 +188,8 @@ export interface ChromeToolsProps {
   children?: React.ReactNode;
   /** Set while the panel can be closed. */
   close?: PanelClose;
+  /** Set while a panel to the right of this header has the window's corner. */
+  hideWindowControls?: boolean;
 }
 
 /** The end of the main header: files and changes, the view's own buttons, search, and the window controls off macOS. */
@@ -158,19 +204,10 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   phonesOpen,
   children,
   close,
+  hideWindowControls,
 }) => {
   const { t, lang } = useI18n();
   const keymap = useShortcuts();
-  const [isMaximized, setIsMaximized] = useState(false);
-  const hasWindowControls = typeof window !== 'undefined' && !isMacWindow() && !!window.warpApi?.windowMinimize;
-
-  useEffect(() => {
-    if (!window.warpApi?.windowIsMaximized) return;
-    window.warpApi.windowIsMaximized().then(setIsMaximized).catch(() => {});
-    const unsubscribe = window.warpApi.onWindowMaximizedChanged?.(setIsMaximized);
-    return () => unsubscribe?.();
-  }, []);
-
   const search = lang === 'tr' ? 'Ara' : 'Search';
   return (
     <div className="flex items-center gap-1 flex-shrink-0" style={NO_DRAG}>
@@ -209,34 +246,7 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
         <Search size={15} strokeWidth={1.6} />
       </button>
       {close && <PanelCloseButton {...close} />}
-      {hasWindowControls && (
-        <div className="flex items-center h-10 -mr-2 ml-1">
-          <button
-            type="button"
-            onClick={() => window.warpApi.windowMinimize()}
-            className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
-            title={t.topbar.minimize}
-          >
-            <Minus size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={() => window.warpApi.windowMaximizeToggle()}
-            className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 transition-colors"
-            title={isMaximized ? t.topbar.restore : t.topbar.maximize}
-          >
-            {isMaximized ? <Copy size={11} className="rotate-90" /> : <Square size={11} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.warpApi.windowClose()}
-            className="w-10 h-10 flex items-center justify-center text-zinc-400 hover:bg-red-600 hover:text-white transition-colors"
-            title={t.topbar.close}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {!hideWindowControls && <WindowControls />}
     </div>
   );
 };

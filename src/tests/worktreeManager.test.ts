@@ -229,4 +229,30 @@ describe('WorktreeManager Suite', () => {
       rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it('creates a sandbox off any branch, in a repository without a master branch', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'vulgr-detached-'));
+    const run = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf-8' }).trim();
+    try {
+      run(repo, 'init', '-q', '-b', 'main');
+      writeFileSync(join(repo, 'a.txt'), 'one\n');
+      run(repo, 'add', '-A');
+      run(repo, 'commit', '-q', '-m', 'first');
+      run(repo, 'checkout', '-q', '--detach');
+
+      const detached = new WorktreeManager(repo);
+      const sandbox = await detached.createSandbox('detached');
+      assert.equal(sandbox.baseBranch, run(repo, 'rev-parse', 'HEAD'));
+
+      // Work committed in the sandbox still shows against that base.
+      writeFileSync(join(sandbox.worktreePath, 'b.txt'), 'two\n');
+      run(sandbox.worktreePath, 'add', '-A');
+      run(sandbox.worktreePath, 'commit', '-q', '-m', 'second');
+      const diff = await detached.getSandboxDiff(sandbox.worktreePath, sandbox.baseBranch);
+      assert.ok(diff.filesChanged.includes('b.txt'));
+    } finally {
+      rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
 });

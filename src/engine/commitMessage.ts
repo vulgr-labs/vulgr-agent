@@ -9,7 +9,7 @@ const execFileAsync = promisify(execFile);
 
 /** How much of the diff an agent sees; the file list always comes in full. */
 const MAX_DIFF_CHARS = 14_000;
-/** Agents tried in this order; the first one installed writes the message. */
+/** Agents tried in this order; the first one installed does the job. */
 const AGENT_ORDER = ['claude', 'codex', 'agy', 'gemini', 'opencode', 'cursor'];
 
 const git = async (cwd: string, args: string[]) =>
@@ -93,23 +93,25 @@ export interface SuggestResult {
   detail?: string;
 }
 
+/** The agent that does small jobs such as this one: the first of AGENT_ORDER that is installed. */
+export async function firstInstalledAgent(): Promise<ICliAdapter | undefined> {
+  for (const name of AGENT_ORDER) {
+    try {
+      const adapter = AdapterFactory.getAdapter(name);
+      if (await adapter.isAvailable()) return adapter;
+    } catch {
+      // Not registered.
+    }
+  }
+  return undefined;
+}
+
 /** Asks the first installed agent (read-only) to write a commit message for the uncommitted changes in `cwd`. */
 export async function suggestCommitMessage(cwd: string, options: { note?: string; signal?: AbortSignal } = {}): Promise<SuggestResult> {
   const ctx = await readCommitContext(cwd);
   if (!ctx.stat.trim()) return { error: 'no-changes' };
 
-  let adapter: ICliAdapter | undefined;
-  for (const name of AGENT_ORDER) {
-    try {
-      const candidate = AdapterFactory.getAdapter(name);
-      if (await candidate.isAvailable()) {
-        adapter = candidate;
-        break;
-      }
-    } catch {
-      // Not registered.
-    }
-  }
+  const adapter = await firstInstalledAgent();
   if (!adapter) return { error: 'no-agent' };
 
   const res = await adapter.execute(buildCommitPrompt(ctx, options.note), {

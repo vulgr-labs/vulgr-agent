@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Github, Loader2, LogOut } from 'lucide-react';
+import { Check, Copy, ExternalLink, GitBranch, Loader2, LogOut } from 'lucide-react';
 import { useProfile, loadActivity, cachedActivity, type Profile } from '../profile.js';
 import { useGitHubAuth } from '../hooks/useGitHubAuth.js';
 import { useI18n } from '../i18n/index.js';
@@ -120,7 +120,7 @@ export const ProfileSection: React.FC = () => {
               disabled={state.status === 'loading'}
               className="h-8 flex items-center gap-2 px-3 rounded-lg bg-zinc-100 text-zinc-900 text-[12.5px] font-medium hover:bg-zinc-200 transition-colors disabled:opacity-50"
             >
-              <Github size={13} /> {isTr ? 'GitHub ile bağlan' : 'Connect GitHub'}
+              <GitBranch size={13} /> {isTr ? 'GitHub ile bağlan' : 'Connect GitHub'}
             </button>
           )
         )}

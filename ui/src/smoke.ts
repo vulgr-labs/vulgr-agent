@@ -16,6 +16,7 @@ const LAZY_PARTS: Record<string, () => Promise<unknown>> = {
   RunHistoryModal: () => import('./components/RunHistoryModal.js'),
   PullRequestModal: () => import('./components/PullRequestModal.js'),
   PhonesView: () => import('./components/PhonesView.js'),
+  PracticePanel: () => import('./components/PracticePanel.js'),
 };
 
 async function checkLazyParts(): Promise<string[]> {
