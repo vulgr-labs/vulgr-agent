@@ -169,6 +169,8 @@ interface ClaudeChatViewProps {
   besideMenu?: (chatId: () => string) => React.ReactNode;
   /** Set while a chat is on screen: gives that chat's id. */
   openChatId?: React.MutableRefObject<(() => string) | null>;
+  /** Set here: adds files to the message being written, as pasting them would. */
+  attachToChat?: React.MutableRefObject<((files: File[]) => void) | null>;
   /** Kept up to date with the folders of the chats an agent works in now. */
   runningFolders?: React.MutableRefObject<string[]>;
   /** Set here: moves the saved chats of a worktree that is gone back to its project. */
@@ -2908,6 +2910,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   terminalInset,
   besideMenu,
   openChatId,
+  attachToChat,
   runningFolders,
   leaveWorktree,
   trail,
@@ -4081,6 +4084,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     }
     return chatIdRef.current;
   };
+  useEffect(() => {
+    if (!attachToChat) return;
+    attachToChat.current = addFiles;
+    return () => { attachToChat.current = null; };
+  }, [attachToChat, addFiles]);
   useEffect(() => {
     if (!openChatId) return;
     openChatId.current = isOpen && !botOpen ? ensureChatId : null;

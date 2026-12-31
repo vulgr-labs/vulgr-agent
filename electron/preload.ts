@@ -33,6 +33,10 @@ type LinearIssue = import('../src/types/subchat.js').LinearIssue;
 type LinearStatus = import('../src/types/subchat.js').LinearStatus;
 type BotHook = import('../src/engine/botInbox.js').BotHook;
 type MobileDevice = import('../src/engine/mobileBridge.js').MobileDevice;
+type PhonePlatform = import('../src/types/phones.js').PhonePlatform;
+type PlatformPhones = import('../src/types/phones.js').PlatformPhones;
+type PhoneInput = import('../src/types/phones.js').PhoneInput;
+type PhoneFrame = import('../src/types/phones.js').PhoneFrame;
 type PendingApproval = import('./approvalBroker.js').PendingApproval;
 type BotView = import('./botFleet.js').FleetBotView;
 type BotProfile = import('../src/engine/bot.js').BotProfile;
@@ -88,6 +92,16 @@ interface WarpApi {
   killTerminal: (id: string) => void;
   onTerminalData: (callback: (event: { id: string; data: string }) => void) => () => void;
   onTerminalExit: (callback: (event: { id: string; exitCode: number; signal?: number }) => void) => () => void;
+
+  // The phone preview beside the chat: iOS simulators, Android emulators and phones
+  listPhones: (platform: PhonePlatform) => Promise<PlatformPhones>;
+  startPhone: (id: string) => Promise<void>;
+  stopPhone: (id: string) => Promise<void>;
+  /** Sends the phone's picture as frames until unwatchPhone(). */
+  watchPhone: (id: string) => Promise<void>;
+  unwatchPhone: (id: string) => void;
+  sendPhoneInput: (id: string, input: PhoneInput) => void;
+  onPhoneFrame: (callback: (frame: PhoneFrame) => void) => () => void;
 
   // Structured Claude Code Chat (stream-json) & Unified Solo/Team Multi-Agent Chat
   startClaudeChat: (options: { id: string; prompt: string; cwd?: string; model?: string; effort?: string; images?: import('../src/types/parallelSession.js').ChatAttachment[]; resumeSessionId?: string; forkSession?: boolean; approvals?: 'ask' | 'auto' | 'deny'; lang?: string }) => Promise<{ id: string; pid: number; error?: string }>;
@@ -499,6 +513,18 @@ const api: WarpApi = {
     const handler = (_: any, event: { id: string; exitCode: number; signal?: number }) => callback(event);
     ipcRenderer.on('pty:exit', handler);
     return () => ipcRenderer.removeListener('pty:exit', handler);
+  },
+
+  listPhones: (platform) => ipcRenderer.invoke('phones:list', platform),
+  startPhone: (id) => ipcRenderer.invoke('phones:start', id),
+  stopPhone: (id) => ipcRenderer.invoke('phones:stop', id),
+  watchPhone: (id) => ipcRenderer.invoke('phones:watch', id),
+  unwatchPhone: (id) => ipcRenderer.send('phones:unwatch', id),
+  sendPhoneInput: (id, input) => ipcRenderer.send('phones:input', id, input),
+  onPhoneFrame: (callback) => {
+    const handler = (_: any, frame: PhoneFrame) => callback(frame);
+    ipcRenderer.on('phones:frame', handler);
+    return () => ipcRenderer.removeListener('phones:frame', handler);
   },
 
   startClaudeChat: (options) => ipcRenderer.invoke('claudechat:start', options),

@@ -19,7 +19,8 @@
  *   │       ├── PaneGrid                          [ui/src/components/PaneGrid.tsx]
  *   │       │   └── DockSlot                      [ui/src/components/DockSlot.tsx]
  *   │       │       └── BottomCommandDock         [ui/src/components/BottomCommandDock.tsx]
- *   │       └── ReviewView (changes review over the terminals) [ui/src/components/ReviewView.tsx]
+ *   │       ├── ReviewView (changes review over the terminals) [ui/src/components/ReviewView.tsx]
+ *   │       └── PhonesView (iOS and Android phones over the terminals) [ui/src/components/PhonesView.tsx]
  *   └── Modals & Drawers Registry (Eager + Lazy)
  *
  * Persisted Keys (localStorage):
@@ -125,6 +126,7 @@ import type {
 } from './types/warp.js';
 // Loaded on first open; the editor is a large chunk.
 const FilesView = React.lazy(() => import('./components/FilesView.js').then((m) => ({ default: m.FilesView })));
+const PhonesView = React.lazy(() => import('./components/PhonesView.js').then((m) => ({ default: m.PhonesView })));
 
 declare global {
   interface Window {
@@ -253,10 +255,11 @@ export const App: React.FC = () => {
   const [activeTabId, setActiveTabId] = useState(() => savedSessions?.activeTabId ?? 'tab-1');
   const [doctor, setDoctor] = useState<DoctorStatus | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
-  // The full-width changes review; not remembered, since it covers the terminals.
-  const [reviewOpen, setReviewOpen] = useState(false);
-  // The file editor over the terminals; filesPath is the file to open first.
-  const [filesOpen, setFilesOpen] = useState(false);
+  // What covers the terminals, one at a time: the changes review, the file editor (filesPath is
+  // the file to open first) or the phones. Not remembered, since the terminals are under it.
+  const [cover, setCover] = useState<'review' | 'files' | 'phones' | null>(null);
+  const toggleCover = (which: 'review' | 'files' | 'phones') => setCover((now) => (now === which ? null : which));
+  const reviewOpen = cover === 'review';
   // Release notes open once after an update; a fresh install meets the welcome flow instead.
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => !shouldShowOnboarding() && hasUnseenNotes(__APP_VERSION__));
   useEffect(() => {
@@ -987,8 +990,7 @@ export const App: React.FC = () => {
     }
     // With the terminals closed or covered the split would happen out of sight.
     openPanel('terminal');
-    setReviewOpen(false);
-    setFilesOpen(false);
+    setCover(null);
     const tabId = currentTab.id;
     const from = currentTab.sessions.find((s) => s.id === (targetId ?? currentTab.activeSessionId));
     const session: TerminalSession = {
@@ -1321,7 +1323,7 @@ export const App: React.FC = () => {
           onOpenPullRequest={() => setPrOpen(true)}
           cwd={ui?.cwd || cwd}
           onContinueWorking={() => sendInputTo(session, '\r')}
-          onCommitAndPush={() => setReviewOpen(true)}
+          onCommitAndPush={() => setCover('review')}
           onExplainActive={() => handlePipeErrorToAgent('claude', 'Please diagnose recent terminal command output.')}
           onFixActive={() => handlePipeErrorToAgent('claude', 'Auto-fix detected error in terminal.')}
           onAskClaude={(prompt) => {
@@ -1349,7 +1351,7 @@ export const App: React.FC = () => {
         break;
       case 'openChanges':
         refreshGitDiff();
-        setReviewOpen(true);
+        setCover('review');
         break;
       case 'openSquad':
         setSquadModalOpen(true);
@@ -1491,6 +1493,16 @@ export const App: React.FC = () => {
         shortcut: 'Ctrl+Shift+U',
         keywords: 'sandbox worktree branch merge isolate test',
         run: openWorktrees,
+      },
+      {
+        id: 'open-phones',
+        label: t.phones.openHint,
+        group: t.app.groups.view,
+        keywords: 'phone telefon ios iphone android simulator simülatör emulator emülatör mobile mobil',
+        run: () => {
+          setCover('phones');
+          openPanel('terminal');
+        },
       },
       {
         id: 'toggle-sidebar',
@@ -1668,7 +1680,7 @@ export const App: React.FC = () => {
     toggleSidebar: () => setSidebarOpen((v) => !v),
     changes: () => {
       refreshGitDiff();
-      setReviewOpen((v) => !v);
+      toggleCover('review');
     },
     skills: () => setSkillsModalOpen((v) => !v),
     sandbox: () => (repositoryOpen && repositoryTarget?.section === 'worktrees' ? setRepositoryOpen(false) : openWorktrees()),
@@ -1828,11 +1840,13 @@ export const App: React.FC = () => {
   const splitView = chatShown && terminalOpen && !isViewer;
   const terminalShown = !pageOpen && (splitView || !chatShown);
   /** A split terminal shows its panes as separate boxes on the window's backing, with the tabs above them. */
-  const paneBoxes = (currentTab?.sessions.length ?? 0) > 1 && !pageOpen && !reviewOpen && !filesOpen;
+  const paneBoxes = (currentTab?.sessions.length ?? 0) > 1 && !pageOpen && !cover;
   const attachTerminal = (tabId: string, chatId: string) =>
     setTabs((prev) => prev.map((tab) => (tab.id === tabId && !tab.chatId ? { ...tab, chatId } : tab)));
   // Work done in a free terminal beside a chat makes that terminal part of the chat.
   const openChatId = useRef<(() => string) | null>(null);
+  /** Adds files to the chat's message box; set by the chat view. */
+  const attachToChat = useRef<((files: File[]) => void) | null>(null);
   const workSeen = useRef<{ tab?: string; log?: WorkEntry[] }>({});
   useEffect(() => {
     const seen = workSeen.current;
@@ -1842,14 +1856,12 @@ export const App: React.FC = () => {
   }, [splitView, currentTab]);
   /** One more terminal; beside the chat while one is open, as that chat's. */
   const newTerminal = () => {
-    setReviewOpen(false);
-    setFilesOpen(false);
+    setCover(null);
     createShellTab('', undefined, undefined, openChatId.current?.());
   };
   /** The same in a worktree of its own, so its work stays off the project's branch until it is merged. */
   const newWorktreeTerminal = async () => {
-    setReviewOpen(false);
-    setFilesOpen(false);
+    setCover(null);
     try {
       const made = await createWorktree(activeProjectCwd, 'terminal', lang === 'tr');
       createShellTab('', undefined, made.folder, openChatId.current?.());
@@ -2016,7 +2028,7 @@ export const App: React.FC = () => {
     } else if (to === 'chat' || to === 'terminal') openPanel(to);
     else if (to === 'files') {
       openPanel('terminal');
-      setFilesOpen(true);
+      setCover('files');
     }
   };
 
@@ -2095,7 +2107,7 @@ export const App: React.FC = () => {
               onFocusPane={(sessionId) => handleSelectPane(squad.tabId, sessionId)}
               onOpenChanges={() => {
                 refreshGitDiff();
-                setReviewOpen(true);
+                setCover('review');
               }}
             />
           )}
@@ -2137,16 +2149,16 @@ export const App: React.FC = () => {
                 {...chromeToolsProps}
                 onToggleDiff={() => {
                   refreshGitDiff();
-                  setFilesOpen(false);
-                  setReviewOpen(!reviewOpen);
+                  toggleCover('review');
                 }}
                 diffOpen={reviewOpen}
                 onToggleFiles={() => {
-                  setReviewOpen(false);
                   setFilesPath(null);
-                  setFilesOpen(!filesOpen);
+                  toggleCover('files');
                 }}
-                filesOpen={filesOpen}
+                filesOpen={cover === 'files'}
+                onTogglePhones={() => toggleCover('phones')}
+                phonesOpen={cover === 'phones'}
                 hasUncommittedDiff={gitFiles.length > 0}
                 close={splitView ? {
                   label: lang === 'tr' ? 'Terminal panelini kapat (terminaller çalışmaya devam eder)' : 'Close the terminal panel (terminals keep running)',
@@ -2162,32 +2174,48 @@ export const App: React.FC = () => {
                 diff={gitDiff}
                 branch={gitBranch}
                 cwd={cwd || undefined}
-                onClose={() => setReviewOpen(false)}
+                onClose={() => setCover(null)}
                 onRefresh={() => void refreshGitDiff()}
                 onRevertFile={(file) => void handleRevertFile(file)}
                 onRevertAll={() => void handleRevertGit()}
                 onCommitted={() => void refreshGitDiff()}
                 onReviewWithAgent={() => {
-                  setReviewOpen(false);
+                  setCover(null);
                   handleSendDiffToAgent('claude');
                 }}
                 onEditFile={(file) => {
-                  setReviewOpen(false);
                   setFilesPath(file);
-                  setFilesOpen(true);
+                  setCover('files');
                 }}
               />
             )}
-            {filesOpen && (
+            {cover === 'files' && (
               <React.Suspense fallback={null}>
             <FilesView
                 key={cwd}
                 cwd={cwd || undefined}
                 initialPath={filesPath}
-                onClose={() => setFilesOpen(false)}
+                onClose={() => setCover(null)}
                 onSaved={() => void refreshGitDiff()}
               />
             </React.Suspense>
+            )}
+            {cover === 'phones' && (
+              <React.Suspense fallback={null}>
+                <PhonesView
+                  visible={terminalShown}
+                  onClose={() => setCover(null)}
+                  onRunCommand={(command) => {
+                    setCover(null);
+                    createShellTab('', command, undefined, openChatId.current?.());
+                  }}
+                  onAttach={collab.mode === 'session-branch' || isViewer ? undefined : (file) => {
+                    setBotOpenId(null);
+                    openPanel('chat');
+                    attachToChat.current?.([file]);
+                  }}
+                />
+              </React.Suspense>
             )}
             {currentTab && (
               <PaneGrid
@@ -2237,6 +2265,7 @@ export const App: React.FC = () => {
           chromeTools={splitView ? undefined : chromeToolsProps}
           terminalInset={splitView ? 'calc((1 - var(--chat-share)) * 100%)' : undefined}
           openChatId={openChatId}
+          attachToChat={attachToChat}
           runningFolders={runningFolders}
           leaveWorktree={leaveWorktree}
           trail={trail}
@@ -2252,8 +2281,7 @@ export const App: React.FC = () => {
               open={splitView}
               isTr={lang === 'tr'}
               onTerminal={() => {
-                setReviewOpen(false);
-                setFilesOpen(false);
+                setCover(null);
                 // The chat's own terminal; without one, the open terminal if it is free and in this folder, or a new one.
                 const id = chatId();
                 const own = tabs.find((tab) => tab.chatId === id);
@@ -2266,20 +2294,21 @@ export const App: React.FC = () => {
               onNewTerminal={newTerminal}
               onNewPane={() => openPaneBeside('right')}
               onFiles={() => {
-                setReviewOpen(false);
                 setFilesPath(null);
-                setFilesOpen(true);
+                setCover('files');
                 openPanel('terminal');
               }}
               onChanges={() => {
                 void refreshGitDiff();
-                setFilesOpen(false);
-                setReviewOpen(true);
+                setCover('review');
+                openPanel('terminal');
+              }}
+              onPhones={() => {
+                setCover('phones');
                 openPanel('terminal');
               }}
               onAgent={(type) => {
-                setReviewOpen(false);
-                setFilesOpen(false);
+                setCover(null);
                 void handleAddTab(type, chatId());
               }}
               onAgentSettings={() => setAgentSetupOpen(true)}
@@ -2293,8 +2322,7 @@ export const App: React.FC = () => {
             busy: terminalBusy,
             cwdOf: terminalCwd,
             onSelect: (id) => {
-              setReviewOpen(false);
-              setFilesOpen(false);
+              setCover(null);
               setActiveTabId(id);
               openPanel('terminal');
             },
@@ -2363,7 +2391,7 @@ export const App: React.FC = () => {
             cwd={cwd}
             onOpenChanges={() => {
               refreshGitDiff();
-              setReviewOpen(true);
+              setCover('review');
             }}
             onOpenSandboxes={openWorktrees}
             onInstallAgents={() => setAgentSetupOpen(true)}
@@ -2381,7 +2409,7 @@ export const App: React.FC = () => {
             cwd={cwd}
             onOpenChanges={() => {
               refreshGitDiff();
-              setReviewOpen(true);
+              setCover('review');
             }}
             onOpenSandboxes={openWorktrees}
             onInstallAgents={() => setAgentSetupOpen(true)}

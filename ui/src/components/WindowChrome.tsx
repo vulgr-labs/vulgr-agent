@@ -7,6 +7,7 @@ import {
   GitCompare,
   Minus,
   Search,
+  Smartphone,
   Square,
   X,
 } from 'lucide-react';
@@ -136,6 +137,9 @@ export interface ChromeToolsProps {
   /** Opens the project's files in the editor. */
   onToggleFiles?: () => void;
   filesOpen?: boolean;
+  /** Shows the iOS and Android phones. */
+  onTogglePhones?: () => void;
+  phonesOpen?: boolean;
   /** The view's own buttons, before search. */
   children?: React.ReactNode;
   /** Set while the panel can be closed. */
@@ -150,6 +154,8 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
   hasUncommittedDiff,
   onToggleFiles,
   filesOpen,
+  onTogglePhones,
+  phonesOpen,
   children,
   close,
 }) => {
@@ -191,6 +197,11 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
         >
           <GitCompare size={14} />
           {hasUncommittedDiff && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-signal" />}
+        </button>
+      )}
+      {onTogglePhones && (
+        <button type="button" onClick={onTogglePhones} className={iconBtn(phonesOpen)} title={t.phones.title} aria-label={t.phones.title} aria-pressed={phonesOpen}>
+          <Smartphone size={14} />
         </button>
       )}
       {children}

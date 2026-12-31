@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, writeFileSync, readdirSync, statSync, lstatSync, readFileSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, realpathSync, symlinkSync, unlinkSync, watch } from 'node:fs';
 import os from 'node:os';
 import { PtyManager } from './ptyManager.js';
+import { PhoneManager } from './phoneManager.js';
+import { readPhoneInput } from '../src/types/phones.js';
 import { ClaudeChatManager } from './claudeChatManager.js';
 import { ApprovalBroker } from './approvalBroker.js';
 import { approvalsInSession, parseApprovalMode } from '../src/engine/toolApproval.js';
@@ -174,6 +176,10 @@ onAgentUsage((event) => {
 });
 const templates = new TemplateStore(join(os.homedir(), '.vulgr', 'templates.json'));
 const ptyManager = new PtyManager();
+const phones = new PhoneManager((frame) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phones:frame', frame);
+});
+app.once('will-quit', () => phones.stopAll());
 ptyManager.setConfigManager(configManager);
 const claudeChatManager = new ClaudeChatManager();
 claudeChatManager.setConfigManager(configManager);
@@ -434,6 +440,9 @@ async function createWindow() {
   claudeChatManager.setWindow(mainWindow);
   approvalBroker.setWindow(mainWindow);
   githubAuth.setWindow(mainWindow);
+  // A page that reloads or goes away asks for its phones again.
+  mainWindow.webContents.on('did-start-loading', () => phones.unwatchAll());
+  mainWindow.once('closed', () => phones.unwatchAll());
 
   // Open external links (markdown link clicks) in the OS browser, never in-app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -782,6 +791,17 @@ function setupIpcHandlers() {
 
   ipcMain.on('pty:kill', (_, { id }) => {
     ptyManager.kill(id);
+  });
+
+  // The phone preview: iOS simulators and Android devices
+  ipcMain.handle('phones:list', (_, platform: unknown) => phones.list(platform === 'ios' ? 'ios' : 'android'));
+  ipcMain.handle('phones:start', (_, id: unknown) => phones.start(String(id)));
+  ipcMain.handle('phones:stop', (_, id: unknown) => phones.stop(String(id)));
+  ipcMain.handle('phones:watch', (_, id: unknown) => phones.watch(String(id)));
+  ipcMain.on('phones:unwatch', (_, id: unknown) => phones.unwatch(String(id)));
+  ipcMain.on('phones:input', (_, id: unknown, value: unknown) => {
+    const input = readPhoneInput(value);
+    if (input) phones.input(String(id), input);
   });
 
   // Structured Claude Code Chat (stream-json headless session)

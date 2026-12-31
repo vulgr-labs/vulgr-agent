@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Columns2, FolderTree, GitCompare, Plus, Search, Settings2, X } from 'lucide-react';
+import { ChevronRight, Columns2, FolderTree, GitCompare, Plus, Search, Settings2, Smartphone, X } from 'lucide-react';
 import type { SessionType } from '../types/warp.js';
+import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
 import { iconBtn, TerminalGlyph } from './WindowChrome.js';
 
@@ -28,6 +29,8 @@ export interface OpenBesideMenuProps {
   onNewPane: () => void;
   onFiles: () => void;
   onChanges: () => void;
+  /** The iOS and Android phones. */
+  onPhones: () => void;
   /** Starts the agent's CLI in a new terminal beside the chat. */
   onAgent: (type: Exclude<SessionType, 'shell'>) => void;
   onAgentSettings: () => void;
@@ -36,9 +39,10 @@ export interface OpenBesideMenuProps {
 
 /**
  * The plus beside the chat's title: a menu of what can open beside the chat, a terminal,
- * the files, the changes or an agent's CLI, with a search over all of it.
+ * the files, the changes, the phones or an agent's CLI, with a search over all of it.
  */
-export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTerminal, onNewTerminal, onNewPane, onFiles, onChanges, onAgent, onAgentSettings, onCloseSide }) => {
+export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTerminal, onNewTerminal, onNewPane, onFiles, onChanges, onPhones, onAgent, onAgentSettings, onCloseSide }) => {
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -59,6 +63,7 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
     { key: 'terminal', icon: <TerminalGlyph />, label: 'Terminal', hint: isTr ? 'Terminali sohbetin yanında aç' : 'Open the terminal beside the chat', run: onTerminal },
     { key: 'files', icon: <FolderTree size={15} />, label: isTr ? 'Dosyalar' : 'Files', hint: isTr ? 'Proje dosyalarını yanda aç' : 'Open the project files beside the chat', run: onFiles },
     { key: 'changes', icon: <GitCompare size={15} />, label: isTr ? 'Değişiklikler' : 'Changes', hint: isTr ? 'Değişiklikleri yanda incele' : 'Review the changes beside the chat', run: onChanges },
+    { key: 'phones', icon: <Smartphone size={15} />, label: t.phones.title, hint: t.phones.openHint, run: onPhones },
   ];
 
   const terminals = [
