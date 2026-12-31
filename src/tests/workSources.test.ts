@@ -60,12 +60,16 @@ test('repository status lists open pull requests', async () => {
   const client = github({
     '/actions/runs?per_page=25': { workflow_runs: [] },
     '/issues?state=open&sort=updated&per_page=50': [],
-    '/pulls?state=open&sort=updated&direction=desc&per_page=25': [{ ...pull, draft: true }],
+    '/pulls?state=open&sort=updated&direction=desc&per_page=25': [{
+      ...pull, draft: true, created_at: '2026-12-17T08:00:00Z', user: { login: 'maya', avatar_url: 'https://elsewhere.test/maya.png' },
+    }],
   });
   const status = await client.status(repo);
   assert.deepEqual(status.pulls.items, [{
     number: 5, title: 'Add search', branch: 'search', draft: true, updatedAt: pull.updated_at,
     url: 'https://github.com/owner/project/pull/5',
+    // Only GitHub's own pictures are passed on.
+    author: 'maya', avatar: undefined, base: 'main', createdAt: '2026-12-17T08:00:00Z', sha: pull.head.sha,
   }]);
 });
 
@@ -90,11 +94,15 @@ test('Linear keys and identifiers are checked before use', () => {
 test('Linear lists assigned issues with the raw key as authorization', async () => {
   const { client, seen } = linear(() => Response.json({ data: { viewer: { assignedIssues: { nodes: [{
     identifier: 'ENG-7', title: 'Fix login', url: 'https://linear.app/acme/issue/ENG-7', updatedAt: '2026-12-18T09:00:00Z',
-    state: { name: 'In Progress' }, team: { key: 'ENG' },
+    createdAt: '2026-12-17T09:00:00Z', description: '**Safari** only.', priority: 2, project: { name: 'Sign-in' },
+    state: { name: 'In Progress', type: 'started', color: '#F2C94C', position: 2 }, team: { key: 'ENG' },
+    labels: { nodes: [{ name: 'bug', color: '#eb5757' }, { name: 'odd', color: 'url(x)' }] },
   }] } } } }));
   assert.deepEqual(await client.assignedIssues(), [{
-    identifier: 'ENG-7', title: 'Fix login', state: 'In Progress', team: 'ENG',
-    updatedAt: '2026-12-18T09:00:00Z', url: 'https://linear.app/acme/issue/ENG-7',
+    identifier: 'ENG-7', title: 'Fix login', state: 'In Progress', stateType: 'started', stateColor: '#f2c94c', statePosition: 2, team: 'ENG',
+    priority: 2, project: 'Sign-in', labels: [{ name: 'bug', color: '#eb5757' }, { name: 'odd', color: undefined }],
+    body: '**Safari** only.', summary: 'Safari only.',
+    createdAt: '2026-12-17T09:00:00Z', updatedAt: '2026-12-18T09:00:00Z', url: 'https://linear.app/acme/issue/ENG-7',
   }]);
   assert.deepEqual(seen, ['lin_api_key']);
 });

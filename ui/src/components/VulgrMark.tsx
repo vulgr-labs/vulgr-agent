@@ -35,9 +35,9 @@ const WORDMARK = {
 
 /** The opening of an empty workspace: mark and wordmark, flat and quiet, in one muted color. */
 export const VulgrBrand: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`vulgr-brand inline-flex items-center gap-2.5 text-zinc-700 select-none ${className}`} aria-label="Vulgr" role="img">
-    <VulgrMark size={26} />
-    <svg viewBox={`0 0 ${WORDMARK.width} ${WORDMARK.height}`} height={20} fill="currentColor" aria-hidden>
+  <div className={`vulgr-brand inline-flex max-w-full items-center gap-2.5 text-zinc-700 select-none ${className}`} aria-label="Vulgr" role="img">
+    <VulgrMark size={26} className="flex-shrink-0" />
+    <svg viewBox={`0 0 ${WORDMARK.width} ${WORDMARK.height}`} height={20} className="min-w-0" preserveAspectRatio="xMinYMid" fill="currentColor" aria-hidden>
       <path d={WORDMARK.d} />
     </svg>
   </div>

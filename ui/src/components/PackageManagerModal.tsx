@@ -1,32 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  Package,
-  Search,
-  RefreshCw,
-  Trash2,
-  ArrowUpCircle,
-  Terminal,
-  Plus,
-  Check,
-  AlertCircle,
-  SlidersHorizontal,
-  Folder,
-  Layers,
-  Sparkles,
-  ExternalLink,
-  Loader2,
-  ArrowRight,
-  ShieldCheck,
-  FileCode,
-  Bot,
-  Zap,
-} from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog.js';
+import { ArrowRight, ArrowUpCircle, Bot, Check, Package, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Terminal, Trash2, X } from 'lucide-react';
+import { Dialog, DialogContent } from '@/components/ui/dialog.js';
+import { Spinner } from '@/components/ui/spinner.js';
+import { TOOL_BODY, TOOL_WINDOW, ToolBar, ToolButton, ToolEmpty, ToolError, ToolHeader, ToolIconButton, ToolList, ToolRow, ToolTabs, toolField } from './ToolParts.js';
 import type {
   ProjectPackagesData,
   PackageItem,
@@ -54,7 +30,8 @@ export const PackageManagerModal: React.FC<PackageManagerModalProps> = ({
   onRunInTerminal,
   onAskAgent,
 }) => {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
+  const tr = lang === 'tr';
   const pkgT = getPackagesI18n(lang);
 
   const [activeTab, setActiveTab] = useState<TabType>('installed');
@@ -314,786 +291,288 @@ Please verify the codebase and ensure all tests pass after the migration.`;
 
   const updateCount = updateAvailablePackages.length;
 
+  const checking = loading || checkingUpdates || auditLoading;
+  const searching = searchQuery.trim();
+  const findings = auditReport ? auditReport.summary.totalOptimizationsFound + auditReport.summary.deadCount : 0;
+  const isRunning = (name: string) => !!runningAction?.endsWith(`:${name}`);
+
+  const refresh = () => {
+    void loadPackages();
+    if (data?.manager) void checkForUpdates(data.manager);
+    if (activeTab === 'optimizer') void runProjectAudit();
+  };
+
+  const row = (pkg: PackageItem) => {
+    const latest = updates[pkg.name]?.latest;
+    const newer = !!latest && latest !== pkg.version.replace(/^[\^~>=<]/, '');
+    const busy = isRunning(pkg.name);
+    return (
+      <li key={pkg.name}>
+        <ToolRow
+          title={pkg.name}
+          note={
+            <>
+              <span>{pkg.version}</span>
+              {newer && <><ArrowRight size={11} aria-hidden /><span className="text-amber-400 light:text-amber-700">{latest}</span></>}
+              {pkg.type === 'dev' && <span>· {tr ? 'geliştirme' : 'dev'}</span>}
+            </>
+          }
+        >
+          {newer && (
+            <ToolButton onClick={() => handleAction('update', pkg.name)} disabled={busy} aria-label={`${pkgT.update} ${pkg.name}`}>
+              {busy ? <Spinner /> : <ArrowUpCircle />}{pkgT.update}
+            </ToolButton>
+          )}
+          <ToolIconButton label={`${pkgT.runInTerminal}: ${pkgT.update} ${pkg.name}`} onClick={() => handleRunInTerminal('update', pkg.name)}>
+            <Terminal size={14} />
+          </ToolIconButton>
+          {activeTab === 'installed' && (
+            <ToolIconButton label={`${pkgT.uninstall} ${pkg.name}`} disabled={busy} onClick={() => handleAction('uninstall', pkg.name)} className="text-zinc-400 hover:text-red-400">
+              <Trash2 size={14} />
+            </ToolIconButton>
+          )}
+        </ToolRow>
+      </li>
+    );
+  };
+
+  const names = (items: { key: string; label: string; title?: string }[]) => (
+    <div className="flex flex-wrap gap-1.5 px-3 pb-3">
+      {items.map((x) => <span key={x.key} title={x.title} className="rounded-[7px] bg-fg/[0.07] px-2 py-1 text-[12px] text-zinc-300">{x.label}</span>)}
+    </div>
+  );
+  const section = (title: string, action?: React.ReactNode) => (
+    <div className="flex min-h-[46px] items-center justify-between gap-3 px-3">
+      <h3 className="text-zinc-100">{title}</h3>
+      {action}
+    </div>
+  );
+  const card = 'overflow-hidden rounded-[10px] border border-fg/[0.08]';
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[86vw] sm:w-[86vw] sm:max-w-[86vw] max-w-6xl h-[82vh] max-h-[880px] min-h-[480px] min-w-[540px] bg-base-app border border-zinc-800 text-zinc-100 flex flex-col p-0 overflow-hidden shadow-2xl rounded-2xl select-none font-['Geist_Mono_Variable',ui-monospace,monospace]">
-        
-        {/* Top Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/80 bg-base-elevated/40">
-          <div className="flex items-center gap-3">
-            <div className="size-9 rounded-xl bg-zinc-800/80 border border-zinc-700/60 flex items-center justify-center text-zinc-200 shadow-sm">
-              <Package size={18} aria-hidden="true" />
-            </div>
-            <div>
-              <DialogTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                {pkgT.title}
-                {data?.manager && (
-                  <span className="text-[10px] font-normal uppercase tracking-wider px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-300">
-                    {data.manager}
-                  </span>
-                )}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-zinc-400 mt-0.5 flex items-center gap-2">
-                <Folder size={12} className="text-zinc-500" aria-hidden="true" />
-                <span className="truncate max-w-[380px] text-zinc-400 font-mono text-[11px]" title={cwd}>
-                  {cwd || '.'}
-                </span>
-              </DialogDescription>
-            </div>
-          </div>
+      <DialogContent showCloseButton={false} className={TOOL_WINDOW}>
+        <ToolHeader
+          icon={<Package />}
+          title={pkgT.title}
+          detail={[data?.manager, data?.manifestFile?.split(/[\\/]/).pop(), cwd || '.'].filter(Boolean).join(' · ')}
+          closeLabel={t.common.close}
+        >
+          <ToolIconButton label={pkgT.refresh} onClick={refresh} disabled={checking}>
+            <RefreshCw size={14} className={checking ? 'animate-spin motion-reduce:animate-none' : ''} />
+          </ToolIconButton>
+        </ToolHeader>
 
-          {/* Header Action Tools */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                loadPackages();
-                if (data?.manager) checkForUpdates(data.manager);
-                if (activeTab === 'optimizer') runProjectAudit();
-              }}
-              disabled={loading || checkingUpdates || auditLoading}
-              className="h-8 px-3 rounded-lg text-xs font-medium border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-              title={pkgT.refresh}
-              aria-label={pkgT.refresh}
-            >
-              <RefreshCw
-                size={13}
-                className={loading || checkingUpdates || auditLoading ? 'animate-spin' : ''}
-                aria-hidden="true"
-              />
-              <span>{pkgT.refresh}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Action Status Banner */}
-        {actionFeedback && (
-          <div
-            className={`px-6 py-2 text-xs flex items-center justify-between border-b ${
-              actionFeedback.isError
-                ? 'bg-rose-950/40 text-rose-300 border-rose-900/50'
-                : 'bg-emerald-950/40 text-emerald-300 border-emerald-900/50'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {actionFeedback.isError ? (
-                <AlertCircle size={14} className="flex-shrink-0" aria-hidden="true" />
-              ) : (
-                <Check size={14} className="flex-shrink-0" aria-hidden="true" />
-              )}
-              <span className="truncate">{actionFeedback.message}</span>
-            </div>
-            <button
-              onClick={() => setActionFeedback(null)}
-              className="text-xs underline hover:opacity-80 ml-4 flex-shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Tab Navigation & Search Bar */}
-        <div className="flex items-center justify-between px-6 py-2.5 border-b border-zinc-800/80 bg-zinc-950/20 gap-4">
-          {/* Tabs */}
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setActiveTab('installed')}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                activeTab === 'installed'
-                  ? 'bg-zinc-800 text-zinc-100 shadow-sm border border-zinc-700/60'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
-              }`}
-            >
-              <Package size={13} aria-hidden="true" />
-              <span>{pkgT.tabInstalled}</span>
-              {data?.total ? (
-                <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-zinc-700/60 text-zinc-300">
-                  {data.total}
-                </span>
-              ) : null}
-            </button>
-
-            <button
-              onClick={() => setActiveTab('updates')}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 relative ${
-                activeTab === 'updates'
-                  ? 'bg-zinc-800 text-zinc-100 shadow-sm border border-zinc-700/60'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
-              }`}
-            >
-              <ArrowUpCircle size={13} aria-hidden="true" />
-              <span>{pkgT.tabUpdates}</span>
-              {updateCount > 0 && (
-                <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {updateCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setActiveTab('add')}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                activeTab === 'add'
-                  ? 'bg-zinc-800 text-zinc-100 shadow-sm border border-zinc-700/60'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
-              }`}
-            >
-              <Plus size={13} aria-hidden="true" />
-              <span>{pkgT.tabAdd}</span>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('optimizer');
-                if (!auditReport && !auditLoading) runProjectAudit();
-              }}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                activeTab === 'optimizer'
-                  ? 'bg-zinc-800 text-zinc-100 shadow-sm border border-zinc-700/60'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
-              }`}
-            >
-              <Sparkles size={13} className="text-zinc-400" aria-hidden="true" />
-              <span>{pkgT.tabOptimizer}</span>
-              {auditReport && auditReport.summary.totalOptimizationsFound + auditReport.summary.deadCount > 0 && (
-                <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  {auditReport.summary.totalOptimizationsFound + auditReport.summary.deadCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {/* Search bar (active in Installed and Updates tabs) */}
-          {(activeTab === 'installed' || activeTab === 'updates') && (
-            <div className="relative w-64">
-              <Search
-                size={13}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={pkgT.search}
-                className="w-full h-8 pl-8 pr-3 text-xs bg-zinc-900/80 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-700"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Content Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
-          
-          {/* TAB 1: INSTALLED PACKAGES */}
+        <ToolBar>
+          <ToolTabs
+            label={pkgT.title}
+            value={activeTab}
+            onChange={(tab) => {
+              setActiveTab(tab);
+              if (tab === 'optimizer' && !auditReport && !auditLoading) void runProjectAudit();
+            }}
+            tabs={[
+              { id: 'installed', label: pkgT.tabInstalled, icon: <Package />, count: data?.total || undefined },
+              { id: 'updates', label: pkgT.tabUpdates, icon: <ArrowUpCircle />, count: updateCount || undefined },
+              { id: 'add', label: pkgT.tabAdd, icon: <Plus /> },
+              { id: 'optimizer', label: pkgT.tabOptimizer, icon: <Sparkles />, count: findings || undefined },
+            ]}
+          />
           {activeTab === 'installed' && (
-            <div className="space-y-4">
-              {/* Filter chips bar */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-zinc-500 mr-1 flex items-center gap-1">
-                    <SlidersHorizontal size={12} aria-hidden="true" />
-                    Filter:
-                  </span>
-                  {(['all', 'prod', 'dev'] as FilterType[]).map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setFilterType(f)}
-                      className={`h-6 px-2.5 rounded-md text-[11px] font-medium transition-colors ${
-                        filterType === f
-                          ? 'bg-zinc-800 text-zinc-100 border border-zinc-700'
-                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
-                      }`}
-                    >
-                      {f === 'all'
-                        ? `${pkgT.filterAll} (${data?.total ?? 0})`
-                        : f === 'prod'
-                        ? `${pkgT.filterProd} (${data?.prodCount ?? 0})`
-                        : `${pkgT.filterDev} (${data?.devCount ?? 0})`}
-                    </button>
-                  ))}
-                </div>
-
-                {checkingUpdates && (
-                  <span className="text-[11px] text-zinc-500 flex items-center gap-1.5">
-                    <Loader2 size={11} className="animate-spin" aria-hidden="true" />
-                    {pkgT.statusChecking}
-                  </span>
-                )}
-              </div>
-
-              {/* State 1: Loading */}
-              {loading && (
-                <div className="space-y-2 pt-2">
-                  {[...Array(6)].map((_, i) => (
-                    <div
-                      key={i}
-                      className="h-12 w-full rounded-xl bg-zinc-900/60 border border-zinc-800/60 animate-pulse"
-                    />
-                  ))}
-                </div>
-              )}
-
-              {/* State 2: Error with Retry */}
-              {!loading && error && (
-                <div className="rounded-xl border border-rose-900/40 bg-rose-950/20 p-5 text-center">
-                  <AlertCircle size={24} className="mx-auto text-rose-400 mb-2" aria-hidden="true" />
-                  <div className="text-sm font-semibold text-rose-200">Failed to load packages</div>
-                  <div className="text-xs text-rose-400/80 mt-1 max-w-md mx-auto">{error}</div>
-                  <button
-                    onClick={loadPackages}
-                    className="mt-4 px-4 py-1.5 rounded-lg text-xs font-medium bg-rose-900/40 hover:bg-rose-900/60 text-rose-200 transition-colors"
-                  >
-                    Try Again
-                  </button>
-                </div>
-              )}
-
-              {/* State 3: Empty State */}
-              {!loading && !error && filteredPackages.length === 0 && (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-8 text-center">
-                  <Package size={28} className="mx-auto text-zinc-600 mb-2" aria-hidden="true" />
-                  <div className="text-sm font-medium text-zinc-300">
-                    {searchQuery.trim() ? `No packages matching "${searchQuery}"` : pkgT.emptyTitle}
-                  </div>
-                  <div className="text-xs text-zinc-500 mt-1 max-w-sm mx-auto">
-                    {searchQuery.trim() ? 'Try adjusting your search query or filter.' : pkgT.emptyDesc}
-                  </div>
-                  {!searchQuery.trim() && (
-                    <button
-                      onClick={() => setActiveTab('add')}
-                      className="mt-4 px-4 py-2 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 transition-colors inline-flex items-center gap-1.5"
-                    >
-                      <Plus size={13} aria-hidden="true" />
-                      <span>{pkgT.tabAdd}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* State 4: Interactive List */}
-              {!loading && !error && filteredPackages.length > 0 && (
-                <div className="border border-zinc-800/80 rounded-xl overflow-hidden divide-y divide-zinc-800/60 bg-base-elevated/20">
-                  {filteredPackages.map((pkg) => {
-                    const updateInfo = updates[pkg.name];
-                    const hasUpdate = Boolean(updateInfo?.latest && updateInfo.latest !== pkg.version.replace(/^[\^~>=<]/, ''));
-                    const isBusy = runningAction?.includes(pkg.name);
-
-                    return (
-                      <div
-                        key={pkg.name}
-                        className="px-4 py-3 flex items-center justify-between hover:bg-zinc-800/30 transition-colors"
-                      >
-                        {/* Package Info */}
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="size-7 rounded-lg bg-zinc-800/80 border border-zinc-700/50 flex items-center justify-center text-zinc-400 flex-shrink-0">
-                            <Package size={14} aria-hidden="true" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-semibold text-zinc-100 truncate">{pkg.name}</span>
-                              <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
-                                  pkg.type === 'dev'
-                                    ? 'bg-blue-950/60 text-blue-300 border border-blue-900/50'
-                                    : 'bg-zinc-800 text-zinc-300 border border-zinc-700/60'
-                                }`}
-                              >
-                                {pkg.type}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] text-zinc-500 font-mono mt-0.5">
-                              <span>{pkg.version}</span>
-                              {hasUpdate && (
-                                <span className="text-amber-400 font-medium flex items-center gap-1">
-                                  <span>→</span>
-                                  <span>{updateInfo.latest}</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* UniGetUI Actions */}
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          {hasUpdate && (
-                            <button
-                              onClick={() => handleAction('update', pkg.name)}
-                              disabled={isBusy}
-                              className="h-7 px-2.5 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-colors disabled:opacity-50"
-                              title={pkgT.update}
-                              aria-label={`${pkgT.update} ${pkg.name}`}
-                            >
-                              <ArrowUpCircle size={12} className={isBusy ? 'animate-spin' : ''} aria-hidden="true" />
-                              <span>{pkgT.update}</span>
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => handleRunInTerminal('update', pkg.name)}
-                            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
-                            title={pkgT.runInTerminal}
-                            aria-label={`${pkgT.runInTerminal} for ${pkg.name}`}
-                          >
-                            <Terminal size={13} aria-hidden="true" />
-                          </button>
-
-                          <button
-                            onClick={() => handleAction('uninstall', pkg.name)}
-                            disabled={isBusy}
-                            className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors disabled:opacity-50"
-                            title={pkgT.uninstall}
-                            aria-label={`${pkgT.uninstall} ${pkg.name}`}
-                          >
-                            <Trash2 size={13} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <label className="relative w-52">
+              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" aria-hidden />
+              <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={pkgT.search} aria-label={pkgT.search} className={`${toolField} pl-8`} />
+            </label>
           )}
+        </ToolBar>
 
-          {/* TAB 2: UPDATES AVAILABLE */}
-          {activeTab === 'updates' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-xs text-zinc-400">
-                  {updateCount > 0 ? `${updateCount} package updates available` : pkgT.emptyUpdates}
-                </div>
-
-                {updateCount > 0 && (
-                  <button
-                    onClick={async () => {
-                      for (const p of updateAvailablePackages) {
-                        await handleAction('update', p.name);
-                      }
-                    }}
-                    className="h-8 px-3 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 flex items-center gap-1.5 transition-colors"
-                  >
-                    <ArrowUpCircle size={13} aria-hidden="true" />
-                    <span>{pkgT.updateAll}</span>
-                  </button>
-                )}
-              </div>
-
-              {updateCount === 0 ? (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-8 text-center">
-                  <Check size={28} className="mx-auto text-emerald-400 mb-2" aria-hidden="true" />
-                  <div className="text-sm font-medium text-zinc-300">{pkgT.emptyUpdates}</div>
-                  <div className="text-xs text-zinc-500 mt-1">All dependencies in this project match the latest registry versions.</div>
-                </div>
+        <div className={TOOL_BODY}>
+          {actionFeedback && (
+            <div className="mb-3">
+              {actionFeedback.isError ? (
+                <ToolError action={<ToolIconButton label={t.common.close} onClick={() => setActionFeedback(null)}><X size={14} /></ToolIconButton>}>{actionFeedback.message}</ToolError>
               ) : (
-                <div className="border border-zinc-800/80 rounded-xl overflow-hidden divide-y divide-zinc-800/60 bg-base-elevated/20">
-                  {updateAvailablePackages.map((pkg) => {
-                    const updateInfo = updates[pkg.name];
-                    const isBusy = runningAction?.includes(pkg.name);
-
-                    return (
-                      <div
-                        key={pkg.name}
-                        className="px-4 py-3 flex items-center justify-between hover:bg-zinc-800/30 transition-colors"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="size-7 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-300 flex-shrink-0">
-                            <ArrowUpCircle size={14} aria-hidden="true" />
-                          </div>
-                          <div>
-                            <div className="text-xs font-semibold text-zinc-100">{pkg.name}</div>
-                            <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-mono mt-0.5">
-                              <span>{pkgT.current}: {pkg.version}</span>
-                              <span className="text-amber-400 font-semibold">→ {pkgT.latest}: {updateInfo?.latest}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => handleAction('update', pkg.name)}
-                            disabled={isBusy}
-                            className="h-7 px-3 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-colors disabled:opacity-50"
-                          >
-                            <ArrowUpCircle size={12} className={isBusy ? 'animate-spin' : ''} aria-hidden="true" />
-                            <span>{pkgT.update}</span>
-                          </button>
-                          <button
-                            onClick={() => handleRunInTerminal('update', pkg.name)}
-                            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
-                            title={pkgT.runInTerminal}
-                          >
-                            <Terminal size={13} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div role="status" className="flex items-center gap-2.5 rounded-[10px] bg-emerald-500/[0.09] px-3 py-1.5 text-zinc-200">
+                  <Check size={15} className="flex-shrink-0 text-emerald-400" aria-hidden />
+                  <span className="min-w-0 flex-1">{actionFeedback.message}</span>
+                  <ToolIconButton label={t.common.close} onClick={() => setActionFeedback(null)}><X size={14} /></ToolIconButton>
                 </div>
               )}
             </div>
           )}
 
-          {/* TAB 3: ADD PACKAGE */}
-          {activeTab === 'add' && (
-            <div className="max-w-xl mx-auto py-4 space-y-5">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                  <Plus size={16} aria-hidden="true" />
-                  {pkgT.tabAdd}
-                </h3>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Install a new library or dependency using <span className="font-semibold text-zinc-300">{data?.manager || 'npm'}</span>.
-                </p>
-              </div>
-
-              <div className="space-y-4 rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
-                {/* Package Name */}
-                <div>
-                  <label htmlFor="pkg-name-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Package Name
-                  </label>
-                  <input
-                    id="pkg-name-input"
-                    type="text"
-                    value={newPkgName}
-                    onChange={(e) => setNewPkgName(e.target.value)}
-                    placeholder={pkgT.packageNamePlaceholder}
-                    className="w-full h-9 px-3 text-xs bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+          {activeTab === 'installed' && (
+            <div className="space-y-3">
+              {!!data?.total && (
+                <div className="flex items-center justify-between gap-3">
+                  <ToolTabs
+                    small
+                    label={tr ? 'Türe göre süz' : 'Filter by kind'}
+                    value={filterType}
+                    onChange={setFilterType}
+                    tabs={[
+                      { id: 'all', label: pkgT.filterAll, count: data.total },
+                      { id: 'prod', label: pkgT.filterProd, count: data.prodCount },
+                      { id: 'dev', label: pkgT.filterDev, count: data.devCount },
+                    ]}
                   />
+                  {checkingUpdates && <span className="text-[12px] text-zinc-500" role="status">{pkgT.statusChecking}</span>}
                 </div>
-
-                {/* Package Version */}
-                <div>
-                  <label htmlFor="pkg-version-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Version / Tag (Optional)
-                  </label>
-                  <input
-                    id="pkg-version-input"
-                    type="text"
-                    value={newPkgVersion}
-                    onChange={(e) => setNewPkgVersion(e.target.value)}
-                    placeholder={pkgT.versionPlaceholder}
-                    className="w-full h-9 px-3 text-xs bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
-                  />
+              )}
+              {loading ? (
+                <div className={`${card} divide-y divide-fg/[0.07]`} role="status" aria-label={tr ? 'Paketler yükleniyor' : 'Loading packages'}>
+                  {[...Array(6)].map((_, i) => <div key={i} className="h-[52px] animate-pulse bg-fg/[0.03]" />)}
                 </div>
-
-                {/* Dev Dependency Checkbox */}
-                <div className="pt-1">
-                  <label className="flex items-center gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newPkgIsDev}
-                      onChange={(e) => setNewPkgIsDev(e.target.checked)}
-                      className="size-4 rounded border-zinc-700 bg-zinc-950 text-zinc-100 focus:ring-0"
-                    />
-                    <span className="text-xs text-zinc-300">{pkgT.devDependency}</span>
-                  </label>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    onClick={() => handleAction('install', newPkgName.trim(), newPkgIsDev, newPkgVersion.trim() || undefined)}
-                    disabled={!newPkgName.trim() || Boolean(runningAction)}
-                    className="flex-1 h-9 rounded-lg text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-900 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
-                  >
-                    {runningAction?.startsWith('install:') ? (
-                      <>
-                        <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                        <span>Installing...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus size={14} aria-hidden="true" />
-                        <span>{pkgT.install}</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    onClick={() => handleRunInTerminal('install', newPkgName.trim(), newPkgIsDev, newPkgVersion.trim() || undefined)}
-                    disabled={!newPkgName.trim()}
-                    className="h-9 px-3 rounded-lg text-xs font-medium border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors flex items-center gap-1.5"
-                    title={pkgT.runInTerminal}
-                  >
-                    <Terminal size={13} aria-hidden="true" />
-                    <span>Terminal</span>
-                  </button>
-                </div>
-              </div>
+              ) : error ? (
+                <ToolError action={<ToolButton onClick={() => void loadPackages()}>{tr ? 'Yeniden dene' : 'Try again'}</ToolButton>}>{error}</ToolError>
+              ) : filteredPackages.length > 0 ? (
+                <ToolList>{filteredPackages.map(row)}</ToolList>
+              ) : searching || data?.total ? (
+                <ToolEmpty icon={<Search />} title={searching ? (tr ? `“${searching}” ile eşleşen paket yok` : `No packages match “${searching}”`) : pkgT.emptyTitle} />
+              ) : (
+                <ToolEmpty icon={<Package />} title={pkgT.emptyTitle} hint={pkgT.emptyDesc}>
+                  <ToolButton onClick={() => setActiveTab('add')}><Plus />{pkgT.tabAdd}</ToolButton>
+                </ToolEmpty>
+              )}
             </div>
           )}
 
-          {/* TAB 4: AI OPTIMIZER (Live Dependency Audit & Drop-in Upgrades) */}
-          {activeTab === 'optimizer' && (
-            <div className="space-y-5">
-              
-              {/* Header Banner */}
-              <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
-                <div className="flex items-center gap-3">
-                  <div className="size-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-300">
-                    <Sparkles size={16} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-semibold text-zinc-100">AI Dependency Optimizer & Code Health</h3>
-                    <p className="text-[11px] text-zinc-400">
-                      Detects dead dependencies, ghost packages, and drop-in high-performance C/Rust alternatives.
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  onClick={runProjectAudit}
-                  disabled={auditLoading}
-                  className="h-8 px-3 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 flex items-center gap-1.5 transition-colors disabled:opacity-50 shadow-sm"
+          {activeTab === 'updates' && (updateCount === 0 ? (
+            checkingUpdates ? <ToolEmpty title={pkgT.statusChecking} /> : <ToolEmpty icon={<Check />} title={pkgT.emptyUpdates} />
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-zinc-400">{tr ? `${updateCount} paketin yeni sürümü var` : `${updateCount} package${updateCount === 1 ? ' has' : 's have'} a newer version`}</span>
+                <ToolButton
+                  disabled={!!runningAction}
+                  onClick={async () => {
+                    for (const p of updateAvailablePackages) await handleAction('update', p.name);
+                  }}
                 >
-                  <RefreshCw size={12} className={auditLoading ? 'animate-spin' : ''} aria-hidden="true" />
-                  <span>{auditReport ? 'Re-run Audit' : pkgT.startAudit}</span>
-                </button>
+                  <ArrowUpCircle />{pkgT.updateAll}
+                </ToolButton>
               </div>
-
-              {/* State 1: Audit Loading */}
-              {auditLoading && (
-                <div className="py-12 text-center space-y-3">
-                  <Loader2 size={24} className="mx-auto text-emerald-400 animate-spin" aria-hidden="true" />
-                  <div className="text-xs text-zinc-300 font-medium">{pkgT.auditing}</div>
-                  <div className="text-[11px] text-zinc-500">Scanning source files, import statements, and manifests...</div>
-                </div>
-              )}
-
-              {/* State 2: Audit Report Ready */}
-              {!auditLoading && auditReport && (
-                <div className="space-y-5">
-                  {/* Metric Counters Bento Grid */}
-                  <div className="grid grid-cols-4 gap-3">
-                    <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/40">
-                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Dead Packages</div>
-                      <div className={`text-lg font-bold font-mono mt-1 ${auditReport.summary.deadCount > 0 ? 'text-rose-400' : 'text-zinc-300'}`}>
-                        {auditReport.summary.deadCount}
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/40">
-                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Ghost Packages</div>
-                      <div className={`text-lg font-bold font-mono mt-1 ${auditReport.summary.ghostCount > 0 ? 'text-amber-400' : 'text-zinc-300'}`}>
-                        {auditReport.summary.ghostCount}
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/40">
-                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Drop-in Upgrades</div>
-                      <div className={`text-lg font-bold font-mono mt-1 ${auditReport.summary.totalOptimizationsFound > 0 ? 'text-emerald-400' : 'text-zinc-300'}`}>
-                        {auditReport.summary.totalOptimizationsFound}
-                      </div>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/40">
-                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Potential Savings</div>
-                      <div className="text-lg font-bold font-mono text-zinc-100 mt-1">
-                        {auditReport.summary.potentialSizeSavingsKb > 0
-                          ? `~${(auditReport.summary.potentialSizeSavingsKb / 1024).toFixed(1)} MB`
-                          : '0 MB'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 1. Dead Dependencies Section */}
-                  {auditReport.deadDependencies.length > 0 && (
-                    <div className="rounded-xl border border-rose-950/60 bg-rose-950/10 p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-rose-300 text-xs font-semibold">
-                          <Trash2 size={14} aria-hidden="true" />
-                          <span>{pkgT.deadPackagesTitle} ({auditReport.deadDependencies.length})</span>
-                        </div>
-
-                        <button
-                          onClick={handleCleanDeadPackages}
-                          disabled={cleaningDead}
-                          className="h-7 px-3 rounded-lg text-xs font-medium bg-rose-900/40 hover:bg-rose-900/60 text-rose-200 border border-rose-800/60 transition-colors flex items-center gap-1.5"
-                        >
-                          <Trash2 size={12} aria-hidden="true" />
-                          <span>{pkgT.removeDead}</span>
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        {auditReport.deadDependencies.map((d) => (
-                          <span
-                            key={d.package}
-                            className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-rose-950/40 text-rose-300 border border-rose-900/50"
-                          >
-                            {d.package}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 2. Ghost Dependencies Section */}
-                  {auditReport.ghostDependencies.length > 0 && (
-                    <div className="rounded-xl border border-amber-950/60 bg-amber-950/10 p-4 space-y-3">
-                      <div className="text-amber-300 text-xs font-semibold flex items-center gap-2">
-                        <AlertCircle size={14} aria-hidden="true" />
-                        <span>{pkgT.ghostPackagesTitle} ({auditReport.ghostDependencies.length})</span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {auditReport.ghostDependencies.map((g) => (
-                          <span
-                            key={g.package}
-                            className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-amber-950/40 text-amber-300 border border-amber-900/50"
-                            title={`Used in: ${g.files.join(', ')}`}
-                          >
-                            {g.package} ({g.occurrences}x)
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 3. Drop-in Optimization Recommendations */}
-                  <div className="space-y-3">
-                    <div className="text-xs font-semibold text-zinc-300 flex items-center gap-2">
-                      <Zap size={14} className="text-emerald-400" aria-hidden="true" />
-                      <span>{pkgT.recommendationsTitle}</span>
-                    </div>
-
-                    {auditReport.recommendations.length === 0 ? (
-                      <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6 text-center text-xs text-zinc-400">
-                        <ShieldCheck size={24} className="mx-auto text-emerald-400 mb-1.5" aria-hidden="true" />
-                        <div>{pkgT.noIssuesFound}</div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        {auditReport.recommendations.map((rec) => (
-                          <div
-                            key={rec.heavyPackage}
-                            className="p-4 rounded-xl border border-zinc-800/80 bg-zinc-900/40 space-y-3"
-                          >
-                            {/* Card Top: Names & Badges */}
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-zinc-200">{rec.heavyPackage}</span>
-                                <ArrowRight size={13} className="text-zinc-500" aria-hidden="true" />
-                                <span className="text-xs font-bold text-emerald-400">{rec.recommendedAlternative}</span>
-                                <span className="text-[10px] px-2 py-0.5 rounded font-mono bg-emerald-950/60 text-emerald-300 border border-emerald-900/50">
-                                  {rec.riskTier}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => handleAskAgentToRefactor(rec)}
-                                  className="h-7 px-2.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 flex items-center gap-1.5 transition-colors"
-                                  title={pkgT.askAgentRefactor}
-                                >
-                                  <Bot size={13} aria-hidden="true" />
-                                  <span>{pkgT.askAgentRefactor}</span>
-                                </button>
-
-                                <button
-                                  onClick={() => handleAction('install', rec.recommendedAlternative.split(' ')[0])}
-                                  className="h-7 px-2.5 rounded-lg text-xs font-medium bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition-colors"
-                                >
-                                  <Plus size={12} aria-hidden="true" />
-                                  <span>{pkgT.applyAlternative}</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Reason & Savings */}
-                            <div className="text-xs text-zinc-400 leading-relaxed">
-                              {rec.reason}
-                            </div>
-                            <div className="text-[11px] text-emerald-400/90 font-mono flex items-center gap-1.5">
-                              <Check size={12} aria-hidden="true" />
-                              <span>{rec.savings.summary}</span>
-                            </div>
-
-                            {/* Code Diff Preview */}
-                            {rec.codeDiff && (
-                              <div className="rounded-lg bg-zinc-950 border border-zinc-800/80 p-2.5 text-[11px] font-mono space-y-1">
-                                {rec.codeDiff.original && (
-                                  <div className="text-rose-400/90 bg-rose-950/20 px-2 py-0.5 rounded whitespace-pre">
-                                    - {rec.codeDiff.original}
-                                  </div>
-                                )}
-                                {rec.codeDiff.suggested && (
-                                  <div className="text-emerald-400 bg-emerald-950/20 px-2 py-0.5 rounded whitespace-pre">
-                                    + {rec.codeDiff.suggested}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 4. Transitive Abstentions Section */}
-                  {auditReport.abstentions.length > 0 && (
-                    <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/20 p-4 space-y-2 text-xs text-zinc-500">
-                      <div className="font-semibold text-zinc-400 flex items-center gap-1.5">
-                        <ShieldCheck size={14} className="text-zinc-400" aria-hidden="true" />
-                        <span>Abstentions (Preserved by Gate Policies)</span>
-                      </div>
-                      {auditReport.abstentions.map((a) => (
-                        <div key={a.package} className="text-[11px] pl-5">
-                          • <span className="font-mono text-zinc-400">{a.package}</span>: {a.reason}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                </div>
-              )}
-
-              {/* State 3: Not Audited Yet */}
-              {!auditLoading && !auditReport && (
-                <div className="max-w-md mx-auto py-12 text-center space-y-4">
-                  <div className="size-12 rounded-2xl bg-zinc-800/80 border border-zinc-700/60 flex items-center justify-center text-zinc-200 mx-auto shadow-sm">
-                    <Sparkles size={24} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-zinc-100">Audit Codebase Dependencies</h3>
-                    <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
-                      Scans your project's import statements and manifests to detect unused packages,
-                      missing dependencies, and high-performance drop-in upgrades.
-                    </p>
-                  </div>
-                  <button
-                    onClick={runProjectAudit}
-                    className="px-4 py-2 rounded-lg text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-900 transition-colors inline-flex items-center gap-1.5"
-                  >
-                    <Sparkles size={13} aria-hidden="true" />
-                    <span>{pkgT.startAudit}</span>
-                  </button>
-                </div>
-              )}
-
+              <ToolList>{updateAvailablePackages.map(row)}</ToolList>
             </div>
+          ))}
+
+          {activeTab === 'add' && (
+            <form
+              className="mx-auto max-w-md space-y-4 py-6"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newPkgName.trim() && !runningAction) void handleAction('install', newPkgName.trim(), newPkgIsDev, newPkgVersion.trim() || undefined);
+              }}
+            >
+              <label className="block">
+                <span className="mb-1.5 block text-zinc-200">{tr ? 'Paket adı' : 'Package name'}</span>
+                <input autoFocus type="text" spellCheck={false} value={newPkgName} onChange={(e) => setNewPkgName(e.target.value)} placeholder={pkgT.packageNamePlaceholder} className={toolField} />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-zinc-200">{tr ? 'Sürüm' : 'Version'}</span>
+                <input type="text" spellCheck={false} value={newPkgVersion} onChange={(e) => setNewPkgVersion(e.target.value)} placeholder={pkgT.versionPlaceholder} className={toolField} />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2.5 text-zinc-200">
+                <input type="checkbox" checked={newPkgIsDev} onChange={(e) => setNewPkgIsDev(e.target.checked)} className="size-4 accent-[var(--color-signal)]" />
+                {pkgT.devDependency}
+              </label>
+              <div className="flex justify-end gap-2 pt-1">
+                <ToolButton disabled={!newPkgName.trim()} title={pkgT.runInTerminal} onClick={() => handleRunInTerminal('install', newPkgName.trim(), newPkgIsDev, newPkgVersion.trim() || undefined)}>
+                  <Terminal />{tr ? 'Terminalde çalıştır' : 'Run in terminal'}
+                </ToolButton>
+                <ToolButton type="submit" variant="default" disabled={!newPkgName.trim() || !!runningAction}>
+                  {runningAction?.startsWith('install:') ? <Spinner /> : <Plus />}{pkgT.install}
+                </ToolButton>
+              </div>
+            </form>
           )}
 
-        </div>
+          {activeTab === 'optimizer' && (auditLoading ? (
+            <ToolEmpty icon={<Spinner />} title={pkgT.auditing} />
+          ) : !auditReport ? (
+            <ToolEmpty
+              icon={<Sparkles />}
+              title={tr ? 'Bağımlılıkları denetle' : 'Audit the dependencies'}
+              hint={tr
+                ? 'Projenin importlarını tarar; kullanılmayan, manifestte eksik ve daha hafif karşılığı olan paketleri bulur.'
+                : 'Scans the project’s imports for unused packages, ones missing from the manifest, and ones with a lighter replacement.'}
+            >
+              <ToolButton variant="default" onClick={() => void runProjectAudit()}><Sparkles />{pkgT.startAudit}</ToolButton>
+            </ToolEmpty>
+          ) : (
+            <div className="space-y-3">
+              <dl className={`${card} grid grid-cols-2 gap-px bg-fg/[0.08] sm:grid-cols-4`}>
+                {([
+                  [tr ? 'Kullanılmayan' : 'Unused', auditReport.summary.deadCount],
+                  [tr ? 'Manifestte eksik' : 'Missing from manifest', auditReport.summary.ghostCount],
+                  [tr ? 'Hafif karşılığı var' : 'Lighter replacement', auditReport.summary.totalOptimizationsFound],
+                  [tr ? 'Olası kazanç' : 'Possible savings', auditReport.summary.potentialSizeSavingsKb > 0 ? `~${(auditReport.summary.potentialSizeSavingsKb / 1024).toFixed(1)} MB` : '0 MB'],
+                ] as const).map(([label, value]) => (
+                  <div key={label} className="bg-popover px-3 py-2.5">
+                    <dt className="text-[12px] text-zinc-500">{label}</dt>
+                    <dd className="mt-0.5 text-[15px] tabular-nums text-zinc-100">{value}</dd>
+                  </div>
+                ))}
+              </dl>
 
-        {/* Footer info bar */}
-        <div className="flex items-center justify-between px-6 py-2.5 border-t border-zinc-800 bg-zinc-950 text-[11px] text-zinc-500">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1">
-              <Layers size={11} aria-hidden="true" />
-              {data?.ecosystem ? `${data.ecosystem.toUpperCase()} (${data.manager})` : 'Unknown Ecosystem'}
-            </span>
-            {data?.manifestFile && (
-              <span className="text-zinc-600 truncate max-w-xs" title={data.manifestFile}>
-                • {data.manifestFile.split(/[\\/]/).pop()}
-              </span>
-            )}
-          </div>
-          <div>
-            <span>{data?.total ?? 0} packages tracked</span>
-          </div>
-        </div>
+              {auditReport.deadDependencies.length > 0 && (
+                <section className={card}>
+                  {section(pkgT.deadPackagesTitle, (
+                    <ToolButton variant="destructive" onClick={handleCleanDeadPackages} disabled={cleaningDead}>
+                      {cleaningDead ? <Spinner /> : <Trash2 />}{pkgT.removeDead}
+                    </ToolButton>
+                  ))}
+                  {names(auditReport.deadDependencies.map((d) => ({ key: `${d.manifestFile}:${d.package}`, label: d.package, title: d.manifestFile })))}
+                </section>
+              )}
 
+              {auditReport.ghostDependencies.length > 0 && (
+                <section className={card}>
+                  {section(pkgT.ghostPackagesTitle)}
+                  {names(auditReport.ghostDependencies.map((g) => ({ key: g.package, label: `${g.package} · ${g.occurrences}`, title: g.files.join(', ') })))}
+                </section>
+              )}
+
+              {auditReport.recommendations.length === 0 ? (
+                auditReport.deadDependencies.length === 0 && <ToolEmpty icon={<ShieldCheck />} title={pkgT.noIssuesFound} />
+              ) : (
+                <section className={`${card} divide-y divide-fg/[0.07]`}>
+                  {section(pkgT.recommendationsTitle)}
+                  {auditReport.recommendations.map((rec) => (
+                    <div key={rec.heavyPackage} className="space-y-2 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex flex-wrap items-center gap-1.5 text-zinc-100">
+                          {rec.heavyPackage}<ArrowRight size={13} className="text-zinc-500" aria-hidden />{rec.recommendedAlternative}
+                          <span className="text-[12px] text-zinc-500">· {rec.riskTier}</span>
+                        </span>
+                        <span className="flex flex-wrap gap-1.5">
+                          <ToolButton variant="ghost" onClick={() => handleAskAgentToRefactor(rec)}><Bot />{pkgT.askAgentRefactor}</ToolButton>
+                          <ToolButton disabled={!!runningAction} onClick={() => handleAction('install', rec.recommendedAlternative.split(' ')[0])}><Plus />{pkgT.applyAlternative}</ToolButton>
+                        </span>
+                      </div>
+                      <p className="text-[12px] leading-relaxed text-zinc-400">{rec.reason} <span className="text-zinc-200">{rec.savings.summary}</span></p>
+                      {rec.codeDiff && (
+                        <pre className="overflow-x-auto rounded-[8px] bg-fg/[0.04] px-2.5 py-2 font-mono text-[12px] leading-relaxed">
+                          {rec.codeDiff.original && <div className="text-red-400 light:text-red-700">- {rec.codeDiff.original}</div>}
+                          {rec.codeDiff.suggested && <div className="text-emerald-400 light:text-emerald-700">+ {rec.codeDiff.suggested}</div>}
+                        </pre>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              )}
+
+              {auditReport.abstentions.length > 0 && (
+                <section className={card}>
+                  {section(tr ? 'Bilerek dokunulmayanlar' : 'Left alone on purpose')}
+                  <ul className="space-y-1 px-3 pb-3 text-[12px] text-zinc-500">
+                    {auditReport.abstentions.map((a) => <li key={a.package}><span className="text-zinc-300">{a.package}</span> · {a.reason}</li>)}
+                  </ul>
+                </section>
+              )}
+            </div>
+          ))}
+        </div>
       </DialogContent>
     </Dialog>
   );

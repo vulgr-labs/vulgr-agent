@@ -13,7 +13,7 @@ import { SUBCHAT_AGENTS, type SubchatModelSettings } from '../types/subchat.js';
 import { deviceLogin, runnerClientId, RunnerSyncAuth } from './runnerAuth.js';
 
 /**
- * `vulgr runner`: the app's automations and bot tasks without the window, for a server or any
+ * `vulgr runner`: automations and the app's bot tasks without the window, for a server or any
  * SSH host, so agents keep working while your laptop sleeps.
  *
  *   ~/.vulgr/runner.json (or --config <file>):
@@ -21,7 +21,7 @@ import { deviceLogin, runnerClientId, RunnerSyncAuth } from './runnerAuth.js';
  *     "syncUrl": "https://sync.vulgr.tech",            // optional
  *     "agent": { "agent": "claude", "model": "sonnet" }, // optional; else the first agent installed
  *     "projects": { "bh_…": "/srv/repos/app" },           // bot hook id -> project folder here
- *     "automations": [ … ]                                 // same shape the app saves
+ *     "automations": [ … ]                                 // see docs/RUNNER.md
  *   }
  *   VULGR_GITHUB_TOKEN  GitHub token for GitHub triggers (else `gh auth token`)
  *   `vulgr runner login` signs the runner in to the sync server (~/.vulgr/runner-auth.json); without it the

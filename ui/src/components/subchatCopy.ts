@@ -1,5 +1,7 @@
+import { ipcErrorText } from '../utils/ipcError.js';
+
 export function subchatError(error: unknown, tr: boolean): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = ipcErrorText(error);
   const messages: Record<string, [string, string]> = {
     'not-a-git-repository': ['Seçili klasörde bir Git deposu bulunamadı.', 'The selected folder is outside a Git repository.'],
     'no-github-remote': ['Bu depoya bir GitHub remote’u ekleyin.', 'Add a GitHub remote to this repository.'],
@@ -21,6 +23,9 @@ export function subchatError(error: unknown, tr: boolean): string {
     'subchat-agent-unavailable': ['Kullanılabilir ajan bulunamadı. CLI kurulumunu veya model bağlantısını kontrol edin.', 'No matching agent is available. Check its CLI installation or model connection.'],
     'subchat-profile-missing': ['Bu ajan profili kaldırılmış. Yeni bir profil seçin.', 'This agent profile was removed. Select another profile.'],
     'pull-not-open': ['Bu pull request artık açık değil.', 'This pull request is no longer open.'],
+    'pull-needs-gh': ['Bunun için GitHub CLI (gh) gerekli: kurup gh auth login ile giriş yap, ya da GitHub’da yap.', 'This needs the GitHub CLI (gh): install it and run gh auth login, or do it on GitHub.'],
+    'pull-note-failed': ['Not gönderilemedi.', 'The note could not be sent.'],
+    'invalid-pull-note': ['Not boş ya da çok uzun.', 'The note is empty or too long.'],
     'invalid-pull': ['Pull request okunamadı.', 'The pull request could not be read.'],
     'linear-not-connected': ['Linear bağlı değil. Linear sekmesinden API anahtarı ekleyin.', 'Linear isn’t connected. Add an API key in the Linear tab.'],
     'linear-invalid-key': ['Bu bir Linear kişisel API anahtarına benzemiyor (lin_api_ ile başlar).', 'That doesn’t look like a Linear personal API key (it starts with lin_api_).'],
@@ -42,6 +47,8 @@ export function subchatError(error: unknown, tr: boolean): string {
     'bot-task-busy': ['Görev hâlâ çalışıyor.', 'The task is still running.'],
     'bot-task-closed': ['Bu görev kapandı.', 'This task is closed.'],
     'bot-task-missing': ['Görev bulunamadı.', 'The task could not be found.'],
+    'bot-routine-limit': ['Bir botun en fazla 10 rutini olabilir. Birini silip yeniden iste.', 'A bot can have at most 10 routines. Delete one and ask again.'],
+    'bot-routine-missing': ['Rutin bulunamadı.', 'The routine could not be found.'],
     'bot-missing': ['Bot bulunamadı.', 'The bot could not be found.'],
     'bot-limit': ['En fazla 12 bot oluşturabilirsin.', 'You can have at most 12 bots.'],
     'bot-task-not-ready': ['Görev henüz bitmedi ya da worktree’si yok.', 'The task hasn’t finished or has no worktree.'],

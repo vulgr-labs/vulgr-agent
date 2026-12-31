@@ -1,6 +1,6 @@
 {
   "name": "vulgr",
-  "version": "0.6.1-beta",
+  "version": "0.7.0-beta",
   "productName": "Vulgr",
   "description": "Desktop terminal for working with AI coding agents (Claude Code, Codex, AGY)",
   "type": "module",

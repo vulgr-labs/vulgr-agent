@@ -116,7 +116,7 @@ const MemoryPanel: React.FC<{
 };
 
 /**
- * The Agents page: everything that runs more than one agent, so the terminal view stays a
+ * The Agents page: everything that runs more than one agent, so the terminal stays a
  * terminal. Pick a flow, write the goal, press Enter: its dialog opens with the goal in it.
  * Drawn over the terminals, which stay mounted underneath (like Settings).
  */

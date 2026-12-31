@@ -17,6 +17,8 @@ import {
   ShieldCheck,
   CreditCard,
   Keyboard,
+  Link2,
+  Smartphone,
   TerminalSquare,
   TriangleAlert,
   Undo2,
@@ -38,9 +40,12 @@ import { THEMES, getThemeDef, type ThemeDef } from '../themes.js';
 import { ThemeMiniature } from './ThemeMiniature.js';
 import { BackdropControls, ProfileSection } from './ProfileSection.js';
 import { TeamSettingsSection } from '@vulgr/team-ui';
+import { BotsPanel } from './BotsPanel.js';
+import { PhonePanel } from './PhonePanel.js';
 import { CHROME_ROW, DRAG, NO_DRAG, isMacWindow } from './WindowChrome.js';
 import { openWhatsNew } from '../whatsNew.js';
 import { useProfile } from '../profile.js';
+import { OCTOPUS_COLORS, setAmbience, useAmbience } from '../ambience.js';
 import { ThemeEditor } from './ThemeEditor.js';
 import { setTerminalPrefs, terminalPrefsFrom } from '../terminalPrefs.js';
 import { SHORTCUT_DEFAULTS, SHORTCUT_IDS, keymapFrom, setKeymap, type ShortcutId } from '../shortcuts.js';
@@ -73,10 +78,10 @@ interface SettingsViewProps {
   requestedSection?: { section: Section; at: number } | null;
 }
 
-export type Section = 'profile' | 'plan' | 'general' | 'themes' | 'agents' | 'terminal' | 'safety' | 'keyboard' | 'project';
+export type Section = 'profile' | 'plan' | 'general' | 'themes' | 'agents' | 'connections' | 'phone' | 'terminal' | 'safety' | 'keyboard' | 'project';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-const SECTIONS: Section[] = ['profile', 'plan', 'general', 'themes', 'agents', 'terminal', 'safety', 'keyboard', 'project'];
+const SECTIONS: Section[] = ['profile', 'plan', 'general', 'themes', 'agents', 'connections', 'phone', 'terminal', 'safety', 'keyboard', 'project'];
 const SECTION_KEY = 'vulgr.settingsSection';
 /** How long typing may pause before a change is written to disk. */
 const SAVE_DELAY = 400;
@@ -152,7 +157,7 @@ const cursors = (t: Messages): OptionItem[] => [
 const LANGUAGE_ITEMS: OptionItem[] = LANGUAGES.map((l) => ({ value: l.value, label: l.label }));
 
 /** Settings that travel in an export; secrets, per-project entries and timestamps stay behind. */
-const EXPORT_KEYS = ['defaultShell', 'fontSize', 'cursorStyle', 'claude', 'agy', 'codex', 'autoSandbox', 'notifyRuns', 'notifyCommands', 'coAuthorVulgr', 'defaultVerifyCmd', 'workspaceMode', 'shortcuts'] as const;
+const EXPORT_KEYS = ['defaultShell', 'fontSize', 'cursorStyle', 'claude', 'agy', 'codex', 'autoSandbox', 'notifyRuns', 'notifyCommands', 'coAuthorVulgr', 'defaultVerifyCmd', 'shortcuts'] as const;
 const EXPORT_FORMAT = 'vulgr-settings';
 
 /** Takes the known settings from an imported file, keeping each only if its type matches the current one. */
@@ -711,6 +716,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
     { id: 'general', label: s.tabGeneral, icon: <Settings2 size={14} /> },
     { id: 'themes', label: lang === 'tr' ? 'Temalar' : 'Themes', icon: <Palette size={14} /> },
     { id: 'agents', label: s.tabPermissions, icon: <Bot size={14} /> },
+    { id: 'connections', label: lang === 'tr' ? 'Bağlantılar' : 'Connections', icon: <Link2 size={14} /> },
+    { id: 'phone', label: lang === 'tr' ? 'Telefon' : 'Phone', icon: <Smartphone size={14} /> },
     { id: 'terminal', label: s.tabTerminal, icon: <TerminalSquare size={14} /> },
     { id: 'safety', label: s.tabSafety, icon: <ShieldCheck size={14} /> },
     { id: 'keyboard', label: s.tabKeyboard, icon: <Keyboard size={14} /> },
@@ -825,31 +832,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
 
                 {!query && shownSection === 'profile' && <ProfileSection />}
                 {!query && shownSection === 'plan' && <TeamSettingsSection />}
+                {!query && shownSection === 'connections' && <BotsPanel cwd={cwd ?? ''} tr={lang === 'tr'} onOpenPlan={() => setSection('plan')} />}
+                {!query && shownSection === 'phone' && <PhonePanel tr={lang === 'tr'} onOpenPlan={() => setSection('plan')} />}
 
                 {show('general') && (
                   <>
                     <Group title={s.appearance}>
-                      <Row
-                        label={lang === 'tr' ? 'Çalışma Arayüzü Modu' : 'Workspace Interface Mode'}
-                        hint={
-                          lang === 'tr'
-                            ? 'Uygulamayı klasik bölünmüş CLI terminalleriyle veya tek ekranlı AI / Ortak Ajan Sohbeti (Chat) modunda kullanın.'
-                            : 'Switch between classic split CLI terminals and the unified solo/multi-agent Chat interface.'
-                        }
-                      >
-                        <div className="flex justify-end">
-                          <Segmented
-                            value={config.workspaceMode === 'chat' ? 'chat' : 'cli'}
-                            items={[
-                              { value: 'cli', label: lang === 'tr' ? 'CLI / Terminal' : 'CLI / Terminal' },
-                              { value: 'chat', label: lang === 'tr' ? 'Sohbet (Chat)' : 'Chat Mode' },
-                            ]}
-                            onChange={(value) =>
-                              setConfig({ ...config, workspaceMode: value === 'chat' ? 'chat' : 'cli' })
-                            }
-                          />
-                        </div>
-                      </Row>
                       <Row label={s.languageTitle} hint={s.languageDescription} htmlFor="ui-language">
                         <OptionSelect id="ui-language" value={lang} items={LANGUAGE_ITEMS} onValueChange={(value) => setLang(value as Lang)} />
                       </Row>
@@ -1003,6 +991,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
                     </Row>
                   </Group>
                 )}
+                {show('themes') && !(editingTheme && !query) && <AmbienceSettings isTr={lang === 'tr'} />}
                 {show('themes') && !(editingTheme && !query) && <BackdropSettings isTr={lang === 'tr'} />}
 
                 {show('agents') && (
@@ -1296,7 +1285,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
                   </Group>
                 )}
 
-                {!query && shownSection !== 'project' && (
+                {!query && !['project', 'connections', 'phone'].includes(shownSection) && (
                   <button
                     onClick={() => void handleReset()}
                     className="flex items-center gap-1.5 text-[12px] text-zinc-500 transition-colors hover:text-zinc-200"
@@ -1317,6 +1306,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ isOpen, onClose, onC
         onClose={() => setEndpointsModalOpen(false)}
       />
     </div>
+  );
+};
+
+/** Settings → Themes: what moves behind the AI chat, and the octopuses' colour. */
+const AmbienceSettings: React.FC<{ isTr: boolean }> = ({ isTr }) => {
+  const { snow, octopus, octopusColor } = useAmbience();
+  const isChosen = (color: string) => color.toLowerCase() === octopusColor.toLowerCase();
+  const ownColor = !OCTOPUS_COLORS.some(isChosen);
+  const ring = (color: string) => `0 0 0 2px var(--base-app), 0 0 0 3px ${color}`;
+  return (
+    <Group title={isTr ? 'Sohbet animasyonları' : 'Chat animations'}>
+      <Row label={isTr ? 'Kar' : 'Snow'} hint={isTr ? 'Sohbette kar yağar, mesaj kutusunun üstünde birikir.' : 'Falls in the chat and settles on the message box.'}>
+        <div className="flex justify-end">
+          <Switch checked={snow} onCheckedChange={(checked) => setAmbience({ snow: checked })} aria-label={isTr ? 'Kar' : 'Snow'} />
+        </div>
+      </Row>
+      <Row label={isTr ? 'Ahtapotlar' : 'Octopuses'} hint={isTr ? 'Boş sohbetin arkasında yüzerler.' : 'Swim behind an empty chat.'}>
+        <div className="flex justify-end">
+          <Switch checked={octopus} onCheckedChange={(checked) => setAmbience({ octopus: checked })} aria-label={isTr ? 'Ahtapotlar' : 'Octopuses'} />
+        </div>
+      </Row>
+      {octopus && (
+        <Row label={isTr ? 'Ahtapot rengi' : 'Octopus color'} hint={isTr ? 'İlki Vulgr kırmızısı, sondaki kendi rengin.' : 'The first is Vulgr red, the last a color of your own.'}>
+          <div className="flex items-center justify-end gap-2">
+            {OCTOPUS_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => setAmbience({ octopusColor: color })}
+                aria-label={color}
+                aria-pressed={isChosen(color)}
+                className="size-5 rounded-full"
+                style={{ background: color, boxShadow: isChosen(color) ? ring(color) : undefined }}
+              />
+            ))}
+            <label
+              className="relative size-5 cursor-pointer overflow-hidden rounded-full"
+              style={{
+                background: ownColor ? octopusColor : 'conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #d946ef, #ef4444)',
+                boxShadow: ownColor ? ring(octopusColor) : undefined,
+              }}
+              title={isTr ? 'Kendi rengin' : 'Your own color'}
+            >
+              <input
+                type="color"
+                value={octopusColor}
+                onChange={(e) => setAmbience({ octopusColor: e.target.value })}
+                aria-label={isTr ? 'Kendi rengin' : 'Your own color'}
+                className="absolute inset-0 cursor-pointer opacity-0"
+              />
+            </label>
+          </div>
+        </Row>
+      )}
+    </Group>
   );
 };
 

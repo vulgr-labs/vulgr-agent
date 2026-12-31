@@ -1,9 +1,48 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronRight, CircleDot, ExternalLink, GitBranch, GitPullRequest, KeyRound, ListTodo, LoaderCircle, RefreshCw, Workflow } from 'lucide-react';
-import type { GitHubRepositoryStatus, LinearIssue, LinearStatus, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
-import { workflowFailed } from '../../../src/types/subchat.js';
-import { Button } from './ui/button.js';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
+import { toast } from 'sonner';
+import { FolderGit2, RefreshCw } from 'lucide-react';
+import type { GitHubRepositoryStatus, PullChecks, PullDetail, RepositoryActivity, RepositoryPull, SubchatProfile, SubchatSource, WorkflowJob, WorkflowRun } from '../../../src/types/subchat.js';
+import { ToolButton, ToolEmpty, ToolError, ToolIconButton } from './ToolParts.js';
+import { CHROME_ROW, DRAG, NO_DRAG, PanelCloseButton } from './WindowChrome.js';
+import { BranchChip, LANE_COLORS } from './GitParts.js';
+import { IssueTimeline } from './IssueTimeline.js';
+import { LinearTimeline, useLinear } from './LinearTimeline.js';
+import type { PullState } from './PullRequestCard.js';
+import { PullRequestReview } from './PullRequestReview.js';
+import { PullRequestTimeline } from './PullRequestTimeline.js';
+import { DeckTabs, RepositoryDeck, type Section, sectionName, type Tile, useScrolledPast } from './RepositoryDeck.js';
+import { pullKeys, RailEmpty, RowsWaiting, runState, since, useColors } from './RepositoryParts.js';
+import { RunTimeline } from './RunTimeline.js';
+import { useWorktrees, type Worker, type Worktree, WorktreeReview, WorktreeTimeline } from './WorktreeTimeline.js';
 import { subchatError } from './subchatCopy.js';
+import { projectOf } from '../utils/worktree.js';
+
+/** Pull requests returned with a note, by repository, number and commit; new commits take them off the list. */
+const returned = new Set<string>();
+/** Pull requests merged from here, by repository and number: GitHub's list can still have them for a moment. */
+const merged = new Map<string, RepositoryPull>();
+/** What was read of a pull request is good for this long. */
+const DETAIL_KEPT_MS = 30_000;
+
+/** What the page needs from the rest of the app for its worktrees. */
+export interface WorktreeWork {
+  /** Those an agent has finished in since they were last looked at, by id. */
+  unread: string[];
+  /** Goes up when their work changed. */
+  revision: number;
+  /** A chat's agent is at work in that folder. */
+  isBusy: (path: string) => boolean;
+  onSeen: () => void;
+  onTerminal: (path: string) => void;
+  onOpenChat: (id: string) => void;
+  /** The folder is gone, merged or thrown out. */
+  onRemoved: (path: string) => void;
+  /** The project or its list of worktrees changed. */
+  onChanged: () => void;
+}
+/** A part of the page to show, and what to open in it; `at` tells one wish from the next. */
+export interface RepositoryTarget { section: Section; worktree?: string; at: number }
 
 type Delegate = (source: SubchatSource, title: string, summary: string, profile?: SubchatProfile) => void;
 
@@ -16,7 +55,7 @@ export function SubchatProfileSelect({ value, onChange, profiles, tr }: {
   return (
     <select
       aria-label={tr ? 'Subchat ajanı' : 'Subchat agent'}
-      className="h-8 max-w-full rounded-md border border-fg/15 bg-base-inset px-2 text-xs text-fg focus-visible:outline focus-visible:outline-ring"
+      className="h-[28px] max-w-[180px] rounded-[8px] border border-fg/[0.1] bg-popover px-2 text-[13px] text-zinc-200 outline-none focus-visible:border-fg/[0.25]"
       value={value} onChange={(event) => onChange(event.target.value)}
     >
       <option value="">{tr ? 'Varsayılan ajan' : 'Default agent'}</option>
@@ -25,230 +64,45 @@ export function SubchatProfileSelect({ value, onChange, profiles, tr }: {
   );
 }
 
-const statusLabels: Record<string, [string, string]> = {
-  success: ['Başarılı', 'Passed'],
-  failure: ['Başarısız', 'Failed'],
-  timed_out: ['Zaman aşımı', 'Timed out'],
-  startup_failure: ['Başlatma hatası', 'Startup failure'],
-  in_progress: ['Çalışıyor', 'Running'],
-  queued: ['Kuyrukta', 'Queued'],
-  completed: ['Tamamlandı', 'Completed'],
-  action_required: ['Eylem gerekli', 'Action required'],
-  cancelled: ['İptal edildi', 'Cancelled'],
-  skipped: ['Atlandı', 'Skipped'],
-  neutral: ['Nötr', 'Neutral'],
-  waiting: ['Bekliyor', 'Waiting'],
-  pending: ['Bekliyor', 'Pending'],
-  stale: ['Güncel değil', 'Stale'],
-};
-
-function RunStatus({ status, conclusion, tr }: { status: string; conclusion: string | null; tr: boolean }) {
-  const label = statusLabels[conclusion || status]?.[tr ? 0 : 1] || (conclusion || status).replaceAll('_', ' ');
-  const icon = conclusion === 'success'
-    ? <CheckCircle2 size={15} className="text-emerald-500" />
-    : workflowFailed(conclusion) || conclusion === 'action_required'
-      ? <AlertCircle size={15} className="text-rose-500" />
-      : status === 'in_progress'
-        ? <LoaderCircle size={15} className="animate-spin text-amber-500 motion-reduce:animate-none" />
-        : <CircleDot size={15} className={conclusion ? 'text-fg/50' : 'text-amber-500'} />;
-  return <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-fg/70">{icon}{label}</span>;
-}
-
-function GitHubLink({ url, tr }: { url: string; tr: boolean }) {
-  return (
-    <Button type="button" size="icon-sm" variant="ghost" title={tr ? 'GitHub’da aç' : 'Open on GitHub'}
-      aria-label={tr ? 'GitHub’da aç' : 'Open on GitHub'} onClick={() => void window.warpApi.openGitHubProfile(url)}>
-      <ExternalLink size={14} />
-    </Button>
-  );
-}
-
-function WorkflowRow({ run, cwd, repository, tr, canDelegate, delegate }: {
-  run: WorkflowRun;
-  cwd: string;
-  repository: string;
-  tr: boolean;
-  canDelegate: boolean;
-  delegate: Delegate;
-}) {
-  const [open, setOpen] = useState(false);
-  const [jobs, setJobs] = useState<WorkflowJob[] | null>(null);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    setError('');
-    void window.warpApi.getWorkflowJobs({ cwd, repository, runId: run.id, attempt: run.attempt })
-      .then((items: WorkflowJob[]) => { if (active) setJobs(items); })
-      .catch((err: unknown) => { if (active) setError(subchatError(err, tr)); });
-    return () => { active = false; };
-  }, [cwd, repository, run.id, run.attempt, run.status, open, reload, tr]);
-  const send = (job?: WorkflowJob) => delegate({
-    kind: 'workflow', repository, runId: run.id, attempt: run.attempt, jobId: job?.id,
-  }, 'CI #' + run.number, run.name + (job ? ' · ' + job.name : ''));
-
-  return (
-    <li className="rounded-lg border border-fg/10 bg-base-inset">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-          className="flex min-w-40 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-fg/5">
-          <ChevronRight size={15} className={'shrink-0 text-fg/45 transition-transform ' + (open ? 'rotate-90' : '')} />
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-medium">{run.name} <span className="font-normal text-fg/50">#{run.number}</span></span>
-            <span className="block truncate font-mono text-[11px] text-fg/55">
-              {run.branch || 'HEAD'} · {run.sha.slice(0, 7)} · {new Date(run.updatedAt).toLocaleString()}
-            </span>
-          </span>
-        </button>
-        <RunStatus status={run.status} conclusion={run.conclusion} tr={tr} />
-        {canDelegate && workflowFailed(run.conclusion) && (
-          <Button type="button" size="sm" variant="outline" onClick={() => send()}>{tr ? 'Ajana devret' : 'Delegate'}</Button>
-        )}
-        <GitHubLink url={run.url} tr={tr} />
-      </div>
-      {open && (
-        <div className="border-t border-fg/10 px-3 py-2 text-xs text-fg/65">
-          {error ? (
-            <div className="flex items-center justify-between gap-2">
-              <span role="alert">{error}</span>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setReload((n) => n + 1)}>{tr ? 'Yeniden dene' : 'Retry'}</Button>
-            </div>
-          ) : !jobs ? <p role="status">{tr ? 'CI işleri yükleniyor…' : 'Loading jobs…'}</p>
-            : !jobs.length ? <p>{tr ? 'Henüz bir CI işi yok.' : 'No jobs yet.'}</p>
-              : (
-                <ul className="divide-y divide-fg/10">
-                  {jobs.map((job) => (
-                    <li key={job.id} className="flex flex-wrap items-center gap-2 py-2">
-                      <div className="min-w-36 flex-1">
-                        <div className="break-words font-medium text-fg">{job.name}</div>
-                        {!!job.failedSteps.length && <div className="break-words text-rose-500">{job.failedSteps.join(' · ')}</div>}
-                      </div>
-                      <RunStatus status={job.status} conclusion={job.conclusion} tr={tr} />
-                      {canDelegate && workflowFailed(job.conclusion) && (
-                        <Button type="button" size="sm" variant="ghost" onClick={() => send(job)}>{tr ? 'Ajana devret' : 'Delegate'}</Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function LinearPanel({ tr, canDelegate, delegate }: { tr: boolean; canDelegate: boolean; delegate: Delegate }) {
-  const [status, setStatus] = useState<LinearStatus | null>(null);
-  const [issues, setIssues] = useState<LinearIssue[] | null>(null);
-  const [key, setKey] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    void window.warpApi.getLinearStatus().then((next: LinearStatus) => { if (active) setStatus(next); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    if (!status?.connected) return;
-    let active = true;
-    setError('');
-    void window.warpApi.getLinearIssues()
-      .then((items: LinearIssue[]) => { if (active) setIssues(items); })
-      .catch((err: unknown) => { if (active) setError(subchatError(err, tr)); });
-    return () => { active = false; };
-  }, [status?.connected, refresh, tr]);
-
-  const connect = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      setStatus(await window.warpApi.connectLinear(key.trim()));
-      setKey('');
-    } catch (err) {
-      setError(subchatError(err, tr));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const disconnect = async () => {
-    setStatus(await window.warpApi.disconnectLinear());
-    setIssues(null);
-  };
-
-  if (!status) return <p role="status" className="text-sm text-fg/60">{tr ? 'Linear yükleniyor…' : 'Loading Linear…'}</p>;
-  if (!status.connected) {
-    return (
-      <form className="space-y-3 text-sm" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-        <p className="text-fg/70">
-          {tr
-            ? 'Sana atanmış Linear işlerini görmek ve ajana devretmek için bir Linear kişisel API anahtarı ekle. Anahtar bu bilgisayarın anahtar zincirinde saklanır.'
-            : 'Add a Linear personal API key to see the issues assigned to you and hand them to an agent. The key stays in this computer’s keychain.'}
-        </p>
-        <Button type="button" size="sm" variant="ghost"
-          onClick={() => void window.warpApi.openGitHubProfile('https://linear.app/settings/account/security')}>
-          <ExternalLink size={14} />{tr ? 'Linear’da anahtar oluştur' : 'Create a key in Linear'}
-        </Button>
-        <div className="flex flex-wrap gap-2">
-          <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(event) => setKey(event.target.value)}
-            placeholder="lin_api_…" aria-label={tr ? 'Linear API anahtarı' : 'Linear API key'}
-            className="h-8 min-w-48 flex-1 rounded-md border border-fg/15 bg-base-inset px-2 font-mono text-xs text-fg focus-visible:outline focus-visible:outline-ring" />
-          <Button type="submit" size="sm" disabled={busy || !key.trim()}>
-            <KeyRound size={14} />{busy ? (tr ? 'Kontrol ediliyor…' : 'Checking…') : (tr ? 'Bağlan' : 'Connect')}
-          </Button>
-        </div>
-        {error && <p role="alert" className="text-rose-500">{error}</p>}
-      </form>
-    );
-  }
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg/60">
-        <span>{tr ? 'Bağlı hesap: ' : 'Connected as '}{status.user}</span>
-        <span className="flex gap-1">
-          <Button type="button" size="sm" variant="ghost" onClick={() => setRefresh((n) => n + 1)}><RefreshCw size={14} />{tr ? 'Yenile' : 'Refresh'}</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => void disconnect()}>{tr ? 'Bağlantıyı kes' : 'Disconnect'}</Button>
-        </span>
-      </div>
-      {error && <p role="alert" className="flex gap-2 rounded-md border border-rose-500/20 bg-rose-500/5 p-3 text-sm text-fg"><AlertCircle size={16} className="mt-0.5 shrink-0 text-rose-500" />{error}</p>}
-      {!issues && !error && <p role="status" className="text-sm text-fg/60">{tr ? 'İşler yükleniyor…' : 'Loading issues…'}</p>}
-      {issues && !issues.length && <p className="text-sm text-fg/60">{tr ? 'Sana atanmış açık iş yok.' : 'No open issues assigned to you.'}</p>}
-      {issues && !!issues.length && (
-        <ul className="space-y-2">
-          {issues.map((issue) => (
-            <li key={issue.identifier} className="flex flex-wrap items-center gap-2 rounded-lg border border-fg/10 bg-base-inset p-2 pl-3">
-              <div className="min-w-40 flex-1">
-                <p className="break-words text-sm font-medium"><span className="text-fg/50">{issue.identifier}</span> {issue.title}</p>
-                <p className="text-[11px] text-fg/55">{issue.state} · {new Date(issue.updatedAt).toLocaleString()}</p>
-              </div>
-              {canDelegate && <Button type="button" size="sm" variant="outline" onClick={() => delegate(
-                { kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title,
-              )}>{tr ? 'Ajana devret' : 'Delegate'}</Button>}
-              <Button type="button" size="icon-sm" variant="ghost" title={tr ? 'Linear’da aç' : 'Open in Linear'}
-                aria-label={tr ? 'Linear’da aç' : 'Open in Linear'} onClick={() => void window.warpApi.openGitHubProfile(issue.url)}>
-                <ExternalLink size={14} />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: {
+/**
+ * The project's repository, in the window's main panel: its parts as live pictures along the top, and
+ * the one that is chosen as a list on the line that comes down from it.
+ */
+export function RepositoryPanel({ cwd, profiles, tr, lead, canDelegate, working, subchats, worktrees, target, onDelegate, onCreatePull, onClose }: {
   cwd: string;
   profiles: SubchatProfile[];
   tr: boolean;
+  /** Window buttons and the sidebar's switch, while the sidebar is hidden. */
+  lead?: React.ReactNode;
   canDelegate: boolean;
+  /** Agents at work on the project right now. */
+  working: number;
+  /** The Subchats with a worktree of their own. */
+  subchats: Worker[];
+  worktrees: WorktreeWork;
+  target?: RepositoryTarget;
   onDelegate: Delegate;
+  onCreatePull?: () => void;
+  onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'workflows' | 'issues' | 'pulls' | 'linear'>('workflows');
+  const [tab, setTab] = useState<Section>(target?.section ?? 'pulls');
+  const [activity, setActivity] = useState<RepositoryActivity | null>(null);
+  const [checks, setChecks] = useState<Record<string, PullChecks>>({});
+  /** The pull request whose card is open, and the one whose changes fill the window. */
+  const [openPull, setOpenPull] = useState<number | null>(null);
+  const [reading, setReading] = useState<{ pull: RepositoryPull; file?: string } | null>(null);
+  const [details, setDetails] = useState<Record<number, PullState>>({});
+  const [mergedCount, setMergedCount] = useState(merged.size);
+  const [openRun, setOpenRun] = useState<number | null>(null);
+  const [openIssue, setOpenIssue] = useState<number | null>(null);
+  const [openLinear, setOpenLinear] = useState<string | null>(null);
+  const [openTree, setOpenTree] = useState<string | null>(target?.worktree ?? null);
+  const [readingTree, setReadingTree] = useState<{ path: string; file?: string } | null>(null);
   const [profileId, setProfileId] = useState('');
   const [snapshot, setSnapshot] = useState<GitHubRepositoryStatus | null>(null);
   const [error, setError] = useState('');
+  /** The project isn't on GitHub, which is no fault. */
+  const [elsewhere, setElsewhere] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
@@ -260,11 +114,14 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
       if (loading) return;
       loading = true;
       setLoading(true);
+      // The branches come from this computer alone, so they are there before GitHub has answered.
+      void window.warpApi.getRepositoryActivity(cwd)
+        .then((next: RepositoryActivity) => { if (active) setActivity(next); }, () => {});
       try {
         const next: GitHubRepositoryStatus = await window.warpApi.getRepositoryStatus(cwd);
-        if (active) { setSnapshot(next); setError(''); }
+        if (active) { setSnapshot(next); setError(''); setElsewhere(false); }
       } catch (err) {
-        if (active) setError(subchatError(err, tr));
+        if (active) { setError(subchatError(err, tr)); setElsewhere(/no-github-remote|not-a-git-repository/.test(String(err))); }
       } finally {
         loading = false;
         if (active) setLoading(false);
@@ -275,94 +132,274 @@ export function RepositoryPanel({ cwd, profiles, tr, canDelegate, onDelegate }: 
     return () => { active = false; window.clearInterval(timer); };
   }, [cwd, refresh, tr]);
 
+  const listed = snapshot?.pulls?.items;
+  const repository = snapshot?.repository;
+  // The oldest first, as they lead up to now.
+  const pulls = useMemo(() => {
+    const opened = (pull: RepositoryPull) => Date.parse(pull.createdAt ?? pull.updatedAt);
+    return (listed ?? []).filter((pull) => !merged.has(repository + '#' + pull.number)).sort((a, b) => opened(a) - opened(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mergedCount stands for `merged`
+  }, [listed, mergedCount, repository]);
+  // A branch squashed into the base looks unfinished to git, as its own commits never got there.
+  const shownActivity = useMemo(() => {
+    const over = new Set([...merged].filter(([key]) => key.startsWith(repository + '#')).map(([, pull]) => pull.branch));
+    return activity && over.size
+      ? { ...activity, branches: activity.branches.filter(({ name }) => !over.has(name) || name === activity.base || name === activity.current) }
+      : activity;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
+  }, [activity, mergedCount, repository]);
+  const heads = useMemo(() => pulls.flatMap((pull) => pull.sha ?? []).join(' '), [pulls]);
+  useEffect(() => {
+    if (!heads || !repository) return;
+    let active = true;
+    const load = () => void window.warpApi.getPullChecks({ cwd, repository, shas: heads.split(' ') })
+      .then((next: Record<string, PullChecks>) => { if (active) setChecks(next); }, () => {});
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [cwd, heads, refresh, repository]);
+
   const delegate = useCallback<Delegate>((source, title, summary) => {
     onDelegate(source, title, summary, profiles.find((item) => item.id === profileId));
   }, [onDelegate, profileId, profiles]);
-  const section = tab === 'workflows' || tab === 'issues' || tab === 'pulls' ? snapshot?.[tab] : undefined;
+  const fixPull = useCallback((pull: RepositoryPull) => {
+    if (repository) delegate({ kind: 'pull', repository, number: pull.number }, 'PR #' + pull.number, pull.title);
+  }, [delegate, repository]);
+  const openUrl = useCallback((url: string) => void window.warpApi.openGitHubProfile(url), []);
+  const back = useCallback(() => setReading(null), []);
 
+  const asked = useRef(new Map<number, { sha?: string; at: number }>());
+  const readDetail = useCallback((pull: RepositoryPull, again = false) => {
+    const before = asked.current.get(pull.number);
+    if (!repository || (!again && before && before.sha === pull.sha && Date.now() - before.at < DETAIL_KEPT_MS)) return;
+    asked.current.set(pull.number, { sha: pull.sha, at: Date.now() });
+    if (again) setDetails((all) => ({ ...all, [pull.number]: { detail: all[pull.number]?.detail } }));
+    void window.warpApi.getPullDetail({ cwd, repository, number: pull.number })
+      .then((detail: PullDetail) => setDetails((all) => ({ ...all, [pull.number]: { detail } })))
+      .catch((err: unknown) => {
+        asked.current.delete(pull.number);
+        setDetails((all) => ({ ...all, [pull.number]: { detail: all[pull.number]?.detail, error: subchatError(err, tr) } }));
+      });
+  }, [cwd, repository, tr]);
+  const retryDetail = useCallback((pull: RepositoryPull) => readDetail(pull, true), [readDetail]);
+  const showPull = useCallback((pull: RepositoryPull | null) => {
+    setOpenPull(pull?.number ?? null);
+    if (pull) readDetail(pull);
+  }, [readDetail]);
+  // New commits while it is open: what it says and changes is read again.
+  const opened = pulls.find((pull) => pull.number === openPull);
+  const openedSha = opened?.sha;
+  useEffect(() => {
+    if (opened) readDetail(opened);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another pull request or commit
+  }, [openPull, openedSha]);
+
+  // The commit that was read is the one that is merged, not one that came in since.
+  const merge = useCallback(async (pull: RepositoryPull) => {
+    const sha = details[pull.number]?.detail?.pull.sha ?? pull.sha;
+    if (!repository || !sha) throw new Error('invalid-pull');
+    await window.warpApi.mergePull({ cwd, repository, number: pull.number, sha });
+  }, [cwd, details, repository]);
+  const afterMerge = useCallback((pull: RepositoryPull) => {
+    setReading(null);
+    setOpenPull(null);
+    merged.set(repository + '#' + pull.number, pull);
+    setMergedCount(merged.size);
+    setRefresh((count) => count + 1);
+  }, [repository]);
+  const returnKey = useCallback((pull: RepositoryPull) => `${repository}#${pull.number}:${pull.sha}`, [repository]);
+  const isReturned = useCallback((pull: RepositoryPull) => returned.has(returnKey(pull)), [returnKey]);
+  const sendBack = useCallback(async (pull: RepositoryPull, note: string) => {
+    if (!repository) throw new Error('invalid-pull');
+    const as: 'review' | 'comment' = await window.warpApi.sendBackPull({ cwd, repository, number: pull.number, note });
+    returned.add(returnKey(pull));
+    setOpenPull(null);
+    toast.success(as === 'review' ? (tr ? 'Değişiklik istendi' : 'Changes requested') : (tr ? 'Not yorum olarak eklendi' : 'Note added as a comment'), {
+      description: as === 'comment' ? (tr ? 'GitHub kendi pull request’inde değişiklik istemene izin vermiyor.' : 'GitHub doesn’t let you request changes on your own pull request.') : undefined,
+      action: canDelegate ? { label: tr ? 'Ajana düzelttir' : 'Fix with an agent', onClick: () => fixPull(pull) } : undefined,
+    });
+  }, [canDelegate, cwd, fixPull, repository, returnKey, tr]);
+  const readPull = useCallback((pull: RepositoryPull, file?: string) => setReading({ pull, file }), []);
+  const fixRun = useCallback((run: WorkflowRun, job?: WorkflowJob) => {
+    if (repository) delegate({ kind: 'workflow', repository, runId: run.id, attempt: run.attempt, jobId: job?.id }, 'CI #' + run.number, run.name + (job ? ' · ' + job.name : ''));
+  }, [delegate, repository]);
+  const linear = useLinear(refresh, tr);
+  const { current } = activity ?? {};
+  const base = activity?.base ?? 'main';
+  const canCreate = !!onCreatePull && !!repository && !!current && !!activity?.base && current !== base && !pulls.some((pull) => pull.branch === current);
+
+  // A branch has one colour in all of the lists.
+  const colorsFor = useColors();
+  const colorOf = useMemo(() => {
+    const keys = pullKeys(pulls, base);
+    const colors = colorsFor(keys.slice(0, LANE_COLORS.length));
+    return (pull: RepositoryPull, i: number) => colors.get(keys[pulls.indexOf(pull)]) ?? LANE_COLORS[i % LANE_COLORS.length];
+  }, [base, colorsFor, pulls]);
+
+  // The worktrees belong to the project, also while a chat works in one of them.
+  const project = projectOf(cwd);
+  const { trees, again: readTrees } = useWorktrees({ cwd: project, tr, subchats, isBusy: worktrees.isBusy, unread: worktrees.unread, refresh: refresh + worktrees.revision });
+  const treeColor = useCallback((tree: Worktree) => colorsFor((trees ?? []).map(({ branch }) => branch)).get(tree.branch) ?? LANE_COLORS[0], [colorsFor, trees]);
+  const readTree = readingTree && trees?.find((tree) => tree.path === readingTree.path);
+  const leaveTree = useCallback(() => setReadingTree(null), []);
+  // Said to be seen when they are left, so what is new stays marked while it is looked at.
+  const seen = useRef(worktrees.onSeen);
+  seen.current = worktrees.onSeen;
+  useEffect(() => (tab === 'worktrees' ? () => seen.current() : undefined), [tab]);
+  useEffect(() => {
+    if (!target) return;
+    setReading(null);
+    setReadingTree(null);
+    setTab(target.section);
+    if (target.worktree) setOpenTree(target.worktree);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- each wish once
+  }, [target?.at]);
+
+  // Escape leaves the page once no card, question or menu is open; those take the key before it gets here.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[data-row-menu], [role="dialog"], [role="listbox"]') && !(event.target as Element).closest?.('input, textarea')) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const deck = useRef<HTMLDivElement>(null);
+  const past = useScrolledPast(deck, !reading && !readTree && !!cwd);
+  const show = useCallback((section: Section) => {
+    setReading(null);
+    setReadingTree(null);
+    setTab(section);
+    // From the header the pictures stay out of sight, and the list starts at its top.
+    const el = scroller.current;
+    if (el && deck.current && el.scrollTop > deck.current.offsetHeight) el.scrollTop = deck.current.offsetHeight;
+  }, []);
+
+  const runs = snapshot?.workflows.items ?? [];
+  const issues = useMemo(() => [...(snapshot?.issues.items ?? [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [snapshot]);
+  const problemOf = (section: Exclude<Section, 'linear' | 'worktrees'>) => error || (snapshot?.[section].error ? subchatError(snapshot[section].error!, tr) : '');
+
+  const tiles = useMemo((): Tile[] => {
+    const asking = tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…';
+    const unread = elsewhere ? (tr ? 'GitHub’a bağlı değil' : 'Not on GitHub') : tr ? 'Okunamadı' : 'Couldn’t be read';
+    const wait = (section: Exclude<Section, 'linear' | 'worktrees'>) => (error || snapshot?.[section].error ? unread : !snapshot ? asking : '');
+    const failing = pulls.filter((pull) => pull.sha && checks[pull.sha]?.failed).length;
+    const checking = pulls.filter((pull) => { const state = pull.sha ? checks[pull.sha] : undefined; return !!state && state.done < state.total; }).length;
+    const busy = runs.filter((run) => !run.conclusion).length;
+    const over = runs.filter((run) => ['passed', 'failed'].includes(runState(run.status, run.conclusion)));
+    const passed = over.length ? Math.round((over.filter((run) => run.conclusion === 'success').length / over.length) * 100) : null;
+    const last = over[0] && runState(over[0].status, over[0].conclusion);
+    const started = linear.issues?.filter((issue) => issue.stateType === 'started').length ?? 0;
+    const atWork = trees?.filter((tree) => tree.running).length ?? 0;
+    const fresh = trees?.filter((tree) => tree.fresh && !tree.running).length ?? 0;
+    const changed = trees?.filter((tree) => tree.commits || tree.changes.length).length ?? 0;
+    return [
+      {
+        id: 'pulls', count: snapshot && !wait('pulls') ? String(pulls.length) : undefined, countLabel: tr ? `${pulls.length} açık` : `${pulls.length} open`,
+        note: wait('pulls') || (failing ? (tr ? `${failing} tanesinde kontrol düştü` : `${failing} with failing checks`) : checking ? (tr ? `${checking} tanesinde kontroller sürüyor` : `${checking} still being checked`)
+          : pulls.length ? (tr ? 'Hepsi incelenmeyi bekliyor' : 'All waiting for review') : (tr ? 'Bekleyen yok' : 'Nothing waiting')),
+        tone: failing ? 'bad' : checking ? 'busy' : undefined,
+      },
+      {
+        id: 'worktrees', count: trees ? String(trees.length) : undefined, countLabel: trees ? String(trees.length) : undefined,
+        note: !trees ? (tr ? 'Okunuyor…' : 'Reading…') : atWork ? (tr ? `${atWork} tanesinde ajan çalışıyor` : `Agents at work in ${atWork}`) : fresh ? (tr ? `${fresh} yeni sonuç var` : `${fresh} new ${fresh === 1 ? 'result' : 'results'}`)
+          : changed ? (tr ? `${changed} tanesi birleşmeyi bekliyor` : `${changed} waiting to be merged`) : trees.length ? (tr ? 'Hiçbirinde değişiklik yok' : 'No changes in any') : (tr ? 'Ayrı kopya yok' : 'No separate copies'),
+        tone: atWork ? 'busy' : undefined,
+      },
+      {
+        id: 'workflows', count: passed === null ? undefined : tr ? `%${passed}` : `${passed}%`, countLabel: passed === null ? undefined : tr ? `yüzde ${passed} geçti` : `${passed} percent passed`,
+        note: wait('workflows') || (busy ? (tr ? `${busy} tanesi çalışıyor` : `${busy} running now`) : last ? (last === 'failed' ? (tr ? 'Son çalıştırma başarısız' : 'The last run failed') : (tr ? 'Son çalıştırma geçti' : 'The last run passed')) : (tr ? 'Henüz çalıştırma yok' : 'No runs yet')),
+        tone: busy ? 'busy' : last === 'failed' ? 'bad' : undefined,
+      },
+      {
+        id: 'issues', count: snapshot && !wait('issues') ? String(issues.length) : undefined, countLabel: tr ? `${issues.length} açık` : `${issues.length} open`,
+        note: wait('issues') || (issues.length ? (tr ? `En yenisi ${since(issues[0].createdAt, tr)}` : `Newest ${since(issues[0].createdAt, tr)}`) : (tr ? 'Açık issue yok' : 'None open')),
+      },
+      {
+        id: 'linear', count: linear.issues ? String(linear.issues.length) : undefined, countLabel: linear.issues ? (tr ? `${linear.issues.length} iş` : `${linear.issues.length} issues`) : undefined,
+        note: linear.error && linear.status?.connected ? (tr ? 'Okunamadı' : 'Couldn’t be read') : !linear.status?.connected ? (linear.status ? (tr ? 'Bağlamak için tıkla' : 'Click to connect') : '')
+          : !linear.issues ? (tr ? 'Linear’a soruluyor…' : 'Asking Linear…') : started ? (tr ? `${started} tanesi sürüyor` : `${started} in progress`) : linear.issues.length ? (tr ? 'Başlanan yok' : 'None started') : (tr ? 'Sana atanan yok' : 'None assigned'),
+      },
+    ];
+  }, [checks, elsewhere, error, issues, linear, pulls, runs, snapshot, tr, trees]);
+
+  const problem = tab === 'linear' || tab === 'worktrees' ? '' : problemOf(tab);
+  const name = (repository ?? cwd).split(/[\\/]/).pop();
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-medium">{snapshot?.repository || cwd || (tr ? 'Proje seçilmedi' : 'No project selected')}</div>
-          {snapshot?.branch && <div className="mt-1 flex items-center gap-1.5 text-xs text-fg/55"><GitBranch size={13} />{snapshot.branch}</div>}
-        </div>
-        <Button type="button" size="sm" variant="outline" disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
-          <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />{tr ? 'Yenile' : 'Refresh'}
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fg/10 pb-2">
-        <div className="flex flex-wrap gap-1" aria-label={tr ? 'Depo görünümleri' : 'Repository views'}>
-          <Button type="button" size="sm" variant={tab === 'workflows' ? 'secondary' : 'ghost'} aria-pressed={tab === 'workflows'} onClick={() => setTab('workflows')}>
-            <Workflow size={15} />CI/CD
-          </Button>
-          <Button type="button" size="sm" variant={tab === 'issues' ? 'secondary' : 'ghost'} aria-pressed={tab === 'issues'} onClick={() => setTab('issues')}>
-            <CircleDot size={15} />Issues
-          </Button>
-          <Button type="button" size="sm" variant={tab === 'pulls' ? 'secondary' : 'ghost'} aria-pressed={tab === 'pulls'} onClick={() => setTab('pulls')}>
-            <GitPullRequest size={15} />{tr ? 'PR’lar' : 'Pull requests'}
-          </Button>
-          <Button type="button" size="sm" variant={tab === 'linear' ? 'secondary' : 'ghost'} aria-pressed={tab === 'linear'} onClick={() => setTab('linear')}>
-            <ListTodo size={15} />Linear
-          </Button>
-        </div>
-        {canDelegate && <SubchatProfileSelect value={profileId} onChange={setProfileId} profiles={profiles} tr={tr} />}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-        {tab === 'linear' && <LinearPanel tr={tr} canDelegate={canDelegate} delegate={delegate} />}
-        {(tab === 'workflows' || tab === 'issues' || tab === 'pulls') && (error || section?.error) && (
-          <p role="alert" className="mb-3 flex gap-2 rounded-md border border-rose-500/20 bg-rose-500/5 p-3 text-sm text-fg">
-            <AlertCircle size={16} className="mt-0.5 shrink-0 text-rose-500" />{error || subchatError(section?.error, tr)}
-          </p>
+    // The lists cover what passes behind them in the colour of what they lie on: here the panel's own.
+    <div data-repository className="@container flex h-full min-h-0 flex-col text-[13px]" style={{ '--popover': 'var(--base-app)' } as React.CSSProperties}>
+      <header className={`${CHROME_ROW} flex flex-shrink-0 items-center justify-between gap-4 pr-3 ${lead ? '' : 'pl-5'}`} style={DRAG}>
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
+          {lead}
+          <h1 className="min-w-0 truncate font-medium text-zinc-100" title={repository ?? cwd}>{name || (tr ? 'Depo' : 'Repository')}</h1>
+          {current && <span className="hidden min-w-0 @2xl:flex"><BranchChip name={current} icon color={current === base ? undefined : colorsFor([current]).get(current)} className="!max-w-[180px]" /></span>}
+        </span>
+        <span className="flex flex-shrink-0 justify-center" style={NO_DRAG}>
+          <AnimatePresence>{past && <DeckTabs section={tab} tiles={tiles} tr={tr} onSection={show} />}</AnimatePresence>
+        </span>
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-2" style={NO_DRAG}>
+          {working > 0 && (
+            <span className="flex min-w-0 items-center gap-2 text-[12px] text-zinc-400">
+              <span className="flex gap-1" aria-hidden>
+                {LANE_COLORS.slice(0, Math.min(working, 5)).map((color) => <span key={color} className="size-1.5 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: color }} />)}
+              </span>
+              <span className="truncate">{tr ? `${working} ajan çalışıyor` : `${working} ${working === 1 ? 'agent' : 'agents'} working`}</span>
+            </span>
+          )}
+          {canDelegate && !!profiles.length && <SubchatProfileSelect value={profileId} onChange={setProfileId} profiles={profiles} tr={tr} />}
+          <ToolIconButton label={tr ? 'Yenile' : 'Refresh'} disabled={loading || !cwd} onClick={() => setRefresh((count) => count + 1)}>
+            <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />
+          </ToolIconButton>
+          <PanelCloseButton label={tr ? 'Depoyu kapat' : 'Close repository'} run={onClose} />
+        </span>
+      </header>
+      {!cwd ? <ToolEmpty icon={<FolderGit2 />} title={tr ? 'Proje seçilmedi' : 'No project selected'} hint={tr ? 'Kenar çubuğundan bir proje seçince deposu burada açılır.' : 'Pick a project in the sidebar to see its repository here.'} />
+        : reading && repository ? (
+          <PullRequestReview pull={reading.pull} file={reading.file} state={details[reading.pull.number]} checks={reading.pull.sha ? checks[reading.pull.sha] : undefined} tr={tr}
+            canDelegate={canDelegate} onRetry={retryDetail} onMerge={merge} onMerged={afterMerge} onFix={fixPull} onOpen={openUrl} onBack={back} />
+        ) : readTree ? (
+          <WorktreeReview key={readTree.path} tree={readTree} cwd={project} file={readingTree.file} color={treeColor(readTree)} tr={tr} onBack={leaveTree} />
+        ) : (
+          <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-12 pt-2 [scrollbar-gutter:stable]">
+            <div className="mx-auto max-w-[1080px]">
+              <div ref={deck}>
+                <RepositoryDeck section={tab} tiles={tiles} pulls={pulls} trees={trees ?? []} checks={checks} runs={runs} issues={issues} linear={linear} colorOf={colorOf} treeColor={treeColor} tr={tr} onSection={show}
+                  onTree={(tree) => { show('worktrees'); setOpenTree(tree.path); }}
+                  onPull={(pull) => { show('pulls'); showPull(pull); }}
+                  onRun={(run) => { show('workflows'); setOpenRun(run.id); }}
+                  onIssue={(issue) => { show('issues'); setOpenIssue(issue.number); }} />
+              </div>
+              <section key={tab} aria-label={sectionName(tab, tr)}>
+                {tab === 'worktrees' ? (
+                  <WorktreeTimeline trees={trees} cwd={project} base={trees?.find((tree) => tree.into)?.into ?? (cwd === project ? current : undefined) ?? base} open={openTree} colorsFor={colorsFor} tr={tr} canCreate={canDelegate && !!activity}
+                    onOpenTree={setOpenTree} onRead={(tree, file) => setReadingTree({ path: tree.path, file })} onTerminal={worktrees.onTerminal} onOpenChat={worktrees.onOpenChat}
+                    isBusy={worktrees.isBusy}
+                    onGone={(path, merged) => { worktrees.onRemoved(path); window.setTimeout(worktrees.onChanged, merged ? 1150 : 0); }}
+                    onApplied={worktrees.onChanged} onMade={(path) => { readTrees(); worktrees.onChanged(); setOpenTree(path); }} />
+                ) : tab === 'linear' ? (
+                  <LinearTimeline linear={linear} open={openLinear} tr={tr} canDelegate={canDelegate} onOpenIssue={setOpenLinear} onOpen={openUrl}
+                    onDelegate={(issue) => delegate({ kind: 'linear', identifier: issue.identifier }, issue.identifier, issue.title)} />
+                ) : tab === 'pulls' && shownActivity ? (
+                  <PullRequestTimeline activity={shownActivity} pulls={pulls} checks={checks} repository={repository} colorsFor={colorsFor} tr={tr} canDelegate={canDelegate}
+                    problem={problem || (!snapshot ? (tr ? 'GitHub’a soruluyor…' : 'Asking GitHub…') : undefined)}
+                    open={openPull} states={details} sentBack={isReturned} onOpenPull={showPull} onNear={readDetail} onRetry={retryDetail}
+                    onMerge={merge} onMerged={afterMerge} onSendBack={sendBack} onRead={readPull} onFix={fixPull} onOpen={openUrl} onCreate={canCreate ? onCreatePull : undefined} />
+                ) : elsewhere ? (
+                  <RailEmpty title={tr ? 'Bu proje GitHub’a bağlı değil' : 'This project isn’t on GitHub'} hint={tr ? 'Projeye bir GitHub uzak deposu eklediğinde burası dolar.' : 'Add a GitHub remote to the project and this fills up.'} />
+                ) : problem ? (
+                  <div className="pt-4"><ToolError action={<ToolButton variant="ghost" onClick={() => setRefresh((count) => count + 1)}>{tr ? 'Yeniden dene' : 'Retry'}</ToolButton>}>{problem}</ToolError></div>
+                ) : !snapshot ? <RowsWaiting label={tr ? 'Depo durumu yükleniyor' : 'Loading the repository'} />
+                  : tab === 'workflows' ? (
+                    <RunTimeline runs={runs} base={base} cwd={cwd} repository={snapshot.repository} open={openRun} colorsFor={colorsFor} tr={tr} canDelegate={canDelegate} onOpenRun={setOpenRun} onFix={fixRun} onOpen={openUrl} />
+                  ) : tab === 'issues' ? (
+                    <IssueTimeline issues={issues} open={openIssue} tr={tr} canDelegate={canDelegate} onOpenIssue={setOpenIssue} onOpen={openUrl}
+                      onDelegate={(issue) => delegate({ kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title)} />
+                  ) : null}
+              </section>
+            </div>
+          </div>
         )}
-        {(tab === 'workflows' || tab === 'issues' || tab === 'pulls') && !snapshot && loading && <p role="status" className="text-sm text-fg/60">{tr ? 'Depo durumu yükleniyor…' : 'Loading repository status…'}</p>}
-        {snapshot && section && !section.error && !section.items.length && (
-          <p className="text-sm text-fg/60">{tab === 'workflows' ? (tr ? 'GitHub Actions çalıştırması bulunamadı.' : 'No GitHub Actions runs found.')
-            : tab === 'pulls' ? (tr ? 'Açık pull request yok.' : 'No open pull requests.')
-              : (tr ? 'Açık Issue bulunamadı.' : 'No open issues found.')}</p>
-        )}
-        {snapshot && tab === 'pulls' && (
-          <ul className="space-y-2">
-            {(snapshot.pulls?.items ?? []).map((pull) => (
-              <li key={pull.number} className="flex flex-wrap items-center gap-2 rounded-lg border border-fg/10 bg-base-inset p-2 pl-3">
-                <div className="min-w-40 flex-1">
-                  <p className="break-words text-sm font-medium"><span className="text-fg/50">#{pull.number}</span> {pull.title}</p>
-                  <p className="truncate font-mono text-[11px] text-fg/55">
-                    {pull.branch}{pull.draft ? (tr ? ' · taslak' : ' · draft') : ''} · {new Date(pull.updatedAt).toLocaleString()}
-                  </p>
-                </div>
-                {canDelegate && <Button type="button" size="sm" variant="outline" title={tr ? 'Review yorumlarını ve düşen kontrolleri ajana gönder' : 'Send review comments and failing checks to an agent'}
-                  onClick={() => delegate({ kind: 'pull', repository: snapshot.repository, number: pull.number }, 'PR #' + pull.number, pull.title)}>
-                  {tr ? 'Yorumları düzelt' : 'Fix feedback'}
-                </Button>}
-                <GitHubLink url={pull.url} tr={tr} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {snapshot && tab === 'workflows' && (
-          <ul className="space-y-2">
-            {snapshot.workflows.items.map((run) => <WorkflowRow key={run.id + ':' + run.attempt} run={run} cwd={cwd}
-              repository={snapshot.repository} canDelegate={canDelegate} tr={tr} delegate={delegate} />)}
-          </ul>
-        )}
-        {snapshot && tab === 'issues' && (
-          <ul className="space-y-2">
-            {snapshot.issues.items.map((issue) => (
-              <li key={issue.number} className="flex flex-wrap items-center gap-2 rounded-lg border border-fg/10 bg-base-inset p-2 pl-3">
-                <div className="min-w-40 flex-1">
-                  <p className="break-words text-sm font-medium"><span className="text-fg/50">#{issue.number}</span> {issue.title}</p>
-                  <p className="text-[11px] text-fg/55">{new Date(issue.updatedAt).toLocaleString()}</p>
-                </div>
-                {canDelegate && <Button type="button" size="sm" variant="outline" onClick={() => delegate(
-                  { kind: 'issue', repository: snapshot.repository, number: issue.number }, '#' + issue.number, issue.title,
-                )}>{tr ? 'Ajana devret' : 'Delegate'}</Button>}
-                <GitHubLink url={issue.url} tr={tr} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </div>
   );
 }

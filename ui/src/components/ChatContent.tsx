@@ -5,7 +5,7 @@ import {
   chatFilePath, chatReferenceAgent, splitChatReferences, type ChatReferenceKind,
 } from '../../../src/types/chatReferences.js';
 import type { ChatAttachment } from '../../../src/types/parallelSession.js';
-import { Markdown } from '../zeron/Markdown.js';
+import { INLINE_CODE, Markdown } from '../zeron/Markdown.js';
 import { AgentLogo } from './AgentLogo.js';
 import { ChatFileBadges, ChatImageGrid } from './ChatImages.js';
 import { ChatLinks } from './ChatLinks.js';
@@ -30,17 +30,18 @@ export const ChatText = memo(function ChatText({ text, markdown = false }: { tex
   const renderReference = (kind: ChatReferenceKind, value: string, content: ReactNode) => {
     const agent = kind === 'agent' ? chatReferenceAgent(value) : undefined;
     const path = kind === 'file' ? chatFilePath(value.replace(/^@/, '')) : null;
-    const style = 'inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-fg/[0.07] px-1.5 align-baseline font-mono text-xs';
+    // Inline rather than a flex box, so it sits on the line like a word and long paths can wrap.
+    const icon = 'inline-block shrink-0 align-[-0.12em] mr-[0.3em]';
     const body = <>
-      {kind === 'file' ? <FileCode size={12} className="shrink-0" aria-hidden />
-        : kind === 'command' ? <Terminal size={12} className="shrink-0" aria-hidden />
-        : agent && <AgentLogo id={agent} name={agent} size={13} />}
-      <span className="min-w-0 break-all">{content}</span>
+      {kind === 'file' ? <FileCode size="0.95em" className={`${icon} text-zinc-500`} aria-hidden />
+        : kind === 'command' ? <Terminal size="0.95em" className={`${icon} text-zinc-500`} aria-hidden />
+        : agent && <span className={icon}><AgentLogo id={agent} name={agent} size={13} /></span>}
+      {content}
     </>;
-    if (!path || !scope) return <span className={style} title={value}>{body}</span>;
+    if (!path || !scope) return <span className={INLINE_CODE} title={value}>{body}</span>;
     return (
       <button type="button" title={value} aria-label={(scope.isTr ? 'Dosyayı aç' : 'Open file') + ' · ' + value}
-        className={style + ' border-sky-400/25 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20 focus-visible:outline focus-visible:outline-sky-300'}
+        className={INLINE_CODE + ' inline text-left cursor-pointer transition-colors hover:bg-fg/[0.13] hover:text-zinc-50 focus-visible:outline focus-visible:outline-fg/40'}
         onClick={() => void scope.open(path).catch((error: unknown) =>
           toast.error(String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']+': Error: /, '')))}>
         {body}

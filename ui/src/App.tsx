@@ -8,45 +8,43 @@
  *
  * Architecture & Render Hierarchy:
  *   App
- *   ├── Main Layout Container (flex-1 flex)
- *   │   ├── Collapsible Left Sidebar              [ui/src/components/Sidebar.tsx]
- *   │   │   └── SidebarChromeRow (traffic lights, hide button) [ui/src/components/WindowChrome.tsx]
- *   │   ├── Center Workspace Area
- *   │   │   ├── SettingsView (Lazy Modal Overlay) [ui/src/components/SettingsView.tsx]
- *   │   │   ├── SquadBar (Banner when active)     [ui/src/components/SquadBar.tsx]
- *   │   │   ├── Terminal Workspace Mode (!chatModeOpen)
- *   │   │   │   ├── PaneToolbar (+ ChromeTools)   [ui/src/components/PaneToolbar.tsx]
- *   │   │   │   └── PaneGrid                      [ui/src/components/PaneGrid.tsx]
- *   │   │   │       └── DockSlot                  [ui/src/components/DockSlot.tsx]
- *   │   │   │           └── BottomCommandDock     [ui/src/components/BottomCommandDock.tsx]
- *   │   │   └── Unified AI Chat Mode (chatModeOpen)
- *   │   │       └── ClaudeChatView                [ui/src/components/ClaudeChatView.tsx]
- *   │   │   └── ReviewView (full-width changes review over the terminals) [ui/src/components/ReviewView.tsx]
+ *   ├── One screen: the sidebar, then the chat and the terminal side by side, or either alone
+ *   │   ├── ClaudeChatView (the sidebar, always; the chat panel while it is open) [ui/src/components/ClaudeChatView.tsx]
+ *   │   │   └── SidebarChromeRow (traffic lights, hide button, back and forward) [ui/src/components/WindowChrome.tsx]
+ *   │   └── Terminal panel
+ *   │       ├── SettingsView (Lazy Modal Overlay) [ui/src/components/SettingsView.tsx]
+ *   │       ├── AgentsView (page over both panels) [ui/src/components/AgentsView.tsx]
+ *   │       ├── SquadBar (Banner when active)     [ui/src/components/SquadBar.tsx]
+ *   │       ├── PaneToolbar (TerminalTabStrip, ChromeTools) [ui/src/components/PaneToolbar.tsx]
+ *   │       ├── PaneGrid                          [ui/src/components/PaneGrid.tsx]
+ *   │       │   └── DockSlot                      [ui/src/components/DockSlot.tsx]
+ *   │       │       └── BottomCommandDock         [ui/src/components/BottomCommandDock.tsx]
+ *   │       ├── ReviewView (changes review over the terminals) [ui/src/components/ReviewView.tsx]
+ *   │       └── PhonesView (iOS and Android phones over the terminals) [ui/src/components/PhonesView.tsx]
  *   └── Modals & Drawers Registry (Eager + Lazy)
  *
  * Persisted Keys (localStorage):
- *   - 'vulgr.sessions': Serialized SavedSessions ({ tabs, activeTabId, groups }). Tabs with id prefix 'tab-squad-' are excluded; commands and scrollback reset.
+ *   - 'vulgr.sessions': Serialized SavedSessions ({ tabs, activeTabId }). Tabs with id prefix 'tab-squad-' are excluded; commands and scrollback reset.
  *   - 'vulgr.sidebarOpen': Boolean toggle state for the left navigation sidebar.
  *   - 'vulgr.primaryModel': Selected model identifier for primary operations.
  *   - 'vulgr.reviewerModel': Selected model identifier for verification/review tasks.
  *   - 'vulgr.verifyCmd': User-specified automated verification command.
- *   - 'vulgr.terminalBeside': Whether the terminal stays open beside the chat.
+ *   - 'vulgr.chatOpen': Whether the chat panel is open.
+ *   - 'vulgr.terminalBeside': Whether the terminal panel is open beside the chat.
  *   - 'vulgr.chatShare': The chat's share of the width when the terminal is beside it (0.25–0.8).
  *
- * Workspace Tabs & Groups:
- *   - tabs: WorkspaceTab[] - Contains terminal session instances, grid layout configuration ('single' | 'split-vertical' | 'split-horizontal' | 'quad'), split ratios, and group associations.
- *   - groups: TerminalGroup[] - Folders/categories partitioning terminal tabs with customizable paths and colors.
+ * Workspace Tabs:
+ *   - tabs: WorkspaceTab[] - Contains terminal session instances, grid layout configuration ('single' | 'split-vertical' | 'split-horizontal' | 'quad') and split ratios.
  *   - activeTabId: string - Identifies the currently active workspace tab in PaneGrid.
  *
- * Chat and Terminal (no view switch; each header has a button for the other):
- *   - chatModeOpen === false: the terminal canvas (PaneToolbar and PaneGrid) fills the window.
- *   - chatModeOpen && !terminalBeside: ClaudeChatView fills the window.
- *   - chatModeOpen && terminalBeside: side by side, the chat on the left; the line between them drags.
+ * Chat and Terminal: two panels of one screen, no separate views.
+ *   - Opening one puts it beside the other: the chat on the left, the line between them drags.
+ *   - While both are open each can be closed (X in its header); the other then takes the whole
+ *     width. What runs in a closed panel keeps running. The last panel can't be closed.
  *
  * Lazy Modal Registry (loaded on first access via useOpenedOnce and kept mounted):
  *   - SettingsView         -> ui/src/components/SettingsView.tsx
  *   - TokenOptimizerHUD    -> ui/src/components/TokenOptimizerHUD.tsx
- *   - SandboxDrawer        -> ui/src/components/SandboxDrawer.tsx
  *   - AgentMeshModal       -> ui/src/components/AgentMeshModal.tsx
  *   - OrchestraModal       -> ui/src/components/OrchestraModal.tsx
  *   - LiveSquadModal       -> ui/src/components/LiveSquadModal.tsx
@@ -55,7 +53,6 @@
  *   - ExportReportModal    -> ui/src/components/ExportReportModal.tsx
  *   - PullRequestModal     -> ui/src/components/PullRequestModal.tsx
  *   - RunHistoryModal      -> ui/src/components/RunHistoryModal.tsx
- *   - PackageManagerModal  -> ui/src/components/PackageManagerModal.tsx
  *   - PracticePanel        -> ui/src/components/PracticePanel.tsx (docked at the right; mounted only while open)
  * Non-lazy Modals:
  *   - AgentSetupModal      -> ui/src/components/AgentSetupModal.tsx
@@ -69,12 +66,17 @@
  *   - Environment: getCwd, getRecentProjects, openExternal, showItemInFolder
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { toast } from 'sonner';
 import { OpenBesideMenu } from './components/OpenBesideMenu.js';
 import { TerminalTabStrip } from './components/TerminalTabStrip.js';
-import { insertBeside, leaf, movePane, removeLeaf, treeOf, type DropZone } from './paneTree.js';
-import { ChatGlyph, ChromeLead, ChromeTools, DRAG, iconBtn, NO_DRAG, SidebarChromeRow } from './components/WindowChrome.js';
+import { leaf, movePane, treeOf, withoutPane, withPanes, type DropZone, type Side } from './paneTree.js';
+import { ChatGlyph, ChromeLead, ChromeTools, DRAG, iconBtn, NO_DRAG } from './components/WindowChrome.js';
+import { ipcErrorText } from './utils/ipcError.js';
+import { Workflow } from 'lucide-react';
+import { createWorktree } from './utils/createWorktree.js';
+import { useTrail } from './hooks/useTrail.js';
+import { isInside, projectOf } from './utils/worktree.js';
 import { PaneGrid } from './components/PaneGrid.js';
 import { PaneToolbar } from './components/PaneToolbar.js';
 import { DockSlot } from './components/DockSlot.js';
@@ -84,14 +86,15 @@ import { ReviewView } from './components/ReviewView.js';
 import { WhatsNewSheet } from './components/WhatsNewSheet.js';
 import { hasUnseenNotes, markNotesSeen, OPEN_WHATS_NEW_EVENT, type WhatsNewAction } from './whatsNew.js';
 import { ClaudeChatView } from './components/ClaudeChatView.js';
+import { BotCustomizeDialog, untouchedBot, useBots } from './components/BotChat.js';
+import { BOT_FACES, DEFAULT_PROFILE } from '../../src/engine/bot.js';
+import { ApprovalsDialog, useApprovals } from './components/ApprovalsDialog.js';
 import type { ChatAgentStatus } from './components/PracticePanel.js';
-import { BotCustomizeDialog, botRunning, botWaiting, untouchedBot, useBots } from './components/BotChat.js';
-import { BOT_CHARACTERS, BOT_COLORS, DEFAULT_PROFILE } from '../../src/engine/bot.js';
-import { AutomationHub, useAutomationActivity, type HubSection } from './components/AutomationHub.js';
 import { SubchatWorkspace } from './components/SubchatWorkspace.js';
+import type { RepositoryTarget } from './components/RepositoryPanel.js';
 import type { SubchatEvent, SubchatProfile } from '../../src/types/subchat.js';
-import { Sidebar } from './components/Sidebar.js';
 import { SIDEBAR_WIDTH } from './components/SidebarParts.js';
+import { RAIL_WIDTH } from './components/BotRail.js';
 import { AgentsView } from './components/AgentsView.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { SquadBar } from './components/SquadBar.js';
@@ -118,7 +121,6 @@ import type {
   SessionReportData,
   ReportCommandBlock,
   ContextTelemetry,
-  TerminalGroup,
   WorkEntry,
   PastProjectConversation,
   MemoryData,
@@ -126,6 +128,7 @@ import type {
 } from './types/warp.js';
 // Loaded on first open; the editor is a large chunk.
 const FilesView = React.lazy(() => import('./components/FilesView.js').then((m) => ({ default: m.FilesView })));
+const PhonesView = React.lazy(() => import('./components/PhonesView.js').then((m) => ({ default: m.PhonesView })));
 
 declare global {
   interface Window {
@@ -137,7 +140,6 @@ declare global {
 // and then stay mounted (a running Agent Swarm keeps listening while its dialog is closed).
 const SettingsView = lazy(() => import('./components/SettingsView.js').then((m) => ({ default: m.SettingsView })));
 const TokenOptimizerHUD = lazy(() => import('./components/TokenOptimizerHUD.js').then((m) => ({ default: m.TokenOptimizerHUD })));
-const SandboxDrawer = lazy(() => import('./components/SandboxDrawer.js').then((m) => ({ default: m.SandboxDrawer })));
 const AgentMeshModal = lazy(() => import('./components/AgentMeshModal.js').then((m) => ({ default: m.AgentMeshModal })));
 const OrchestraModal = lazy(() => import('./components/OrchestraModal.js').then((m) => ({ default: m.OrchestraModal })));
 const LiveSquadModal = lazy(() => import('./components/LiveSquadModal.js').then((m) => ({ default: m.LiveSquadModal })));
@@ -146,7 +148,6 @@ const GuideModal = lazy(() => import('./components/GuideModal.js').then((m) => (
 const ExportReportModal = lazy(() => import('./components/ExportReportModal.js').then((m) => ({ default: m.ExportReportModal })));
 const PullRequestModal = lazy(() => import('./components/PullRequestModal.js').then((m) => ({ default: m.PullRequestModal })));
 const RunHistoryModal = lazy(() => import('./components/RunHistoryModal.js').then((m) => ({ default: m.RunHistoryModal })));
-const PackageManagerModal = lazy(() => import('./components/PackageManagerModal.js').then((m) => ({ default: m.PackageManagerModal })));
 const PracticePanel = lazy(() => import('./components/PracticePanel.js').then((m) => ({ default: m.PracticePanel })));
 
 /** Practice takes this much of the window's right side; everything else moves over for it. */
@@ -183,15 +184,14 @@ const JOINED_SESSION_KEY = 'vulgr.joinedSession';
 interface SavedSessions {
   tabs: WorkspaceTab[];
   activeTabId: string;
-  groups?: TerminalGroup[];
 }
 
 /**
- * Terminals (and their sidebar groups) saved from the last run. Each pane comes
+ * Terminals saved from the last run. Each pane comes
  * back as a fresh shell (scrollback isn't kept); duo-agent tabs are not saved
  * since their loop can't resume.
  */
-const loadSavedSessions = (): Required<SavedSessions> | null => {
+const loadSavedSessions = (): SavedSessions | null => {
   const saved = loadPersisted<SavedSessions | null>(SESSIONS_KEY, null);
   if (!saved?.tabs?.length) return null;
   const tabs = saved.tabs.map((tab) => ({
@@ -199,21 +199,22 @@ const loadSavedSessions = (): Required<SavedSessions> | null => {
     sessions: tab.sessions.map((s) => ({ ...s, command: '' })),
   }));
   const activeTabId = tabs.some((tab) => tab.id === saved.activeTabId) ? saved.activeTabId : tabs[0].id;
-  return { tabs, activeTabId, groups: saved.groups ?? [] };
+  return { tabs, activeTabId };
 };
 
-const saveSessions = (tabs: WorkspaceTab[], activeTabId: string, groups: TerminalGroup[]) => {
+const saveSessions = (tabs: WorkspaceTab[], activeTabId: string) => {
   const kept = tabs.filter((tab) => !tab.id.startsWith('tab-squad-'));
   try {
-    if (kept.length || groups.length) {
-      const data: SavedSessions = { tabs: kept, activeTabId, groups };
+    if (kept.length) {
+      const data: SavedSessions = { tabs: kept, activeTabId };
       localStorage.setItem(SESSIONS_KEY, JSON.stringify(data));
     } else localStorage.removeItem(SESSIONS_KEY);
   } catch {}
 };
 
 
-const TERMINAL_BESIDE_KEY = 'vulgr.terminalBeside';
+const CHAT_OPEN_KEY = 'vulgr.chatOpen';
+const TERMINAL_OPEN_KEY = 'vulgr.terminalBeside';
 const CHAT_SHARE_KEY = 'vulgr.chatShare';
 const MIN_CHAT_SHARE = 0.25;
 const MAX_CHAT_SHARE = 0.8;
@@ -225,8 +226,11 @@ export const App: React.FC = () => {
   const collab = useCollab();
   const [teamOpen, setTeamOpen] = useState(false);
   const [repositoryOpen, setRepositoryOpen] = useState(false);
-  const [automationOpen, setAutomationOpen] = useState(false);
-  const [hubSection, setHubSection] = useState<HubSection>('inbox');
+  /** The part of the Repository page that was asked for; none shows it as it opens. */
+  const [repositoryTarget, setRepositoryTarget] = useState<RepositoryTarget>();
+  const [repositoryHost, setRepositoryHost] = useState<HTMLElement | null>(null);
+  const closeRepository = useCallback(() => setRepositoryOpen(false), []);
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [subchatProfiles, setSubchatProfiles] = useState<SubchatProfile[]>([]);
   const canRunSubchats = !collab.sessionId || collab.role === 'host';
   // A viewer stays in the AI chat, read-only: no terminals and no agent controls.
@@ -255,21 +259,17 @@ export const App: React.FC = () => {
   ]);
 
   const [activeTabId, setActiveTabId] = useState(() => savedSessions?.activeTabId ?? 'tab-1');
-  const [groups, setGroups] = useState<TerminalGroup[]>(() => savedSessions?.groups ?? []);
   const [doctor, setDoctor] = useState<DoctorStatus | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
-  // The full-width changes review; not remembered, since it covers the terminals.
-  const [reviewOpen, setReviewOpen] = useState(false);
-  // The file editor over the terminals; filesPath is the file to open first.
-  const [filesOpen, setFilesOpen] = useState(false);
+  // What covers the terminals, one at a time: the changes review, the file editor (filesPath is
+  // the file to open first) or the phones. Not remembered, since the terminals are under it.
+  const [cover, setCover] = useState<'review' | 'files' | 'phones' | null>(null);
+  const toggleCover = (which: 'review' | 'files' | 'phones') => setCover((now) => (now === which ? null : which));
+  const reviewOpen = cover === 'review';
   // Release notes open once after an update; a fresh install meets the welcome flow instead.
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => !shouldShowOnboarding() && hasUnseenNotes(__APP_VERSION__));
-  const [whatsNewUnseen, setWhatsNewUnseen] = useState(() => hasUnseenNotes(__APP_VERSION__));
   useEffect(() => {
-    if (shouldShowOnboarding()) {
-      markNotesSeen(__APP_VERSION__);
-      setWhatsNewUnseen(false);
-    }
+    if (shouldShowOnboarding()) markNotesSeen(__APP_VERSION__);
   }, []);
   useEffect(() => {
     const open = () => setWhatsNewOpen(true);
@@ -279,7 +279,6 @@ export const App: React.FC = () => {
   const closeWhatsNew = () => {
     setWhatsNewOpen(false);
     markNotesSeen(__APP_VERSION__);
-    setWhatsNewUnseen(false);
   };
   const [filesPath, setFilesPath] = useState<string | null>(null);
   const [gitDiff, setGitDiff] = useState('');
@@ -287,7 +286,8 @@ export const App: React.FC = () => {
   const [gitBranch, setGitBranch] = useState<string | null>(null);
   const [cwd, setCwd] = useState('');
   const [chatFolder, setChatFolder] = useState('');
-  const chatCwd = collab.joined ? '' : collab.workCwd ?? (chatFolder || cwd);
+  // The app's folder follows the terminal, into a worktree too; a new chat starts in the project itself.
+  const chatCwd = collab.joined ? '' : collab.workCwd ?? (chatFolder || projectOf(cwd));
   // Read by callbacks that outlive a render (e.g. the squad loop), so they see the current project.
   const cwdRef = useRef(cwd);
   cwdRef.current = cwd;
@@ -296,12 +296,10 @@ export const App: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => loadPersisted('vulgr.sidebarOpen', true));
   // Fixed width: the sidebar opens and closes, but doesn't resize or slide out on hover.
-  const sidebarWidth = SIDEBAR_WIDTH;
   const [meshModalOpen, setMeshModalOpen] = useState(false);
   const [orchestraOpen, setOrchestraOpen] = useState(false);
   const [squadModalOpen, setSquadModalOpen] = useState(false);
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
-  const [sandboxDrawerOpen, setSandboxDrawerOpen] = useState(false);
   const [sandboxList, setSandboxList] = useState<{ cwd: string; items: SandboxSession[] }>({ cwd: '', items: [] });
   const [unreadSandboxes, setUnreadSandboxes] = useState<string[]>([]);
   const [sandboxRevision, setSandboxRevision] = useState(0);
@@ -312,7 +310,6 @@ export const App: React.FC = () => {
   const [onboardingOpen, setOnboardingOpen] = useState(shouldShowOnboarding);
   const [guideOpen, setGuideOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [packageManagerOpen, setPackageManagerOpen] = useState(false);
   const [practiceOpen, setPracticeOpen] = useState(false);
   const [chatActivity, setChatActivity] = useState<ChatAgentStatus>({ running: false, waiting: false, failed: false });
   const [prOpen, setPrOpen] = useState(false);
@@ -321,20 +318,26 @@ export const App: React.FC = () => {
   const [squadChangesBefore, setSquadChangesBefore] = useState<string[]>([]);
   const closeGuide = () => setGuideOpen(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [chatModeOpen, setChatModeOpen] = useState(false);
-  const chatModeOpenRef = useRef(chatModeOpen);
-  chatModeOpenRef.current = chatModeOpen;
-  // The terminal can stay open beside the chat; the chat's share of the width is the user's to drag.
-  const [terminalBeside, setTerminalBeside] = useState(() => readLocal(TERMINAL_BESIDE_KEY) === '1');
+  // The screen's two panels. The chat is open unless it was closed; the terminal opens beside it when asked for.
+  const [chatOpen, setChatOpen] = useState(() => readLocal(CHAT_OPEN_KEY) !== '0');
+  const [terminalOpen, setTerminalOpen] = useState(() => readLocal(TERMINAL_OPEN_KEY) === '1');
+  // Not known until the settings are read when nothing is remembered: a new install, or one
+  // from when the chat and the terminals were separate views.
+  const [panelsKnown, setPanelsKnown] = useState(() => readLocal(CHAT_OPEN_KEY) !== null);
+  useEffect(() => {
+    if (!panelsKnown) return;
+    writeLocal(CHAT_OPEN_KEY, chatOpen ? '1' : '0');
+    writeLocal(TERMINAL_OPEN_KEY, terminalOpen ? '1' : '0');
+  }, [panelsKnown, chatOpen, terminalOpen]);
   const [chatShare, setChatShare] = useState(() => {
     const saved = Number(readLocal(CHAT_SHARE_KEY));
     return saved >= MIN_CHAT_SHARE && saved <= MAX_CHAT_SHARE ? saved : 0.55;
   });
-  const activeProjectCwd = chatModeOpen ? chatCwd : cwd;
+  const activeProjectCwd = chatOpen ? chatCwd : cwd;
   const activeProjectRef = useRef(activeProjectCwd);
   activeProjectRef.current = activeProjectCwd;
   const activeSandboxes = sandboxList.cwd === activeProjectCwd ? sandboxList.items : [];
-  // The Agents page shares the terminal view's sidebar and panel; it isn't saved as a mode.
+  // The Agents page covers both panels; closing it brings back what was open.
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [chatInitialPrompt, setChatInitialPrompt] = useState('');
   const [hudOpen, setHudOpen] = useState(false);
@@ -342,14 +345,12 @@ export const App: React.FC = () => {
   const [sessionCommands, setSessionCommands] = useState<ReportCommandBlock[]>([]);
   const settingsViewLoaded = useOpenedOnce(settingsModalOpen);
   const tokenOptimizerHUDLoaded = useOpenedOnce(hudOpen);
-  const sandboxDrawerLoaded = useOpenedOnce(sandboxDrawerOpen);
   const agentMeshModalLoaded = useOpenedOnce(meshModalOpen);
   const orchestraModalLoaded = useOpenedOnce(orchestraOpen);
   const liveSquadModalLoaded = useOpenedOnce(squadModalOpen);
   const skillsModalLoaded = useOpenedOnce(skillsModalOpen);
   const guideModalLoaded = useOpenedOnce(guideOpen);
   const runHistoryModalLoaded = useOpenedOnce(historyOpen);
-  const packageManagerModalLoaded = useOpenedOnce(packageManagerOpen);
   const pullRequestModalLoaded = useOpenedOnce(prOpen);
   const exportReportModalLoaded = useOpenedOnce(exportModalOpen);
 
@@ -521,8 +522,8 @@ export const App: React.FC = () => {
 
   // Sessions are saved as they change, so terminals and their titles survive a restart.
   useEffect(() => {
-    saveSessions(tabs, activeTabId, groups);
-  }, [tabs, activeTabId, groups]);
+    saveSessions(tabs, activeTabId);
+  }, [tabs, activeTabId]);
   useEffect(() => {
     localStorage.setItem('vulgr.sidebarOpen', JSON.stringify(sidebarOpen));
   }, [sidebarOpen]);
@@ -564,7 +565,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!window.warpApi) return;
 
-    window.warpApi.getCwd().then((initialCwd: string) => {
+    window.warpApi.getCwd().then((lastCwd: string) => {
+      // Last left in a worktree's terminal: start in its project.
+      const initialCwd = projectOf(lastCwd);
+      if (initialCwd !== lastCwd) void window.warpApi?.setProjectFolder?.(initialCwd).catch(() => {});
       setCwd(initialCwd);
       refreshProjectData(initialCwd);
     });
@@ -621,9 +625,11 @@ export const App: React.FC = () => {
     if (event.type === 'workspace' || event.type === 'workspace-ready') void refreshSandboxes();
   }), []);
   const hasUnreadSandbox = activeSandboxes.some((item) => unreadSandboxes.includes(item.id));
+  /** The Repository page at its worktrees, with the card of the one the chat works in open. */
   const openWorktrees = () => {
-    setUnreadSandboxes((ids) => ids.filter((id) => !activeSandboxes.some((item) => item.id === id)));
-    setSandboxDrawerOpen(true);
+    setAgentsOpen(false);
+    setRepositoryTarget({ section: 'worktrees', worktree: activeSandboxes.find((item) => isInside(activeProjectCwd, item.worktreePath))?.worktreePath, at: Date.now() });
+    setRepositoryOpen(true);
   };
 
   // The dock's changes chip: files from the cheap status poll, line counts from the last full diff.
@@ -724,36 +730,6 @@ export const App: React.FC = () => {
     doctor: doctor,
   }), [currentTab, cwd, gitBranch, sessionCommands, gitDiff, gitFiles, doctor]);
 
-  const handleOpenTerminalInSandbox = (worktreePath: string) => {
-    const id = `sess-sb-${Date.now()}`;
-    const newSession: TerminalSession = {
-      id,
-      title: 'Sandbox Shell',
-      type: 'shell',
-      command: '',
-      cwd: worktreePath,
-      createdAt: new Date().toISOString(),
-    };
-
-    setTabs((prev) =>
-      prev.map((t) => {
-        if (t.id === activeTabId) {
-          const sessions = [...t.sessions, newSession];
-          const layout = sessions.length > 1 ? 'split-h' : 'single';
-          return {
-            ...t,
-            sessions,
-            layout,
-            activeSessionId: id,
-            paneSizes: undefined,
-          };
-        }
-        return t;
-      })
-    );
-    setSandboxDrawerOpen(false);
-  };
-
   // Agents (Claude / AGY / Codex) run inside a shell session, exactly like typing
   // the command into the terminal: their own chat UI opens right where the shell
   // prompt was and the dock steps aside until they exit.
@@ -802,29 +778,30 @@ export const App: React.FC = () => {
     else pendingShellCommands.current[sessionId] = command;
   };
 
-  /** New single-pane tab, optionally filed under a sidebar group. An empty title shows as "Untitled". */
-  const createShellTab = (title: string, command?: string, groupId?: string, sessionCwd?: string): string => {
+  /** New single-pane terminal, brought into view; it can belong to a chat. An empty title shows as "Untitled". */
+  const createShellTab = (title: string, command?: string, sessionCwd?: string, chatId?: string): string => {
     const newTabId = `tab-${Date.now()}`;
     const newSessionId = `sess-${Date.now()}`;
-    const groupCwd = groupId ? groups.find((g) => g.id === groupId)?.cwd : undefined;
-    const tabCwd = sessionCwd || groupCwd || cwd;
+    const tabCwd = sessionCwd || cwd;
     const newTab: WorkspaceTab = {
       id: newTabId,
       title,
       autoTitle: true,
-      groupId,
+      chatId,
       layout: 'single',
       activeSessionId: newSessionId,
       sessions: [{ id: newSessionId, title: title || 'Shell', type: 'shell', cwd: tabCwd, createdAt: new Date().toISOString() }],
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTabId);
+    openPanel('terminal');
     if (command) pendingShellCommands.current[newSessionId] = command;
     return newSessionId;
   };
 
   // Returns the id of the shell session the agent is being started in.
   const handleLaunchAgent = (type: SessionType, inTabId: string = activeTabId): string | null => {
+    openPanel('terminal');
     if (type === 'shell') {
       const id = `sess-${Date.now()}`;
       const newSession: TerminalSession = {
@@ -868,8 +845,8 @@ export const App: React.FC = () => {
     verifyCmd: string;
     maxRounds: number;
   }) => {
-    // Its two panes are terminals, so the terminal view comes to the front.
-    handleSetWorkspaceMode('cli');
+    // Its two panes are terminals, so they have to be on screen.
+    openPanel('terminal');
     if (squad) stopSquad();
     duoUsage.current = undefined;
     // What was already changed, so the end of the loop can tell its own changes apart.
@@ -919,7 +896,7 @@ export const App: React.FC = () => {
   };
 
   // Tab management
-  const handleAddTab = async (type: SessionType = 'shell') => {
+  const handleAddTab = async (type: SessionType = 'shell', chatId?: string) => {
     // A missing CLI would only print "command not found"; offer to install it instead.
     if (type !== 'shell') {
       const available = await window.warpApi?.getAvailableAgents?.().catch(() => null);
@@ -930,7 +907,7 @@ export const App: React.FC = () => {
       }
     }
     const title = AGENT_TITLES[type] || '';
-    const sessionId = createShellTab(title);
+    const sessionId = createShellTab(title, undefined, undefined, chatId);
     if (type !== 'shell') {
       buildAgentCommand(type).then((command) => dispatchToShell(sessionId, command));
     }
@@ -1010,28 +987,32 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleSplitSession = (sessionId: string, direction: 'h' | 'v') => {
-    // Panes live in the terminal view; from anywhere else a split would happen out of sight.
-    if (chatModeOpen || agentsOpen) handleSetWorkspaceMode('cli');
-    // The tab on screen: a saved id can be stale, in which case the first tab is the one shown.
-    const targetTabId = currentTab?.id;
-    if (!targetTabId) {
-      handleAddTab();
+  /**
+   * Opens a shell inside the open terminal: on a side of one of its panes, or (no target) along
+   * that whole side. It starts in the folder of the pane it is opened from. Splits nest without limit.
+   */
+  const openPane = (targetId: string | null, side: Side) => {
+    if (!currentTab) {
+      void handleAddTab();
       return;
     }
-    // The new shell goes right of (or below) the pane asked for, or the active one; splits nest without limit.
-    const anchor = currentTab?.sessions.some((s) => s.id === sessionId) ? sessionId : currentTab?.activeSessionId;
-    const baseTree = currentTab ? treeOf(currentTab) : null;
-    const newId = handleLaunchAgent('shell', targetTabId);
-    if (!newId || !baseTree || !anchor) return;
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === targetTabId
-          ? { ...t, layout: 'split-h', tree: insertBeside(baseTree, anchor, leaf(newId), direction === 'h' ? 'right' : 'bottom') }
-          : t
-      )
-    );
+    // With the terminals closed or covered the split would happen out of sight.
+    openPanel('terminal');
+    setCover(null);
+    const tabId = currentTab.id;
+    const from = currentTab.sessions.find((s) => s.id === (targetId ?? currentTab.activeSessionId));
+    const session: TerminalSession = {
+      id: `sess-${Date.now()}`,
+      title: 'Shell',
+      type: 'shell',
+      command: '',
+      cwd: (from && sessionUi[from.id]?.cwd) || from?.cwd || cwd,
+      createdAt: new Date().toISOString(),
+    };
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? withPanes(t, [session], leaf(session.id), targetId, side) : t)));
   };
+  /** The same beside the active pane. */
+  const openPaneBeside = (side: Side) => openPane(currentTab?.activeSessionId || null, side);
 
   const updateCurrentTab = (change: (tab: WorkspaceTab) => WorkspaceTab) => {
     const id = currentTab?.id;
@@ -1039,30 +1020,36 @@ export const App: React.FC = () => {
   };
   /** A divider was dragged. */
   const handleChangeTree = (tree: PaneNode) => updateCurrentTab((t) => ({ ...t, tree }));
-  /** One of the open terminal's panes was dropped beside, or onto, another. */
-  const handleDropPane = (sessionId: string, targetId: string, zone: DropZone) =>
-    updateCurrentTab((t) => {
-      const tree = treeOf(t);
-      return tree ? { ...t, tree: movePane(tree, sessionId, targetId, zone), activeSessionId: sessionId } : t;
+  /** A pane was dropped on the open terminal: one of its own moves, one of another terminal's joins it. */
+  const handleDropPane = (sessionId: string, targetId: string | null, zone: DropZone) => {
+    const destId = currentTab?.id;
+    setTabs((prev) => {
+      const source = prev.find((t) => t.sessions.some((s) => s.id === sessionId));
+      const session = source?.sessions.find((s) => s.id === sessionId);
+      if (!source || !session || !prev.some((t) => t.id === destId)) return prev;
+      if (source.id === destId) {
+        const tree = treeOf(source);
+        return prev.map((t) => (t.id === destId && tree ? { ...t, tree: movePane(tree, sessionId, targetId, zone), activeSessionId: sessionId } : t));
+      }
+      return prev
+        .map((t) =>
+          t.id === source.id ? withoutPane(t, sessionId)
+          : t.id === destId ? withPanes(t, [session], leaf(sessionId), targetId, zone === 'center' ? 'right' : zone)
+          : t
+        )
+        .filter((t) => t.id !== source.id || t.sessions.length > 0);
     });
+  };
   /** Another terminal was dropped on a pane: all its panes join this terminal there, and its tab goes. */
-  const handleDropTab = (tabId: string, targetId: string, zone: DropZone) => {
+  const handleDropTab = (tabId: string, targetId: string | null, side: Side) => {
     const destId = currentTab?.id;
     setTabs((prev) => {
       const source = prev.find((t) => t.id === tabId);
-      const dest = prev.find((t) => t.id === destId);
-      if (!source || !dest || source.id === dest.id) return prev;
-      const from = treeOf(source);
-      const into = treeOf(dest);
-      if (!from || !into) return prev;
-      const tree = insertBeside(into, targetId, from, zone === 'center' ? 'right' : zone);
+      const from = source && treeOf(source);
+      if (!source || !from || source.id === destId || !prev.some((t) => t.id === destId)) return prev;
       return prev
         .filter((t) => t.id !== source.id)
-        .map((t) =>
-          t.id === dest.id
-            ? { ...t, sessions: [...t.sessions, ...source.sessions], tree, layout: 'split-h', activeSessionId: source.activeSessionId || t.activeSessionId }
-            : t
-        );
+        .map((t) => (t.id === destId ? { ...withPanes(t, source.sessions, from, targetId, side, source.activeSessionId || undefined), chatId: t.chatId ?? source.chatId } : t));
     });
   };
   /** A pane dropped on the tab strip becomes a terminal of its own. */
@@ -1070,29 +1057,16 @@ export const App: React.FC = () => {
     const source = tabs.find((t) => t.sessions.some((s) => s.id === sessionId));
     const session = source?.sessions.find((s) => s.id === sessionId);
     if (!source || !session || source.sessions.length < 2) return;
-    const rest = source.sessions.filter((s) => s.id !== sessionId);
-    const tree = treeOf(source);
     const newTab: WorkspaceTab = {
       id: `tab-${Date.now()}`,
       title: '',
       autoTitle: true,
-      groupId: source.groupId,
       layout: 'single',
       activeSessionId: sessionId,
       sessions: [session],
     };
     setTabs((prev) => [
-      ...prev.map((t) =>
-        t.id === source.id
-          ? {
-              ...t,
-              sessions: rest,
-              tree: (tree && removeLeaf(tree, sessionId)) || undefined,
-              layout: rest.length > 1 ? ('split-h' as const) : ('single' as const),
-              activeSessionId: t.activeSessionId === sessionId ? rest[0].id : t.activeSessionId,
-            }
-          : t
-      ),
+      ...prev.map((t) => (t.id === source.id ? withoutPane(t, sessionId) : t)),
       newTab,
     ]);
     setActiveTabId(newTab.id);
@@ -1116,7 +1090,7 @@ export const App: React.FC = () => {
     setChatInitialPrompt(
       `Compiler/Test error occurred in the terminal:\n\`\`\`\n${errorSnippet}\n\`\`\`\nPlease diagnose the root cause and provide or apply the fix.`
     );
-    setChatModeOpen(true);
+    openPanel('chat');
   };
 
   // Cross-Model Adversarial Review from Git Diff
@@ -1127,7 +1101,7 @@ export const App: React.FC = () => {
         4000
       )}\n\`\`\``
     );
-    setChatModeOpen(true);
+    openPanel('chat');
     setDiffOpen(false);
   };
 
@@ -1162,12 +1136,7 @@ export const App: React.FC = () => {
     offerUndo(stash, t.dock.discardedFile(file));
   };
 
-  // Sidebar terminals & groups
-  const handleNewTerminal = (groupId?: string) => {
-    createShellTab('', undefined, groupId);
-  };
-
-  // Sidebar rename: a typed name is kept for good; an empty one goes back to the work-based title.
+  // Renaming a terminal: a typed name is kept for good; an empty one goes back to the work-based title.
   const handleRenameTab = (tabId: string, name: string) => {
     setTabs((prev) =>
       prev.map((tab) =>
@@ -1178,64 +1147,6 @@ export const App: React.FC = () => {
             : { ...tab, autoTitle: true, title: tab.workLog?.length ? titleFromWork(tab.workLog) : '' }
       )
     );
-  };
-
-  const handleCreateGroup = (): string => {
-    const id = `group-${Date.now()}`;
-    setGroups((prev) => [...prev, { id, name: t.sidebar.newGroupName }]);
-    return id;
-  };
-
-  const handleRenameGroup = (groupId: string, name: string) => {
-    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, name } : g)));
-  };
-
-  const handleSelectGroupFolder = async (groupId: string) => {
-    if (!window.warpApi?.openProjectFolder || !canChangeWorkspace()) return;
-    try {
-      const res = await window.warpApi.openProjectFolder();
-      if (!res?.path || !canChangeWorkspace()) return;
-
-      const chosenDir = res.path;
-      const folderBaseName = res.name || chosenDir.split(/[\\/]/).filter(Boolean).pop() || 'Project';
-
-      setGroups((prev) =>
-        prev.map((g) => {
-          if (g.id !== groupId) return g;
-          const isDefaultName = !g.name || g.name === t.sidebar.newGroupName || g.name === 'New group' || g.name === 'Yeni grup';
-          return {
-            ...g,
-            cwd: chosenDir,
-            name: isDefaultName ? folderBaseName : g.name,
-          };
-        })
-      );
-
-      setCwd(chosenDir);
-      void refreshProjectData(chosenDir);
-      void refreshGitDiff();
-      void refreshGitBranch();
-
-      const groupTabs = tabs.filter((t) => t.groupId === groupId);
-      if (groupTabs.length === 0) {
-        createShellTab('', undefined, groupId, chosenDir);
-      } else {
-        const inGroup = groupTabs.find((t) => t.id === activeTabId) || groupTabs[0];
-        if (inGroup) setActiveTabId(inGroup.id);
-      }
-    } catch (err) {
-      console.warn('[Sidebar] Error selecting group folder:', err);
-    }
-  };
-
-  // Deleting a group keeps its terminals open; they just become ungrouped.
-  const handleDeleteGroup = (groupId: string) => {
-    setGroups((prev) => prev.filter((g) => g.id !== groupId));
-    setTabs((prev) => prev.map((tab) => (tab.groupId === groupId ? { ...tab, groupId: undefined } : tab)));
-  };
-
-  const handleMoveTab = (tabId: string, groupId: string | null) => {
-    setTabs((prev) => prev.map((tab) => (tab.id === tabId ? { ...tab, groupId: groupId ?? undefined } : tab)));
   };
 
   const handleAddMemoryRule = async (rule: string) => {
@@ -1359,13 +1270,16 @@ export const App: React.FC = () => {
   // terminals, agents, Changes and the branch all use that folder.
   const activePaneCwd = activeSession ? sessionUi[activeSession.id]?.cwd : undefined;
   useEffect(() => {
-    if (chatModeOpen || !activePaneCwd || activePaneCwd === cwdRef.current || !canChangeWorkspace()) return;
+    if (chatOpen || !activePaneCwd || activePaneCwd === cwdRef.current || !canChangeWorkspace()) return;
+    // A chat something was said in stays in the folder it works in.
+    const before = cwdRef.current;
+    if (shownChatId) setChatFolder((folder) => folder || before);
     cwdRef.current = activePaneCwd;
     setCwd(activePaneCwd);
     void window.warpApi?.setProjectFolder?.(activePaneCwd).catch(() => {});
     void refreshGitBranch();
     void refreshGitStatus();
-  }, [activePaneCwd, chatModeOpen]);
+  }, [activePaneCwd, chatOpen]);
 
   const handleSessionState = useCallback(
     (sessionId: string, state: { busy: boolean; cwd: string; agent?: boolean }) => {
@@ -1410,14 +1324,19 @@ export const App: React.FC = () => {
           primaryModel={primaryModel}
           onSelectModel={setPrimaryModel}
           gitBranch={gitBranch}
+          onBranchSwitched={() => {
+            void refreshGitBranch();
+            void refreshGitDiff();
+          }}
+          onOpenPullRequest={() => setPrOpen(true)}
           cwd={ui?.cwd || cwd}
           onContinueWorking={() => sendInputTo(session, '\r')}
-          onCommitAndPush={() => setReviewOpen(true)}
+          onCommitAndPush={() => setCover('review')}
           onExplainActive={() => handlePipeErrorToAgent('claude', 'Please diagnose recent terminal command output.')}
           onFixActive={() => handlePipeErrorToAgent('claude', 'Auto-fix detected error in terminal.')}
           onAskClaude={(prompt) => {
             setChatInitialPrompt(prompt);
-            setChatModeOpen(true);
+            openPanel('chat');
           }}
           onAskAgent={(prompt) => void handleAskAgent(prompt, 'claude', session)}
           insertRequest={session.id === activeSession?.id ? dockInsert : null}
@@ -1440,7 +1359,7 @@ export const App: React.FC = () => {
         break;
       case 'openChanges':
         refreshGitDiff();
-        setReviewOpen(true);
+        setCover('review');
         break;
       case 'openSquad':
         setSquadModalOpen(true);
@@ -1529,14 +1448,14 @@ export const App: React.FC = () => {
         label: t.app.actions.splitH,
         group: t.app.groups.panes,
         shortcut: 'Ctrl+Shift+D',
-        run: () => handleSplitSession(activeSession?.id ?? '', 'h'),
+        run: () => openPaneBeside('right'),
       },
       {
         id: 'split-v',
         label: t.app.actions.splitV,
         group: t.app.groups.panes,
         shortcut: 'Ctrl+Shift+E',
-        run: () => handleSplitSession(activeSession?.id ?? '', 'v'),
+        run: () => openPaneBeside('bottom'),
       },
       {
         id: 'close-pane',
@@ -1562,6 +1481,20 @@ export const App: React.FC = () => {
         run: () => setHistoryOpen(true),
       },
       {
+        id: 'open-repository',
+        label: lang === 'tr' ? 'Depoyu aç' : 'Open the repository',
+        group: t.app.groups.git,
+        keywords: 'repository repo depo pull request pr ci issue linear',
+        run: () => openRepository(),
+      },
+      {
+        id: 'new-bot',
+        label: lang === 'tr' ? 'Yeni bot' : 'New bot',
+        group: t.app.groups.ai,
+        keywords: 'bot bots botlar create oluştur teammate',
+        run: () => setBotCreating(true),
+      },
+      {
         id: 'open-practice',
         label: t.practice.open,
         group: t.app.groups.skills,
@@ -1574,7 +1507,17 @@ export const App: React.FC = () => {
         group: t.app.groups.git,
         shortcut: 'Ctrl+Shift+U',
         keywords: 'sandbox worktree branch merge isolate test',
-        run: () => setSandboxDrawerOpen(true),
+        run: openWorktrees,
+      },
+      {
+        id: 'open-phones',
+        label: t.phones.openHint,
+        group: t.app.groups.view,
+        keywords: 'phone telefon ios iphone android simulator simülatör emulator emülatör mobile mobil',
+        run: () => {
+          setCover('phones');
+          openPanel('terminal');
+        },
       },
       {
         id: 'toggle-sidebar',
@@ -1666,7 +1609,21 @@ export const App: React.FC = () => {
         label: t.app.actions.goToTerminal(tab.title || t.sidebar.untitled),
         group: t.app.groups.tabs,
         keywords: `terminal tab switch ${tab.sessions.map((s) => s.title).join(' ')}`,
-        run: () => setActiveTabId(tab.id),
+        run: () => {
+          setActiveTabId(tab.id);
+          openPanel('terminal');
+        },
+      })),
+      // What was asked of an agent in the terminal lately, to ask again.
+      ...pastConversations.filter((conv) => conv.prompt).slice(0, 8).map((conv) => ({
+        id: `ask-again-${conv.id}`,
+        label: `${lang === 'tr' ? 'Terminalde yeniden sor' : 'Ask again in the terminal'}: ${conv.title || conv.prompt}`,
+        group: t.app.groups.ai,
+        keywords: `past conversation prompt again geçmiş yeniden ${conv.prompt} ${conv.agent}`,
+        run: () => {
+          openPanel('terminal');
+          void handleAskAgent(conv.prompt!, conv.agent || 'claude');
+        },
       })),
       // Each settings section, opened directly.
       ...(
@@ -1674,6 +1631,8 @@ export const App: React.FC = () => {
           ['profile', lang === 'tr' ? 'Profil' : 'Profile'],
           ['general', t.settings.tabGeneral],
           ['agents', t.settings.tabPermissions],
+          ['connections', lang === 'tr' ? 'Bağlantılar (GitHub, Linear, Slack)' : 'Connections (GitHub, Linear, Slack)'],
+          ['phone', lang === 'tr' ? 'Telefon' : 'Phone'],
           ['terminal', t.settings.tabTerminal],
           ['safety', t.settings.tabSafety],
           ['keyboard', t.settings.tabKeyboard],
@@ -1690,7 +1649,7 @@ export const App: React.FC = () => {
         },
       })),
     ],
-    [activeSession, tabs, activeTabId, cwd, handleOpenExportModal, t]
+    [activeSession, tabs, activeTabId, cwd, handleOpenExportModal, pastConversations, t]
   );
 
   // The palette shows each action's shortcut as currently set.
@@ -1729,17 +1688,17 @@ export const App: React.FC = () => {
   keymapRef.current = keymap;
   const shortcutActions: Record<ShortcutId, () => void> = {
     palette: () => setPaletteOpen((v) => !v),
-    newTab: () => handleAddTab(),
+    newTab: () => newTerminal(),
     closePane: () => activeSession && handleCloseSession(activeSession.id),
-    splitH: () => handleSplitSession(activeSession?.id ?? '', 'h'),
-    splitV: () => handleSplitSession(activeSession?.id ?? '', 'v'),
+    splitH: () => openPaneBeside('right'),
+    splitV: () => openPaneBeside('bottom'),
     toggleSidebar: () => setSidebarOpen((v) => !v),
     changes: () => {
       refreshGitDiff();
-      setReviewOpen((v) => !v);
+      toggleCover('review');
     },
     skills: () => setSkillsModalOpen((v) => !v),
-    sandbox: () => setSandboxDrawerOpen((v) => !v),
+    sandbox: () => (repositoryOpen && repositoryTarget?.section === 'worktrees' ? setRepositoryOpen(false) : openWorktrees()),
     duoLoop: () => setSquadModalOpen((v) => !v),
     history: () => setHistoryOpen((v) => !v),
     exportReport: () => handleOpenExportModal(),
@@ -1788,41 +1747,32 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handler, true);
   }, [activeSession, activeTabId, cycleTab]);
 
-  const showTerminalBeside = useCallback((open: boolean) => {
-    setTerminalBeside(open);
-    writeLocal(TERMINAL_BESIDE_KEY, open ? '1' : '0');
-  }, []);
-  const setChatOpen = useCallback((open: boolean) => {
-    setChatModeOpen(open);
-    void window.warpApi?.updateConfig?.({ workspaceMode: open ? 'chat' : 'cli' }).catch(() => {});
-  }, []);
-  /**
-   * Brings the chat or the terminal into view. The terminal asked for while the chat is
-   * open opens beside it instead of taking its place.
-   */
-  const handleSetWorkspaceMode = useCallback((mode: 'cli' | 'chat') => {
-    setAgentsOpen(false);
-    if (mode === 'chat') setChatOpen(true);
-    else if (chatModeOpenRef.current) showTerminalBeside(true);
-  }, [setChatOpen, showTerminalBeside]);
-  /** The terminal's chat button: the chat opens beside the terminal, or closes and leaves the terminal whole. */
-  const toggleChatBeside = () => {
-    setAgentsOpen(false);
-    if (chatModeOpen) setChatOpen(false);
-    else {
-      showTerminalBeside(true);
-      setChatOpen(true);
-    }
+  /** The folder a terminal is in now. */
+  const terminalCwd = (tab: WorkspaceTab): string => {
+    const session = tab.sessions.find((s) => s.id === tab.activeSessionId) ?? tab.sessions[0];
+    return (session && sessionUi[session.id]?.cwd) || session?.cwd || cwd;
   };
+  /** Brings a panel into view, beside the other one if that is open. */
+  const openPanel = useCallback((panel: 'chat' | 'terminal') => {
+    setAgentsOpen(false);
+    setRepositoryOpen(false);
+    if (panel === 'chat') setChatOpen(true);
+    else setTerminalOpen(true);
+  }, []);
+  /** Closes a panel and leaves the screen to the other one. What runs in it keeps running. */
+  const closePanel = useCallback((panel: 'chat' | 'terminal') => {
+    setChatOpen(panel !== 'chat');
+    setTerminalOpen(panel !== 'terminal');
+  }, []);
 
   // The shared session lives in the AI chat.
   const openTeam = () => {
     setTeamOpen(true);
-    handleSetWorkspaceMode('chat');
+    openPanel('chat');
   };
   useEffect(() => {
-    if (collab.sessionId) handleSetWorkspaceMode('chat');
-  }, [collab.sessionId, handleSetWorkspaceMode]);
+    if (collab.sessionId) openPanel('chat');
+  }, [collab.sessionId, openPanel]);
 
   const handleWorkspaceChange = useCallback(
     (newCwd: string) => {
@@ -1890,13 +1840,61 @@ export const App: React.FC = () => {
     window.warpApi
       ?.getConfig?.()
       .then((cfg: any) => {
-        if (cfg?.workspaceMode === 'chat') setChatModeOpen(true);
+        // From an older version, last used in its terminals view: they stay on screen, beside the chat.
+        if (!panelsKnown && cfg?.workspaceMode === 'cli') setTerminalOpen(true);
         setSubchatProfiles(cfg?.subchatProfiles ?? []);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setPanelsKnown(true));
   }, []);
 
-  const splitView = chatModeOpen && terminalBeside && !isViewer;
+  // A viewer of a shared session has only the chat.
+  /** A page (Agents, Repository) has the place of the chat and the terminal. */
+  const pageOpen = agentsOpen || repositoryOpen;
+  const chatShown = !pageOpen && (chatOpen || isViewer);
+  const splitView = chatShown && terminalOpen && !isViewer;
+  const terminalShown = !pageOpen && (splitView || !chatShown);
+  /** A split terminal shows its panes as separate boxes on the window's backing, with the tabs above them. */
+  const paneBoxes = (currentTab?.sessions.length ?? 0) > 1 && !pageOpen && !cover;
+  const attachTerminal = (tabId: string, chatId: string) =>
+    setTabs((prev) => prev.map((tab) => (tab.id === tabId && !tab.chatId ? { ...tab, chatId } : tab)));
+  // Work done in a free terminal beside a chat makes that terminal part of the chat.
+  const openChatId = useRef<(() => string) | null>(null);
+  /** Adds files to the chat's message box; set by the chat view. */
+  const attachToChat = useRef<((files: File[]) => void) | null>(null);
+  const workSeen = useRef<{ tab?: string; log?: WorkEntry[] }>({});
+  useEffect(() => {
+    const seen = workSeen.current;
+    workSeen.current = { tab: currentTab?.id, log: currentTab?.workLog };
+    if (!splitView || !currentTab || currentTab.chatId || seen.tab !== currentTab.id || seen.log === currentTab.workLog) return;
+    if (openChatId.current) attachTerminal(currentTab.id, openChatId.current());
+  }, [splitView, currentTab]);
+  /** One more terminal; beside the chat while one is open, as that chat's. */
+  const newTerminal = () => {
+    setCover(null);
+    createShellTab('', undefined, undefined, openChatId.current?.());
+  };
+  /** The same in a worktree of its own, so its work stays off the project's branch until it is merged. */
+  const newWorktreeTerminal = async () => {
+    setCover(null);
+    try {
+      const made = await createWorktree(activeProjectCwd, 'terminal', lang === 'tr');
+      createShellTab('', undefined, made.folder, openChatId.current?.());
+      void refreshSandboxes();
+    } catch (err) {
+      toast.error(`${lang === 'tr' ? 'Worktree oluşturulamadı' : 'Could not create the worktree'}: ${ipcErrorText(err)}`);
+    }
+  };
+  /** Folders of the chats an agent is working in now; kept by the chat view. */
+  const runningFolders = useRef<string[]>([]);
+  const isWorktreeBusy = useCallback((path: string) => runningFolders.current.some((dir) => isInside(dir, path)), []);
+  /** Moves the chats of a worktree that is gone back to the project; set by the chat view. */
+  const leaveWorktree = useRef<((path: string) => void) | null>(null);
+  const handleWorktreeRemoved = (path: string) => {
+    leaveWorktree.current?.(path);
+    if (chatCwd && isInside(chatCwd, path)) setChatFolder(projectOf(path));
+    if (cwdRef.current && isInside(cwdRef.current, path)) handleWorkspaceChange(projectOf(path));
+  };
   const terminalBusy = (tab: WorkspaceTab) => tab.sessions.some((s) => sessionUi[s.id]?.busy);
   const splitRef = useRef<HTMLDivElement>(null);
   /**
@@ -1940,16 +1938,18 @@ export const App: React.FC = () => {
     setChatShare(0.55);
     writeLocal(CHAT_SHARE_KEY, '0.55');
   };
-  const openAgents = () => {
-    setChatModeOpen(false);
-    setAgentsOpen(true);
+  const openAgents = () => { setRepositoryOpen(false); setAgentsOpen(true); };
+  const openRepository = () => {
+    setAgentsOpen(false);
+    if (!repositoryOpen) setRepositoryTarget(undefined);
+    setRepositoryOpen(true);
   };
   const openProfileSettings = () => {
     setSettingsSection({ section: 'profile', at: Date.now() });
     setSettingsModalOpen(true);
   };
   // A new or switched terminal (a Duo Loop's panes, the sidebar) brings the terminal back in front.
-  useEffect(() => setAgentsOpen(false), [activeTabId]);
+  useEffect(() => { setAgentsOpen(false); setRepositoryOpen(false); }, [activeTabId]);
 
   /** Opens a flow's dialog, carrying over the goal typed on the Agents page. */
   const handleStartFlow = (kind: RunKind, goal: string) => {
@@ -1958,20 +1958,33 @@ export const App: React.FC = () => {
     else if (kind === 'orchestra') setOrchestraOpen(true);
     else setSquadModalOpen(true);
   };
+  // The terminal follows the sidebar as it slides, but takes a closing chat's room at once.
+  const terminalSide = useRef<HTMLDivElement>(null);
+  const chatWasShown = useRef(chatShown);
+  const followsSidebar = !splitView && chatWasShown.current === chatShown;
+  useLayoutEffect(() => {
+    chatWasShown.current = chatShown;
+    // Settles the new width now, so the next render's transition doesn't slide to it.
+    void terminalSide.current?.offsetWidth;
+  }, [chatShown]);
   const chromeLead = <ChromeLead sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((v) => !v)} />;
-  const automationActivity = useAutomationActivity();
+  const approvals = useApprovals();
   const bots = useBots();
   // Which bot's conversation is open in the AI chat, if any.
   const [botOpenId, setBotOpenId] = useState<string | null>(null);
   const openBotView = bots.bots.find((entry) => entry.id === botOpenId);
-  // Bots live in the AI chat: opening one from the terminal switches over.
-  const openBot = (id = bots.bots[0]?.id) => { if (!id) return; handleSetWorkspaceMode('chat'); setBotOpenId(id); };
+  // Bots live in the chat panel, which opens for them.
+  const openBot = (id = bots.bots[0]?.id) => { if (!id) return; openPanel('chat'); setBotOpenId(id); };
   // Whether the user has made their first bot or waved the setup card away; an install with a used or renamed bot counts as made.
   const [botSetup, setBotSetup] = useState(() => { try { return localStorage.getItem('vulgr.bot.setup'); } catch { return null; } });
   const [botCreating, setBotCreating] = useState(false);
+  const [botEditing, setBotEditing] = useState<string | null>(null);
+  const editedBot = bots.bots.find((entry) => entry.id === botEditing);
   const firstBot = bots.bots.length === 1 && untouchedBot(bots.bots[0]) ? bots.bots[0] : undefined;
   const botStage: 'new' | 'created' | 'skipped' = botSetup === 'created' || (botSetup !== 'skipped' && !firstBot) ? 'created'
     : botSetup === 'skipped' ? 'skipped' : 'new';
+  // Known from the start when a bot was made here before, so the column is there on the first frame.
+  const botRail = botSetup === 'created' || (bots.bots.length > 0 && botStage === 'created');
   const markBotSetup = (stage: 'created' | 'skipped') => {
     try { localStorage.setItem('vulgr.bot.setup', stage); } catch { /* private mode: the card comes back next launch */ }
     setBotSetup(stage);
@@ -1986,34 +1999,39 @@ export const App: React.FC = () => {
       setBotSetup(null);
     }
   };
-  const openAutomation = (section: HubSection = 'inbox') => { setHubSection(section); setAutomationOpen(true); };
-  const automationNav = {
-    badge: automationActivity.approvals.length,
-    active: automationActivity.running > 0,
-    onOpen: () => openAutomation(automationActivity.approvals.length ? 'inbox' : hubSection),
-    bot: {
-      bots: bots.bots.map((entry) => ({ id: entry.id, profile: entry.profile, badge: botWaiting(entry), active: botRunning(entry) > 0 })),
-      onOpen: (id: string) => openBot(id),
-      stage: botStage, onCreate: () => setBotCreating(true), onSkip: () => markBotSetup('skipped'),
-      onDelete: deleteBot,
-    },
+  const botNav = {
+    bots: bots.bots,
+    rail: botRail,
+    onOpen: (id: string) => openBot(id),
+    stage: botStage, onCreate: () => setBotCreating(true), onSkip: () => markBotSetup('skipped'),
+    onEdit: setBotEditing,
   };
-  const chromeToolsProps = {
-    onOpenPalette: () => setPaletteOpen(true),
-    onOpenSkills: () => setSkillsModalOpen(true),
-    onOpenPackages: activeProjectCwd ? () => setPackageManagerOpen(true) : undefined,
-    onOpenRepository: () => setRepositoryOpen(true),
-    onOpenAutomation: () => openAutomation(),
-    onOpenBot: () => openBot(),
-    onOpenWorktrees: activeProjectCwd ? openWorktrees : undefined,
-    hasUnreadSandbox,
-    onOpenReport: handleOpenExportModal,
-    onOpenGuide: () => setGuideOpen(true),
-    onOpenWhatsNew: () => setWhatsNewOpen(true),
-    whatsNewUnseen,
-    onOpenPractice: () => setPracticeOpen(true),
-    hideWindowControls: practiceOpen,
-  };
+  // Back and forward go through the chats, the bots and the terminals, in the order they were on screen.
+  const [shownChatId, setShownChatId] = useState<string | null>(null);
+  const showChat = useRef<((id: string | null) => boolean) | null>(null);
+  const place = agentsOpen ? 'agents' : repositoryOpen ? 'repository' : !chatShown ? 'terminal' : openBotView ? `bot:${openBotView.id}` : shownChatId ? `chat:${shownChatId}` : 'new';
+  const trail = useTrail(place, (to) => {
+    const [kind, ...rest] = to.split(':');
+    const id = rest.join(':');
+    if (kind === 'bot' && !bots.bots.some((entry) => entry.id === id)) return false;
+    if (kind === 'agents') {
+      openAgents();
+      return true;
+    }
+    if (kind === 'repository') {
+      openRepository();
+      return true;
+    }
+    // The chat behind a bot or the terminal is still the one it was.
+    if ((kind === 'chat' || kind === 'new') && (id || null) !== shownChatId && !showChat.current?.(id || null)) return false;
+    setAgentsOpen(false);
+    setRepositoryOpen(false);
+    setBotOpenId(kind === 'bot' ? id : null);
+    if (kind === 'terminal') closePanel('chat');
+    else setChatOpen(true);
+    return true;
+  });
+  const chromeToolsProps = { onOpenPalette: () => setPaletteOpen(true), hideWindowControls: practiceOpen };
 
   // A release note's button takes you to the feature it describes.
   const handleWhatsNewAction = (to: WhatsNewAction) => {
@@ -2022,11 +2040,10 @@ export const App: React.FC = () => {
     else if (to === 'themes' || to === 'backdrop') {
       setSettingsSection({ section: 'themes', at: Date.now() });
       setSettingsModalOpen(true);
-    } else if (to === 'chat') handleSetWorkspaceMode('chat');
-    else if (to === 'terminal') handleSetWorkspaceMode('cli');
+    } else if (to === 'chat' || to === 'terminal') openPanel(to);
     else if (to === 'files') {
-      handleSetWorkspaceMode('cli');
-      setFilesOpen(true);
+      openPanel('terminal');
+      setCover('files');
     }
   };
 
@@ -2042,71 +2059,15 @@ export const App: React.FC = () => {
       <div className="fixed inset-x-0 top-0 h-2 z-10" style={DRAG} aria-hidden />
       {/* The window: the sidebar on the dark shell, and the workspace as a panel floating beside it */}
       <div ref={splitRef} className="flex-1 w-full min-h-0 relative flex bg-shell" style={{ '--chat-share': chatShare } as React.CSSProperties}>
-        {/* Kept mounted so it can slide closed; the wrapper's width animates and clips it. */}
+        {/* The terminal floats as a rounded panel right of the sidebar, or of the chat when that is open. */}
         <div
-          className="relative flex-shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-          style={{ width: sidebarOpen && !splitView ? sidebarWidth : 0 }}
-          inert={!sidebarOpen || splitView}
-          aria-hidden={!sidebarOpen || splitView}
+          ref={terminalSide}
+          className={`relative flex-1 min-w-0 min-h-0 flex ${splitView || sidebarOpen ? 'p-2' : ''} ${
+            followsSidebar ? 'transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none' : ''
+          }`}
+          style={{ paddingLeft: splitView ? 'calc(var(--chat-share) * 100% + 8px)' : sidebarOpen ? SIDEBAR_WIDTH + (botRail ? RAIL_WIDTH : 0) : 0 }}
         >
-          <div
-            className={`h-full transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-              sidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'
-            }`}
-            style={{ width: sidebarWidth }}
-          >
-          <div data-backdrop="sidebar" className="h-full flex flex-col">
-          <SidebarChromeRow onClose={() => setSidebarOpen(false)} />
-          <div className="flex-1 min-h-0">
-          <Sidebar
-            gitBranch={gitBranch}
-            cwd={cwd}
-            isDirty={gitFiles.length > 0}
-            onBranchSwitched={() => {
-              void refreshGitBranch();
-              void refreshGitDiff();
-            }}
-            sandboxCount={activeSandboxes.length}
-            onOpenSandbox={openWorktrees}
-            tabs={tabs}
-            activeTabId={agentsOpen ? null : activeTabId}
-            onSelectTab={(id) => {
-              setAgentsOpen(false);
-              setActiveTabId(id);
-            }}
-            onSelectPane={(tabId, sessionId) => {
-              setAgentsOpen(false);
-              handleSelectPane(tabId, sessionId);
-            }}
-            onCloseTab={handleCloseTab}
-            onRenameTab={handleRenameTab}
-            onNewTerminal={handleNewTerminal}
-            groups={groups}
-            onCreateGroup={handleCreateGroup}
-            onRenameGroup={handleRenameGroup}
-            onSelectGroupFolder={handleSelectGroupFolder}
-            onDeleteGroup={handleDeleteGroup}
-            onMoveTab={handleMoveTab}
-            onOpenPullRequest={() => setPrOpen(true)}
-            onOpenProfile={openProfileSettings}
-            onOpenSettings={() => setSettingsModalOpen(true)}
-            pastConversations={pastConversations}
-            onSelectConversation={(conv) => {
-              if (conv.prompt) void handleAskAgent(conv.prompt, conv.agent || 'claude');
-            }}
-            automation={automationNav}
-          />
-          </div>
-          </div>
-          </div>
-        </div>
-
-        {/* Beside the chat, the terminal floats as a rounded panel in the part of the window right of the chat. */}
-        <div
-          className={`relative flex-1 min-w-0 min-h-0 flex ${splitView ? 'p-2' : sidebarOpen ? 'p-2 pl-0' : ''}`}
-          style={splitView ? { paddingLeft: 'calc(var(--chat-share) * 100% + 8px)' } : undefined}
-        >
-        <div className="app-panel" data-flush={splitView ? false : !sidebarOpen}>
+        <div className="app-panel" data-flush={splitView ? false : !sidebarOpen} data-boxes={paneBoxes}>
           {/* Settings open as a page over the terminals, which stay mounted underneath. */}
           {settingsViewLoaded && (
             <Suspense fallback={null}>
@@ -2114,7 +2075,6 @@ export const App: React.FC = () => {
                 isOpen={settingsModalOpen}
                 onClose={() => setSettingsModalOpen(false)}
                 onConfigChanged={(cfg) => {
-                  if (cfg.workspaceMode) setChatModeOpen(cfg.workspaceMode === 'chat');
                   setSubchatProfiles(cfg.subchatProfiles ?? []);
                 }}
                 onShowWelcome={() => {
@@ -2128,12 +2088,15 @@ export const App: React.FC = () => {
             </Suspense>
           )}
 
+          {/* The Repository page, over the terminals; the Subchats fill it, as they take the work it hands out. */}
+          {repositoryOpen && <div ref={setRepositoryHost} className="absolute inset-0 z-30 bg-base-app animate-overlay-in" />}
+
           {/* The Agents page, over the terminals */}
           {agentsOpen && (
             <AgentsView
               cwd={cwd || undefined}
               leading={sidebarOpen ? undefined : chromeLead}
-              trailing={<ChromeTools {...chromeToolsProps} />}
+              trailing={<ChromeTools {...chromeToolsProps} close={{ label: t.common.close, run: () => setAgentsOpen(false) }} />}
               onStartFlow={handleStartFlow}
               onOpenTeam={openTeam}
               onOpenHistory={() => setHistoryOpen(true)}
@@ -2162,96 +2125,115 @@ export const App: React.FC = () => {
               onFocusPane={(sessionId) => handleSelectPane(squad.tabId, sessionId)}
               onOpenChanges={() => {
                 refreshGitDiff();
-                setReviewOpen(true);
+                setCover('review');
               }}
             />
           )}
 
           {/* The window's top edge: terminal name, split controls and app tools, then the terminal canvas. */}
           <PaneToolbar
-            tab={!splitView && currentTab && currentTab.sessions.length > 0 ? currentTab : undefined}
-            leading={splitView ? (
-              // Beside the chat the sidebar is out of sight, so the terminals are tabs here.
-              <TerminalTabStrip
-                tabs={tabs}
-                activeTabId={currentTab?.id ?? activeTabId}
-                busy={terminalBusy}
-                onSelect={(id) => {
-                  setAgentsOpen(false);
-                  setActiveTabId(id);
-                }}
-                onClose={handleCloseTab}
-                onNew={() => handleNewTerminal()}
-                onDetachPane={handleDetachPane}
-              />
-            ) : sidebarOpen ? undefined : chromeLead}
+            leading={
+              <>
+                {!splitView && !sidebarOpen && chromeLead}
+                <TerminalTabStrip
+                  tabs={tabs}
+                  activeTabId={currentTab?.id ?? activeTabId}
+                  busy={terminalBusy}
+                  onSelect={setActiveTabId}
+                  onClose={handleCloseTab}
+                  onRename={handleRenameTab}
+                  onNew={newTerminal}
+                  onNewInWorktree={gitBranch ? () => void newWorktreeTerminal() : undefined}
+                  onNewPane={openPaneBeside}
+                  onDetachPane={handleDetachPane}
+                />
+              </>
+            }
             trailing={
               <>
-              {!isViewer && (
+              {!chatShown && (
                 <button
                   type="button"
-                  onClick={toggleChatBeside}
+                  onClick={() => openPanel('chat')}
                   style={NO_DRAG}
-                  className={`${iconBtn(chatModeOpen)} mr-1`}
-                  title={chatModeOpen ? (lang === 'tr' ? 'Sohbeti kapat' : 'Close the chat') : (lang === 'tr' ? 'Sohbeti yanda aç' : 'Open the chat beside the terminal')}
-                  aria-label={lang === 'tr' ? 'Sohbet' : 'Chat'}
-                  aria-pressed={chatModeOpen}
+                  className={`${iconBtn()} mr-1`}
+                  title={lang === 'tr' ? 'Sohbeti yanda aç' : 'Open the chat beside the terminal'}
+                  aria-label={lang === 'tr' ? 'Sohbeti aç' : 'Open the chat'}
                 >
                   <ChatGlyph />
                 </button>
               )}
               <ChromeTools
                 {...chromeToolsProps}
-                onSplit={(direction) => handleSplitSession(activeSession?.id ?? '', direction)}
                 onToggleDiff={() => {
                   refreshGitDiff();
-                  setFilesOpen(false);
-                  setReviewOpen(!reviewOpen);
+                  toggleCover('review');
                 }}
                 diffOpen={reviewOpen}
                 onToggleFiles={() => {
-                  setReviewOpen(false);
                   setFilesPath(null);
-                  setFilesOpen(!filesOpen);
+                  toggleCover('files');
                 }}
-                filesOpen={filesOpen}
+                filesOpen={cover === 'files'}
+                onTogglePhones={() => toggleCover('phones')}
+                phonesOpen={cover === 'phones'}
                 hasUncommittedDiff={gitFiles.length > 0}
+                close={splitView ? {
+                  label: lang === 'tr' ? 'Terminal panelini kapat (terminaller çalışmaya devam eder)' : 'Close the terminal panel (terminals keep running)',
+                  run: () => closePanel('terminal'),
+                } : undefined}
               />
               </>
             }
           />
-          <div className="relative flex-1 min-w-0 min-h-0 flex bg-base-app">
+          <div className={`relative flex-1 min-w-0 min-h-0 flex ${!paneBoxes ? 'bg-base-app' : splitView || sidebarOpen ? '' : 'px-2 pb-2'}`}>
             {reviewOpen && (
               <ReviewView
                 diff={gitDiff}
                 branch={gitBranch}
                 cwd={cwd || undefined}
-                onClose={() => setReviewOpen(false)}
+                onClose={() => setCover(null)}
                 onRefresh={() => void refreshGitDiff()}
                 onRevertFile={(file) => void handleRevertFile(file)}
                 onRevertAll={() => void handleRevertGit()}
                 onCommitted={() => void refreshGitDiff()}
                 onReviewWithAgent={() => {
-                  setReviewOpen(false);
+                  setCover(null);
                   handleSendDiffToAgent('claude');
                 }}
                 onEditFile={(file) => {
-                  setReviewOpen(false);
                   setFilesPath(file);
-                  setFilesOpen(true);
+                  setCover('files');
                 }}
               />
             )}
-            {filesOpen && (
+            {cover === 'files' && (
               <React.Suspense fallback={null}>
             <FilesView
                 key={cwd}
                 cwd={cwd || undefined}
                 initialPath={filesPath}
-                onClose={() => setFilesOpen(false)}
+                onClose={() => setCover(null)}
                 onSaved={() => void refreshGitDiff()}
               />
             </React.Suspense>
+            )}
+            {cover === 'phones' && (
+              <React.Suspense fallback={null}>
+                <PhonesView
+                  visible={terminalShown}
+                  onClose={() => setCover(null)}
+                  onRunCommand={(command) => {
+                    setCover(null);
+                    createShellTab('', command, undefined, openChatId.current?.());
+                  }}
+                  onAttach={collab.mode === 'session-branch' || isViewer ? undefined : (file) => {
+                    setBotOpenId(null);
+                    openPanel('chat');
+                    attachToChat.current?.([file]);
+                  }}
+                />
+              </React.Suspense>
             )}
             {currentTab && (
               <PaneGrid
@@ -2262,6 +2244,7 @@ export const App: React.FC = () => {
                 onChangeTree={handleChangeTree}
                 onDropPane={handleDropPane}
                 onDropTab={handleDropTab}
+                onDropNew={openPane}
                 onLaunchAgent={handleLaunchAgent}
                 onRegisterCommandHandler={registerShellCommandHandler}
                 onSessionState={handleSessionState}
@@ -2282,8 +2265,12 @@ export const App: React.FC = () => {
           bots={bots.bots}
           onBotDelete={deleteBot}
           onBotOpenChange={(open) => { if (!open) setBotOpenId(null); }}
-          isOpen={chatModeOpen}
-          onClose={() => setChatOpen(false)}
+          isOpen={chatShown}
+          covered={onboardingOpen}
+          onOpen={() => openPanel('chat')}
+          onClose={splitView ? () => closePanel('chat') : undefined}
+          sidebarOpen={sidebarOpen}
+          onSidebarOpenChange={setSidebarOpen}
           cwd={cwd}
           chatCwd={chatCwd}
           projectChangesRevision={sandboxRevision}
@@ -2293,64 +2280,78 @@ export const App: React.FC = () => {
           initialPrompt={chatInitialPrompt}
           onClearInitialPrompt={() => setChatInitialPrompt('')}
           onWorkspaceChange={handleWorkspaceChange}
-          chromeTools={splitView ? undefined : <ChromeTools {...chromeToolsProps} />}
+          chromeTools={splitView ? undefined : chromeToolsProps}
           terminalInset={splitView ? 'calc((1 - var(--chat-share)) * 100%)' : undefined}
-          besideMenu={isViewer ? undefined : (
+          openChatId={openChatId}
+          attachToChat={attachToChat}
+          runningFolders={runningFolders}
+          leaveWorktree={leaveWorktree}
+          trail={trail}
+          onOpenRepository={openRepository}
+          repositoryOpen={repositoryOpen}
+          hasUnreadSandbox={hasUnreadSandbox}
+          onChatShown={setShownChatId}
+          showChat={showChat}
+          onOpenWorktrees={openWorktrees}
+          onWorktreeCreated={() => void refreshSandboxes()}
+          besideMenu={isViewer ? undefined : (chatId) => (
             <OpenBesideMenu
               open={splitView}
               isTr={lang === 'tr'}
               onTerminal={() => {
-                setReviewOpen(false);
-                setFilesOpen(false);
-                if (!currentTab) handleNewTerminal();
-                showTerminalBeside(true);
+                setCover(null);
+                // The chat's own terminal; without one, the open terminal if it is free and in this folder, or a new one.
+                const id = chatId();
+                const own = tabs.find((tab) => tab.chatId === id);
+                if (own) setActiveTabId(own.id);
+                else if (currentTab && !currentTab.chatId && terminalCwd(currentTab) === cwd) {
+                  attachTerminal(currentTab.id, id);
+                } else createShellTab('', undefined, undefined, id);
+                openPanel('terminal');
               }}
+              onNewTerminal={newTerminal}
+              onNewPane={() => openPaneBeside('right')}
               onFiles={() => {
-                setReviewOpen(false);
                 setFilesPath(null);
-                setFilesOpen(true);
-                showTerminalBeside(true);
+                setCover('files');
+                openPanel('terminal');
               }}
               onChanges={() => {
                 void refreshGitDiff();
-                setFilesOpen(false);
-                setReviewOpen(true);
-                showTerminalBeside(true);
+                setCover('review');
+                openPanel('terminal');
+              }}
+              onPhones={() => {
+                setCover('phones');
+                openPanel('terminal');
               }}
               onAgent={(type) => {
-                setReviewOpen(false);
-                setFilesOpen(false);
-                void handleAddTab(type).then((started) => { if (started) showTerminalBeside(true); });
+                setCover(null);
+                void handleAddTab(type, chatId());
               }}
               onAgentSettings={() => setAgentSetupOpen(true)}
-              onCloseSide={() => showTerminalBeside(false)}
+              onCloseSide={() => closePanel('terminal')}
             />
           )}
           terminals={isViewer ? undefined : {
             tabs,
             activeTabId: currentTab?.id ?? activeTabId,
-            open: splitView,
+            open: terminalShown,
             busy: terminalBusy,
-            cwdOf: (tab) => {
-              const session = tab.sessions.find((s) => s.id === tab.activeSessionId) ?? tab.sessions[0];
-              return (session && sessionUi[session.id]?.cwd) || session?.cwd || cwd;
-            },
+            cwdOf: terminalCwd,
             onSelect: (id) => {
-              setAgentsOpen(false);
-              setReviewOpen(false);
-              setFilesOpen(false);
+              setCover(null);
               setActiveTabId(id);
-              showTerminalBeside(true);
+              openPanel('terminal');
             },
+            onAttach: attachTerminal,
             onClose: handleCloseTab,
-            onNew: (dir) => {
-              createShellTab('', undefined, undefined, dir);
-              showTerminalBeside(true);
-            },
           }}
           onOpenSettings={() => setSettingsModalOpen(true)}
           onOpenProfile={openProfileSettings}
-          automation={automationNav}
+          botNav={botNav}
+          waiting={approvals.length}
+          onOpenWaiting={() => setApprovalsOpen(true)}
           onBranchSwitched={() => {
             void refreshGitBranch();
             void refreshGitDiff();
@@ -2393,25 +2394,6 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Safe Git Worktree Sandbox Review Drawer */}
-      {sandboxDrawerLoaded && (
-        <Suspense fallback={null}>
-          <SandboxDrawer
-            key={activeProjectCwd}
-            cwd={activeProjectCwd}
-            revision={sandboxRevision}
-            isOpen={sandboxDrawerOpen}
-            onClose={() => setSandboxDrawerOpen(false)}
-            onOpenTerminalInSandbox={handleOpenTerminalInSandbox}
-            onRefreshDiff={() => {
-              setSandboxRevision((revision) => revision + 1);
-              void refreshGitDiff();
-              void refreshSandboxes();
-            }}
-          />
-        </Suspense>
-      )}
-
       {/* Command Palette */}
       <CommandPalette
         isOpen={paletteOpen}
@@ -2429,9 +2411,9 @@ export const App: React.FC = () => {
             cwd={cwd}
             onOpenChanges={() => {
               refreshGitDiff();
-              setReviewOpen(true);
+              setCover('review');
             }}
-            onOpenSandboxes={() => setSandboxDrawerOpen(true)}
+            onOpenSandboxes={openWorktrees}
             onInstallAgents={() => setAgentSetupOpen(true)}
           />
         </Suspense>
@@ -2447,9 +2429,9 @@ export const App: React.FC = () => {
             cwd={cwd}
             onOpenChanges={() => {
               refreshGitDiff();
-              setReviewOpen(true);
+              setCover('review');
             }}
-            onOpenSandboxes={() => setSandboxDrawerOpen(true)}
+            onOpenSandboxes={openWorktrees}
             onInstallAgents={() => setAgentSetupOpen(true)}
           />
         </Suspense>
@@ -2518,30 +2500,6 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* Project Package Manager (UniGetUI style) */}
-      {packageManagerModalLoaded && activeProjectCwd && (
-        <Suspense fallback={null}>
-          <PackageManagerModal
-            key={activeProjectCwd}
-            isOpen={packageManagerOpen}
-            onClose={() => setPackageManagerOpen(false)}
-            cwd={activeProjectCwd}
-            onRunInTerminal={(command) => {
-              if (activeSession?.type === 'shell' && activePaneCwd === activeProjectCwd) {
-                handleSendInputToActive(command);
-              } else {
-                createShellTab('Packages', command, undefined, activeProjectCwd);
-              }
-              if (chatModeOpen) handleSetWorkspaceMode('cli');
-            }}
-            onAskAgent={(prompt) => {
-              if (chatModeOpen) setChatInitialPrompt(prompt);
-              else void handleAskAgent(prompt, 'claude');
-            }}
-          />
-        </Suspense>
-      )}
-
       {/* Short exercises beside the workspace, for while the agents work */}
       {practiceOpen && (
         <Suspense fallback={null}>
@@ -2552,7 +2510,8 @@ export const App: React.FC = () => {
             onClose={() => setPracticeOpen(false)}
             onGoToChat={() => {
               setPracticeOpen(false);
-              handleSetWorkspaceMode('chat');
+              setBotOpenId(null);
+              openPanel('chat');
             }}
           />
         </Suspense>
@@ -2582,25 +2541,39 @@ export const App: React.FC = () => {
       )}
 
       {/* Last in the DOM so the headers' drag regions can't swallow its clicks. */}
-      <SubchatWorkspace cwd={activeProjectCwd} profiles={subchatProfiles} repositoryOpen={repositoryOpen} onRepositoryOpen={setRepositoryOpen}
+      <SubchatWorkspace cwd={activeProjectCwd} profiles={subchatProfiles} repositoryHost={repositoryHost} repositoryLead={sidebarOpen ? undefined : chromeLead} onRepositoryClose={closeRepository}
+        repositoryTarget={repositoryTarget}
+        worktrees={{
+          unread: unreadSandboxes, revision: sandboxRevision, isBusy: isWorktreeBusy,
+          onSeen: () => setUnreadSandboxes((ids) => ids.filter((id) => !activeSandboxes.some((item) => item.id === id))),
+          onTerminal: (path) => { createShellTab('', undefined, path); },
+          onOpenChat: (id) => {
+            if (id !== shownChatId && !showChat.current?.(id)) return;
+            setRepositoryOpen(false);
+            setBotOpenId(null);
+            setChatOpen(true);
+          },
+          onRemoved: handleWorktreeRemoved,
+          onChanged: () => {
+            setSandboxRevision((revision) => revision + 1);
+            void refreshGitDiff();
+            void refreshSandboxes();
+          },
+        }}
+        onCreatePull={() => setPrOpen(true)}
         canDelegate={canRunSubchats} canStartManual={canRunSubchats} />
       {/* The first, untouched bot is set up in place; after that, the dialog makes a new one. */}
       <BotCustomizeDialog open={botCreating} onOpenChange={setBotCreating} tr={lang === 'tr'} creating
         botId={firstBot && botSetup !== 'created' ? firstBot.id : undefined}
-        profile={firstBot && botSetup !== 'created' ? firstBot.profile : {
+        profile={firstBot && botSetup !== 'created' ? { ...firstBot.profile, name: '' } : {
           ...DEFAULT_PROFILE, name: '',
-          // A face and color the other bots don't have yet, so new bots tell apart at a glance.
-          avatar: BOT_CHARACTERS.find((id) => !bots.bots.some((entry) => entry.profile.avatar === id)) ?? BOT_CHARACTERS[bots.bots.length % BOT_CHARACTERS.length],
-          color: BOT_COLORS.find((id) => id !== 'mono' && !bots.bots.some((entry) => entry.profile.color === id)) ?? DEFAULT_PROFILE.color,
+          // A face the other bots don't have yet, so new bots tell apart at a glance.
+          avatar: BOT_FACES.find((id) => !bots.bots.some((entry) => entry.profile.avatar === id)) ?? DEFAULT_PROFILE.avatar,
         }}
         onSaved={(id) => { markBotSetup('created'); openBot(id); }} />
-      <AutomationHub open={automationOpen} onOpenChange={setAutomationOpen} cwd={activeProjectCwd} profiles={subchatProfiles}
-        tr={lang === 'tr'} section={hubSection} onSection={setHubSection}
-        onOpenPlan={() => {
-          setAutomationOpen(false);
-          setSettingsSection({ section: 'plan', at: Date.now() });
-          setSettingsModalOpen(true);
-        }} />
+      <BotCustomizeDialog open={!!editedBot} onOpenChange={(open) => { if (!open) setBotEditing(null); }} tr={lang === 'tr'}
+        botId={editedBot?.id} profile={editedBot?.profile ?? DEFAULT_PROFILE} onDelete={async () => { if (editedBot) await deleteBot(editedBot.id); }} />
+      <ApprovalsDialog open={approvalsOpen} onOpenChange={setApprovalsOpen} approvals={approvals} tr={lang === 'tr'} />
     </div>
   );
 };

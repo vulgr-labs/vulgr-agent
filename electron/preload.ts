@@ -25,12 +25,18 @@ type ParallelRepository = import('../src/types/parallelSession.js').ParallelRepo
 type ParallelRun = import('../src/types/parallelSession.js').ParallelRun;
 type ParallelReview = import('../src/types/parallelSession.js').ParallelReview;
 type GitHubRepositoryStatus = import('../src/types/subchat.js').GitHubRepositoryStatus;
+type RepositoryActivity = import('../src/types/subchat.js').RepositoryActivity;
+type PullChecks = import('../src/types/subchat.js').PullChecks;
+type PullDetail = import('../src/types/subchat.js').PullDetail;
+type WorktreeStatus = import('../src/types/subchat.js').WorktreeStatus;
 type LinearIssue = import('../src/types/subchat.js').LinearIssue;
 type LinearStatus = import('../src/types/subchat.js').LinearStatus;
-type Automation = import('../src/engine/automations.js').Automation;
-type AutomationRun = import('../src/engine/automations.js').AutomationRun;
 type BotHook = import('../src/engine/botInbox.js').BotHook;
 type MobileDevice = import('../src/engine/mobileBridge.js').MobileDevice;
+type PhonePlatform = import('../src/types/phones.js').PhonePlatform;
+type PlatformPhones = import('../src/types/phones.js').PlatformPhones;
+type PhoneInput = import('../src/types/phones.js').PhoneInput;
+type PhoneFrame = import('../src/types/phones.js').PhoneFrame;
 type PendingApproval = import('./approvalBroker.js').PendingApproval;
 type BotView = import('./botFleet.js').FleetBotView;
 type BotProfile = import('../src/engine/bot.js').BotProfile;
@@ -87,8 +93,18 @@ interface WarpApi {
   onTerminalData: (callback: (event: { id: string; data: string }) => void) => () => void;
   onTerminalExit: (callback: (event: { id: string; exitCode: number; signal?: number }) => void) => () => void;
 
+  // The phone preview beside the chat: iOS simulators, Android emulators and phones
+  listPhones: (platform: PhonePlatform) => Promise<PlatformPhones>;
+  startPhone: (id: string) => Promise<void>;
+  stopPhone: (id: string) => Promise<void>;
+  /** Sends the phone's picture as frames until unwatchPhone(). */
+  watchPhone: (id: string) => Promise<void>;
+  unwatchPhone: (id: string) => void;
+  sendPhoneInput: (id: string, input: PhoneInput) => void;
+  onPhoneFrame: (callback: (frame: PhoneFrame) => void) => () => void;
+
   // Structured Claude Code Chat (stream-json) & Unified Solo/Team Multi-Agent Chat
-  startClaudeChat: (options: { id: string; prompt: string; cwd?: string; model?: string; effort?: string; images?: import('../src/types/parallelSession.js').ChatAttachment[]; resumeSessionId?: string; approvals?: 'ask' | 'auto' | 'deny'; lang?: string }) => Promise<{ id: string; pid: number; error?: string }>;
+  startClaudeChat: (options: { id: string; prompt: string; cwd?: string; model?: string; effort?: string; images?: import('../src/types/parallelSession.js').ChatAttachment[]; resumeSessionId?: string; forkSession?: boolean; approvals?: 'ask' | 'auto' | 'deny'; lang?: string }) => Promise<{ id: string; pid: number; error?: string }>;
   /** A tool an agent wants to use that needs the user's yes. */
   onToolApproval: (callback: (req: { requestId: string; chatId: string; agent: string; tool: string; input: string; description?: string }) => void) => () => void;
   /** Requests that no longer need an answer (their chat stopped or finished). */
@@ -126,16 +142,20 @@ interface WarpApi {
   deleteChat: (id: string) => Promise<boolean>;
   onTeamChatEvent: (callback: (payload: { id: string; event: any }) => void) => () => void;
   getRepositoryStatus: (cwd: string) => Promise<GitHubRepositoryStatus>;
+  /** What happened on the project's branches lately, from local git alone. */
+  getRepositoryActivity: (cwd: string) => Promise<RepositoryActivity>;
+  /** How far the checks of these commits are, by commit. */
+  getPullChecks: (options: { cwd: string; repository: string; shas: string[] }) => Promise<Record<string, PullChecks>>;
+  getPullDetail: (options: { cwd: string; repository: string; number: number }) => Promise<PullDetail>;
+  /** Squash-merges a pull request with gh, if `sha` is still its newest commit. */
+  mergePull: (options: { cwd: string; repository: string; number: number; sha: string }) => Promise<void>;
+  /** Asks for changes with a note; on one's own pull request, where GitHub won't have that, the note is a comment. */
+  sendBackPull: (options: { cwd: string; repository: string; number: number; note: string }) => Promise<'review' | 'comment'>;
   getWorkflowJobs: (options: { cwd: string; repository: string; runId: number; attempt: number }) => Promise<WorkflowJob[]>;
   getLinearStatus: () => Promise<LinearStatus>;
   connectLinear: (key: string) => Promise<LinearStatus>;
   disconnectLinear: () => Promise<LinearStatus>;
   getLinearIssues: () => Promise<LinearIssue[]>;
-  getAutomations: () => Promise<{ automations: Automation[]; runs: AutomationRun[] }>;
-  saveAutomations: (list: Automation[]) => Promise<Automation[]>;
-  runAutomationNow: (id: string) => Promise<AutomationRun | null>;
-  stopAutomationRun: (id: string) => Promise<void>;
-  onAutomationRuns: (callback: (runs: AutomationRun[]) => void) => () => void;
   getBots: () => Promise<{ hooks: BotHook[]; allowed: boolean; projects: Record<string, string> }>;
   createBotHook: (provider: BotHook['provider'], name: string) => Promise<{ hook: BotHook; secret: string | null }>;
   setBotSecret: (id: string, secret: string) => Promise<{ hook: BotHook }>;
@@ -155,6 +175,13 @@ interface WarpApi {
   openBotPull: (botId: string, id: string) => Promise<void>;
   mergeBotTask: (botId: string, id: string) => Promise<void>;
   discardBotTask: (botId: string, id: string) => Promise<void>;
+  /** Hands a pull request's unanswered review comments to the task. */
+  answerBotReview: (botId: string, id: string) => Promise<void>;
+  addBotNote: (botId: string, text: string) => Promise<void>;
+  deleteBotNote: (botId: string, noteId: string) => Promise<void>;
+  setBotRoutine: (botId: string, routineId: string, enabled: boolean) => Promise<void>;
+  runBotRoutine: (botId: string, routineId: string) => Promise<void>;
+  deleteBotRoutine: (botId: string, routineId: string) => Promise<void>;
   onBotList: (callback: (bots: BotView[]) => void) => () => void;
   onBotState: (callback: (state: BotView) => void) => () => void;
   answerApproval: (requestId: string, allow: boolean) => Promise<void>;
@@ -351,8 +378,11 @@ interface WarpApi {
   resetContextStats: () => Promise<boolean>;
 
   // Safe Git Worktree Sandbox
-  createSandbox: (options?: { runId?: string; baseBranch?: string }) => Promise<any>;
+  /** With `cwd`, a copy for a chat or terminal there; `folder` is where it works. */
+  createSandbox: (options?: { runId?: string; baseBranch?: string; cwd?: string }) => Promise<any>;
   listSandboxes: (cwd?: string) => Promise<any[]>;
+  /** The worktrees with the work in them, the newest first. */
+  getWorktrees: (cwd?: string) => Promise<WorktreeStatus[]>;
   getSandboxDiff: (worktreePath: string, baseBranch?: string, cwd?: string) => Promise<{ hasChanges: boolean; diff: string; filesChanged: string[] }>;
   applySandbox: (options: { worktreePath: string; cwd: string }) => Promise<{ success: boolean; error?: string }>;
   mergeSandbox: (options: { worktreePath: string; branchName: string; targetBranch?: string; commitMsg?: string; cwd?: string }) => Promise<{ success: boolean; mergedCommit?: string; conflict?: boolean; conflictFiles?: string[]; error?: string }>;
@@ -493,6 +523,18 @@ const api: WarpApi = {
     return () => ipcRenderer.removeListener('pty:exit', handler);
   },
 
+  listPhones: (platform) => ipcRenderer.invoke('phones:list', platform),
+  startPhone: (id) => ipcRenderer.invoke('phones:start', id),
+  stopPhone: (id) => ipcRenderer.invoke('phones:stop', id),
+  watchPhone: (id) => ipcRenderer.invoke('phones:watch', id),
+  unwatchPhone: (id) => ipcRenderer.send('phones:unwatch', id),
+  sendPhoneInput: (id, input) => ipcRenderer.send('phones:input', id, input),
+  onPhoneFrame: (callback) => {
+    const handler = (_: any, frame: PhoneFrame) => callback(frame);
+    ipcRenderer.on('phones:frame', handler);
+    return () => ipcRenderer.removeListener('phones:frame', handler);
+  },
+
   startClaudeChat: (options) => ipcRenderer.invoke('claudechat:start', options),
   sendClaudeChat: (id, text, images) => ipcRenderer.send('claudechat:send', { id, text, images }),
   stopClaudeChat: (id) => ipcRenderer.send('claudechat:stop', { id }),
@@ -524,15 +566,16 @@ const api: WarpApi = {
   getEntitlements: () => ipcRenderer.invoke('entitlements:get'),
   runTeamChat: (options) => ipcRenderer.invoke('teamchat:run', options),
   getRepositoryStatus: (cwd) => ipcRenderer.invoke('repository:status', cwd),
+  getRepositoryActivity: (cwd) => ipcRenderer.invoke('repository:activity', cwd),
+  getPullChecks: (options) => ipcRenderer.invoke('repository:pull-checks', options),
+  getPullDetail: (options) => ipcRenderer.invoke('repository:pull', options),
+  mergePull: (options) => ipcRenderer.invoke('repository:merge-pull', options),
+  sendBackPull: (options) => ipcRenderer.invoke('repository:send-back-pull', options),
   getWorkflowJobs: (options) => ipcRenderer.invoke('repository:jobs', options),
   getLinearStatus: () => ipcRenderer.invoke('linear:status'),
   connectLinear: (key) => ipcRenderer.invoke('linear:connect', key),
   disconnectLinear: () => ipcRenderer.invoke('linear:disconnect'),
   getLinearIssues: () => ipcRenderer.invoke('linear:issues'),
-  getAutomations: () => ipcRenderer.invoke('automations:get'),
-  saveAutomations: (list) => ipcRenderer.invoke('automations:save', list),
-  runAutomationNow: (id) => ipcRenderer.invoke('automations:run-now', id),
-  stopAutomationRun: (id) => ipcRenderer.invoke('automations:stop', id),
   getBots: () => ipcRenderer.invoke('bots:get'),
   createBotHook: (provider, name) => ipcRenderer.invoke('bots:create', provider, name),
   setBotSecret: (id, secret) => ipcRenderer.invoke('bots:secret', id, secret),
@@ -552,6 +595,12 @@ const api: WarpApi = {
   openBotPull: (botId, id) => ipcRenderer.invoke('bot:pull', botId, id),
   mergeBotTask: (botId, id) => ipcRenderer.invoke('bot:merge', botId, id),
   discardBotTask: (botId, id) => ipcRenderer.invoke('bot:discard', botId, id),
+  answerBotReview: (botId, id) => ipcRenderer.invoke('bot:review', botId, id),
+  addBotNote: (botId, text) => ipcRenderer.invoke('bot:remember', botId, text),
+  deleteBotNote: (botId, noteId) => ipcRenderer.invoke('bot:forget', botId, noteId),
+  setBotRoutine: (botId, routineId, enabled) => ipcRenderer.invoke('bot:routine', botId, routineId, enabled),
+  runBotRoutine: (botId, routineId) => ipcRenderer.invoke('bot:routine-run', botId, routineId),
+  deleteBotRoutine: (botId, routineId) => ipcRenderer.invoke('bot:routine-end', botId, routineId),
   onBotList: (callback) => {
     const handler = (_: unknown, bots: BotView[]) => callback(bots);
     ipcRenderer.on('bot:list', handler);
@@ -570,11 +619,6 @@ const api: WarpApi = {
   },
   pairMobile: (name) => ipcRenderer.invoke('mobile:pair', name),
   unpairMobile: (id) => ipcRenderer.invoke('mobile:unpair', id),
-  onAutomationRuns: (callback) => {
-    const handler = (_: unknown, runs: AutomationRun[]) => callback(runs);
-    ipcRenderer.on('automation:runs', handler);
-    return () => ipcRenderer.removeListener('automation:runs', handler);
-  },
   runSubchat: (request) => ipcRenderer.invoke('subchat:turn', request),
   stopSubchat: (id) => ipcRenderer.invoke('subchat:stop', id),
   forgetSubchat: (id) => ipcRenderer.invoke('subchat:forget', id),
@@ -750,6 +794,7 @@ const api: WarpApi = {
   // Safe Git Worktree Sandbox
   createSandbox: (options) => ipcRenderer.invoke('sandbox:create', options),
   listSandboxes: (cwd) => ipcRenderer.invoke('sandbox:list', cwd),
+  getWorktrees: (cwd) => ipcRenderer.invoke('sandbox:overview', cwd),
   getSandboxDiff: (worktreePath, baseBranch, cwd) => ipcRenderer.invoke('sandbox:diff', { worktreePath, baseBranch, cwd }),
   applySandbox: (options) => ipcRenderer.invoke('sandbox:apply', options),
   mergeSandbox: (options) => ipcRenderer.invoke('sandbox:merge', options),

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type R
 import { createPortal } from 'react-dom';
 import { Highlighter, MousePointer2 } from 'lucide-react';
 import type { ChatHighlight, ChatPointer, ChatSignalsSnapshot } from '../../../src/types/parallelSession.js';
+import { useContextMenu } from './FloatingMenu.js';
+import { textMenu } from './textMenu.js';
 
 type SelectionMark = Omit<ChatHighlight, 'id'>;
 type Point = { x: number; y: number };
@@ -125,8 +127,7 @@ export function useChatPresence(sessionId: string | null, transcript: RefObject<
   const latest = useRef<ChatSignalsSnapshot | undefined>(undefined);
   const load = useRef(loadAnchor);
   load.current = loadAnchor;
-  const menuRef = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<(Point & { mark: SelectionMark }) | null>(null);
+  const menu = useContextMenu();
   const [visible, setVisible] = useState<VisibleMarks>(empty);
 
   useEffect(() => {
@@ -232,21 +233,6 @@ export function useChatPresence(sessionId: string | null, transcript: RefObject<
     };
   }, [sessionId, transcript, followOutput]);
 
-  useEffect(() => {
-    if (!menu) return;
-    menuRef.current?.focus({ preventScroll: true });
-    const outside = (event: globalThis.PointerEvent) => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(null);
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(null); };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [menu]);
-
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!sessionId || event.pointerType === 'touch') return;
     pointer.current = { x: event.clientX, y: event.clientY };
@@ -260,8 +246,18 @@ export function useChatPresence(sessionId: string | null, transcript: RefObject<
     if (!sessionId) return;
     const mark = selectedMark(event.currentTarget);
     if (!mark) return;
-    event.preventDefault();
-    setMenu({ x: Math.min(event.clientX, window.innerWidth - 145), y: Math.min(event.clientY, window.innerHeight - 40), mark });
+    menu.open(event, [
+      ...textMenu(event.target as Element, isTr),
+      [{
+        icon: <Highlighter size={14} />,
+        label: isTr ? 'Vurgula' : 'Highlight',
+        run: () => {
+          pending.current.push({ ...mark, id: crypto.randomUUID() });
+          window.getSelection()?.removeAllRanges();
+          wake.current();
+        },
+      }],
+    ]);
   };
   const { bounds } = visible;
   const point = pointer.current;
@@ -293,17 +289,7 @@ export function useChatPresence(sessionId: string | null, transcript: RefObject<
         </span>
       )}
       </div>}
-      {menu && (
-        <button ref={menuRef} type="button" className="fixed z-[100] flex items-center gap-2 rounded-md border border-line bg-base-elevated px-3 py-2 text-[12px] text-zinc-100 shadow-lg hover:bg-zinc-700"
-          style={{ left: menu.x, top: menu.y }} onPointerDown={(event) => event.preventDefault()} onClick={() => {
-            pending.current.push({ ...menu.mark, id: crypto.randomUUID() });
-            window.getSelection()?.removeAllRanges();
-            setMenu(null);
-            wake.current();
-          }}>
-          <Highlighter size={14} />{isTr ? 'Vurgula' : 'Highlight'}
-        </button>
-      )}
+      {menu.popup}
     </>, document.body,
   );
   return { onPointerMove, onPointerLeave, onContextMenu, overlays };

@@ -6,7 +6,6 @@ export const workspace = ns(
     // StatusBar
     branchDirty: (branch: string) => `Git branch "${branch}" — has uncommitted changes`,
     branchClean: (branch: string) => `Git branch "${branch}" — everything is committed`,
-    sandboxesHint: 'Sandboxes: agent runs working in isolated copies of your project. Click to review and merge.',
     panesHint: 'Terminals visible side by side in the current tab',
     paneCount: (n: number) => `${n} terminal${n === 1 ? '' : 's'} in this tab`,
     activeHint: 'Terminal that receives your typing',
@@ -40,9 +39,7 @@ export const workspace = ns(
     shellSubtitle: 'Zsh terminal',
     dragToResize: 'Drag to resize',
     splitRight: 'Side by side',
-    splitRightHint: 'Open another terminal to the right (Ctrl+Shift+D)',
     splitDown: 'Stacked',
-    splitDownHint: 'Open another terminal below (Ctrl+Shift+E)',
 
     // DiffDrawer / DiffViewer
     diffBadge: 'Diff',
@@ -66,7 +63,6 @@ export const workspace = ns(
   {
     branchDirty: (branch: string) => `Git dalı "${branch}" — commit edilmemiş değişiklikler var`,
     branchClean: (branch: string) => `Git dalı "${branch}" — her şey commit edildi`,
-    sandboxesHint: "Sandbox'lar: projenizin izole kopyalarında çalışan ajanlar. İnceleyip birleştirmek için tıklayın.",
     panesHint: 'Bu sekmede yan yana görünen terminaller',
     paneCount: (n: number) => `bu sekmede ${n} terminal`,
     activeHint: 'Yazdıklarınızı alan terminal',
@@ -98,9 +94,7 @@ export const workspace = ns(
     shellSubtitle: 'Zsh terminali',
     dragToResize: 'Boyutlandırmak için sürükleyin',
     splitRight: 'Yan yana',
-    splitRightHint: 'Sağa bir terminal daha aç (Ctrl+Shift+D)',
     splitDown: 'Alt alta',
-    splitDownHint: 'Alta bir terminal daha aç (Ctrl+Shift+E)',
 
     diffBadge: 'Fark',
     fileCount: (n: number) => `${n} dosya`,

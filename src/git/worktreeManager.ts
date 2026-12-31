@@ -1,11 +1,12 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, copyFileSync, symlinkSync, lstatSync, readlinkSync, unlinkSync, rmdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { GitUtils, excludeFromGit, type GitDiffResult } from './gitUtils.js';
-import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { GitUtils, excludeFromGit, newFileLines, type GitDiffResult } from './gitUtils.js';
+import { mkdtemp, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import type { WorktreeChange, WorktreeStatus } from '../types/subchat.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,6 +27,9 @@ export interface SandboxMergeResult {
   error?: string;
 }
 
+/** The project a path belongs to: for a folder inside one of the app's worktrees, the repository that has them. */
+export const projectOfWorktree = (path: string): string => path.replace(/[\\/]\.(?:vulgr|warp)-worktrees(?:[\\/].*)?$/, '');
+
 export class WorktreeManager {
   private readonly mainCwd: string;
   private readonly git: GitUtils;
@@ -42,6 +46,92 @@ export class WorktreeManager {
       cwd, encoding: 'utf-8', windowsHide: true, timeout: 10_000,
     });
     return new WorktreeManager(stdout.trim());
+  }
+
+  /**
+   * A worktree of the repository `cwd` is in. `manager` works on `cwd`'s own folder; `home` on the folder the
+   * worktree was made in (the project, or another worktree for one made there), which is where it is merged.
+   * `nested` are the worktrees inside it, which would be deleted with it.
+   */
+  static async findSandbox(cwd: string, path: string) {
+    const manager = await WorktreeManager.forDirectory(cwd);
+    const sandboxes = await manager.listSandboxesAsync();
+    const sandbox = sandboxes.find((item) => resolve(item.worktreePath) === resolve(path));
+    if (!sandbox) throw new Error('Worktree not found in the selected repository.');
+    const home = new WorktreeManager(manager.homeOf(sandbox));
+    const nested = sandboxes.filter((item) => resolve(item.worktreePath).startsWith(resolve(path) + sep));
+    return { manager, sandbox, home, nested };
+  }
+
+  /** The folder a worktree was made in, which is where it is merged. */
+  private homeOf(sandbox: SandboxSession): string {
+    const holder = dirname(sandbox.worktreePath);
+    const folder = /^\.(vulgr|warp)-worktrees$/.test(basename(holder)) ? dirname(holder) : projectOfWorktree(this.mainCwd);
+    return existsSync(folder) ? folder : projectOfWorktree(folder);
+  }
+
+  /** The app's worktrees with the work in them, the newest first. */
+  async overview(): Promise<WorktreeStatus[]> {
+    const sandboxes = (await this.listSandboxesAsync()).filter((item) => existsSync(item.worktreePath));
+    const branches = new Map<string, Promise<string | null>>();
+    const read = async (sandbox: SandboxSession): Promise<WorktreeStatus> => {
+      const { worktreePath: path } = sandbox;
+      const home = this.homeOf(sandbox);
+      if (!branches.has(home)) branches.set(home, new GitUtils(home).getBranchAsync());
+      const [base = 'HEAD', into, made] = await Promise.all([this.getSandboxBase(sandbox), branches.get(home)!, stat(path)]);
+      const [changes, commits] = await Promise.all([
+        this.changesSince(path, base).catch(() => []),
+        this.run(['rev-list', '--count', `${base}..HEAD`], path).then(Number, () => 0),
+      ]);
+      return {
+        id: sandbox.id, branch: sandbox.branchName, path, into: into ?? undefined, commits, changes,
+        // Some file systems keep no time of making.
+        createdAt: new Date(made.birthtimeMs || made.ctimeMs).toISOString(),
+        nested: sandboxes.filter((item) => resolve(item.worktreePath).startsWith(resolve(path) + sep)).length,
+      };
+    };
+    // A few at a time: each of them runs git several times.
+    const statuses: WorktreeStatus[] = [];
+    for (let i = 0; i < sandboxes.length; i += 4) {
+      const some = await Promise.all(sandboxes.slice(i, i + 4).map((sandbox) => read(sandbox).catch(() => null)));
+      statuses.push(...some.filter((status) => status !== null));
+    }
+    return statuses.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** What differs in a worktree from the commit it was made from, whether committed, staged or neither. */
+  private async changesSince(path: string, base: string): Promise<WorktreeChange[]> {
+    const [tracked, fresh] = await Promise.all([
+      this.run(['diff', '--numstat', '--no-renames', '--no-ext-diff', '-z', base], path),
+      this.run(['ls-files', '--others', '--exclude-standard', '-z'], path),
+    ]);
+    const changes = tracked.split('\0').filter(Boolean).map((line): WorktreeChange => {
+      const [additions, deletions, ...file] = line.split('\t');
+      // Binary files have a dash for their lines.
+      return { file: file.join('\t'), additions: Number(additions) || 0, deletions: Number(deletions) || 0 };
+    });
+    for (const file of fresh.split('\0').filter(Boolean)) changes.push({ file, additions: newFileLines(join(path, file)), deletions: 0 });
+    return changes.sort((a, b) => b.additions + b.deletions - a.additions - a.deletions || a.file.localeCompare(b.file));
+  }
+
+  /**
+   * A worktree for a chat or terminal that works in `cwd`: it starts at that folder's last commit
+   * and `folder` is the same place inside the copy (`cwd` may be a subfolder of the repository).
+   */
+  static async createFor(cwd: string, runId?: string): Promise<SandboxSession & { folder: string }> {
+    const options = { cwd, encoding: 'utf-8' as const, windowsHide: true, timeout: 10_000 };
+    const { mainCwd } = await WorktreeManager.forDirectory(cwd).catch(() => {
+      throw new Error('This folder is not in a Git repository.');
+    });
+    // Beside the project's other worktrees, also when made from inside one.
+    const manager = new WorktreeManager(projectOfWorktree(mainCwd));
+    const head = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD'], options).catch(() => {
+      throw new Error('The repository has no commits yet.');
+    });
+    const prefix = (await execFileAsync('git', ['rev-parse', '--show-prefix'], options)).stdout.trim();
+    const sandbox = await manager.createSandbox(runId, head.stdout.trim());
+    const folder = resolve(sandbox.worktreePath, prefix);
+    return { ...sandbox, folder: existsSync(folder) ? folder : sandbox.worktreePath };
   }
 
   /** Keeps .vulgr-worktrees out of `git status` without editing the user's .gitignore. */
@@ -162,30 +252,10 @@ export class WorktreeManager {
     }
 
     const sandboxGit = new GitUtils(worktreePath);
-    // Unstaged + staged changes in the worktree
-    const localDiff = await sandboxGit.getDiffAsync();
-
-    if (!baseBranch) {
-      return localDiff;
-    }
-
-    try {
-      // Also diff committed changes between baseBranch and sandbox HEAD
-      const range = baseBranch + '...HEAD';
-      const [branchDiff, committedFiles] = await Promise.all([
-        this.run(['diff', range], worktreePath),
-        this.run(['diff', '--name-only', '-z', range], worktreePath),
-      ]);
-
-      const combined = [branchDiff, localDiff.diff].filter(Boolean).join('\n');
-      return {
-        hasChanges: combined.trim().length > 0,
-        diff: combined,
-        filesChanged: Array.from(new Set([...localDiff.filesChanged, ...committedFiles.split('\0').filter(Boolean)])),
-      };
-    } catch {
-      return localDiff;
-    }
+    if (!baseBranch) return sandboxGit.getDiffAsync();
+    // From where it left the base, so what was committed and what wasn't show as one.
+    const start = await this.run(['merge-base', baseBranch, 'HEAD'], worktreePath).then((sha) => sha.trim(), () => '');
+    return sandboxGit.getDiffSince(start || baseBranch).catch(() => sandboxGit.getDiffAsync());
   }
 
   /**
@@ -203,9 +273,10 @@ export class WorktreeManager {
 
     // 1. Commit any remaining uncommitted work in the worktree
     if (existsSync(worktreePath)) {
-      try {
-        await sandboxGit.commitAllAsync(message);
-      } catch {}
+      const { error } = await sandboxGit.commitAllAsync(message);
+      // The worktree is deleted once it is merged: whatever didn't make it into a commit would be lost.
+      const left = await this.run(['status', '--porcelain'], worktreePath).catch(() => 'unknown');
+      if (left.trim()) return { success: false, error: error || 'Could not commit the changes in the worktree.' };
     }
 
     // 2. In primary workspace, merge the agent branch
@@ -228,11 +299,9 @@ export class WorktreeManager {
       let conflictFiles: string[] = [];
       if (isConflict) {
         try {
-          const status = await this.run(['status', '--porcelain']);
-          conflictFiles = status
-            .split('\n')
-            .filter((l) => l.startsWith('UU ') || l.startsWith('AA '))
-            .map((l) => l.substring(3).trim());
+          conflictFiles = (await this.run(['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
+          // The project goes back to how it was, rather than staying half merged; the work is still on its branch.
+          await this.run(['merge', '--abort']);
         } catch {}
       }
 
@@ -310,7 +379,8 @@ export class WorktreeManager {
 
     for (const line of lines) {
       if (line.startsWith('worktree ')) {
-        currentPath = line.substring(9).trim();
+        // Git for Windows writes paths with forward slashes; everything else here has the system's own.
+        currentPath = resolve(line.substring(9).trim());
       } else if (line.startsWith('branch ')) {
         currentBranch = line.substring(7).replace('refs/heads/', '').trim();
       } else if (line.trim().length === 0 && currentPath) {

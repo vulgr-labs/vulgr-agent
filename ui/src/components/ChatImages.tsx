@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type SetStateAction } from 'react';
-import { File as FileIcon, Plus, X } from 'lucide-react';
+import { File as FileIcon, Paperclip, X } from 'lucide-react';
 import { CHAT_ATTACHMENT_BUDGET, CHAT_ATTACHMENT_LIMIT, CHAT_IMAGE_BUDGET, chatAttachmentName, chatImageUrl, type ChatAttachment, type ChatFile } from '../../../src/types/parallelSession.js';
 
 export interface DraftAttachment { id: string; name: string; mediaType: string; data: string; previewUrl?: string }
@@ -179,7 +179,7 @@ export function ChatAttachmentPicker({ addFiles, isTr, className, iconSize = 15 
 }) {
   const label = isTr ? 'Dosya ekle' : 'Attach files';
   return <label className={className} title={label}>
-    <Plus size={iconSize} aria-hidden />
+    <Paperclip size={iconSize} aria-hidden />
     <input className="sr-only" type="file" multiple aria-label={label}
       onChange={(event) => { addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
   </label>;

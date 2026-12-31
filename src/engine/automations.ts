@@ -41,7 +41,7 @@ const ID = /^auto-[a-f0-9-]{36}$/;
 /** A daily slot missed by more than this (the app was closed) is skipped, not run late. */
 const CATCH_UP_MS = 60 * 60 * 1000;
 
-function cleanTrigger(input: unknown): AutomationTrigger | null {
+export function cleanTrigger(input: unknown): AutomationTrigger | null {
   const t = input as Partial<Record<string, unknown>> | null;
   if (!t || typeof t !== 'object') return null;
   if (t.kind === 'daily' && typeof t.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time)) {
@@ -93,7 +93,7 @@ function dailySlot(time: string, weekdaysOnly: boolean, now: Date): number | nul
 }
 
 /** Whether a scheduled automation should start now. `lastRun` is when it last started. */
-export function scheduleDue(automation: Automation, lastRun: number | undefined, now: Date): boolean {
+export function scheduleDue(automation: Pick<Automation, 'trigger' | 'createdAt'>, lastRun: number | undefined, now: Date): boolean {
   const { trigger } = automation;
   const since = Math.max(lastRun ?? 0, automation.createdAt);
   if (trigger.kind === 'interval') return now.getTime() - since >= trigger.hours * 3_600_000;

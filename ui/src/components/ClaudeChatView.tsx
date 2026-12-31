@@ -4,12 +4,13 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   Loader2,
-  Terminal as TerminalIcon,
   FileDiff,
   AlertTriangle,
   GitBranch,
+  GitFork,
   GitCompare,
   RotateCcw,
+  Bot,
   Users,
   Brain,
   ChevronDown,
@@ -21,8 +22,8 @@ import {
   Wrench,
   PanelLeftClose,
   PanelLeftOpen,
-  SquarePen,
-  SlidersHorizontal,
+  Bell,
+  Snowflake,
   Info,
   CornerDownRight,
   Trash2,
@@ -41,24 +42,34 @@ import {
   Zap,
   Server,
   Sliders,
-  Mic,
   CheckCircle2,
+  ClipboardPaste,
+  MessagesSquare,
+  FolderGit2,
+  Pencil,
+  TextQuote,
 } from 'lucide-react';
 import { CustomEndpointsModal } from './CustomEndpointsModal.js';
-import { CHROME_ROW, ChromeLead, DRAG, NO_DRAG, SidebarChromeRow, TerminalGlyph } from './WindowChrome.js';
-import { VulgrBrand } from './VulgrMark.js';
+import { CHROME_ROW, ChromeLead, ChromeTools, type ChromeToolsProps, DRAG, iconBtn, NO_DRAG, PanelCloseButton, SidebarChromeRow, type ViewTrail } from './WindowChrome.js';
+import { ChatGreeting } from './ChatGreeting.js';
 import { SidebarUser } from './SidebarUser.js';
+import { BotRail, RAIL_WIDTH } from './BotRail.js';
 import { ReviewView } from './ReviewView.js';
-import { BotsSection, NavRow, SearchRow, SIDEBAR_WIDTH } from './SidebarParts.js';
-import { WorkspaceCard } from './WorkspaceCard.js';
+import { BotsSection, FADE_END, NavRow, rowAction, RowMenu, SearchRow, SIDE_ROW, SIDEBAR_WIDTH, SideSection, type BotNav } from './SidebarParts.js';
+import { BranchMenu } from './BranchMenu.js';
+import { RunPlaceMenu } from './RunPlaceMenu.js';
 import { ContextUsageGauge } from './ContextUsageGauge.js';
-import { AgentLogo } from './AgentLogo.js';
+import { AgentLogo, AgentMark } from './AgentLogo.js';
 import { ParallelSessionChat } from './ParallelSessionChat.js';
-import { TerminalCard, terminalTitles, type TerminalNav } from './TerminalTabStrip.js';
+import { TerminalRow, TerminalTabIcon, terminalTitles, type TerminalNav } from './TerminalTabStrip.js';
 import type { WorkspaceTab } from '../types/warp.js';
 import { ToolTrace, type ToolTraceStep } from '../zeron/ToolCall.js';
 import { ThinkingMark, ShimmerLabel } from './micro/ThinkingMark.js';
-import { SendGlyph, ListeningBars } from './micro/PromptBarParts.js';
+import { DotMark, FoldPill, LivePill, ThoughtRail, Took, tookText, useSeconds, type Doing } from './micro/WorkLine.js';
+import { SendGlyph } from './micro/PromptBarParts.js';
+import { setAmbience, useAmbience } from '../ambience.js';
+import { OctopusBackdrop } from './micro/OctopusBackdrop.js';
+import { Snowfall } from './micro/Snowfall.js';
 import { ToastStack, useToastStack } from './micro/ToastStack.js';
 import { EffortSlider } from './micro/EffortSlider.js';
 import { FireCanvas } from './micro/FireCanvas.js';
@@ -76,27 +87,29 @@ import {
   agentTint,
   mixA,
   type TaskChipState,
-  SessionCollabPanel,
-  TeamArea,
   freeLimitText,
   useSessionEventFeed,
   type CollabEvent,
   type CollabState,
 } from './micro/TeamStage.js';
+import { TeamWork, type TeamAgent, type TeamSeat } from './TeamWork.js';
 import { toast } from 'sonner';
-import { useDictation } from '../hooks/useDictation.js';
 import { ChatInput } from './ChatInput.js';
+import { useContextMenu } from './FloatingMenu.js';
+import { copyText, pasteInto, shortcut, textMenu } from './textMenu.js';
 import { BotChat, type BotView } from './BotChat.js';
 import { PracticeOffer } from './PracticeOffer.js';
 import type { ChatAgentStatus } from './PracticePanel.js';
 import { mentionedRequest } from '../../../src/engine/bot.js';
-import type { BotNav } from './SidebarParts.js';
 import { ChatContent, ChatFileScope, ChatText } from './ChatContent.js';
 import { toChatAttachments, chatAttachmentPreviews, ChatImageGrid, ChatAttachmentPicker, ChatAttachmentStatus, DraftAttachments, useChatAttachments } from './ChatImages.js';
 import { chatImageUrl, type ChatAttachment } from '../../../src/types/parallelSession.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { ProjectMenu } from '../zeron/ProjectMenu.js';
 import { titleFromPrompt } from '../utils/workTitle.js';
+import { ipcErrorText } from '../utils/ipcError.js';
+import { createWorktree } from '../utils/createWorktree.js';
+import { continuedTitle, isInside, projectOf, worktreeName } from '../utils/worktree.js';
 import {
   reduceChatEvent,
   appendUserMessage,
@@ -123,7 +136,12 @@ const FilesView = React.lazy(() => import('./FilesView.js').then((m) => ({ defau
 export type { ChatAgentId };
 
 interface ClaudeChatViewProps {
+  /** The chat panel is on screen. The sidebar always is, and chats go on working without the panel. */
   isOpen: boolean;
+  /** Something else fills the window (the welcome), so what moves behind the chat can rest. */
+  covered?: boolean;
+  /** Brings the chat panel into view, for a chat picked in the sidebar. */
+  onOpen: () => void;
   /** The open bot's conversation, shown in the chat panel in place of the current chat. */
   bot?: BotView;
   botOpen?: boolean;
@@ -132,7 +150,10 @@ interface ClaudeChatViewProps {
   /** Deletes a bot (the last one too: a fresh one takes its place). */
   onBotDelete?: (id: string) => Promise<void>;
   onBotOpenChange?: (open: boolean) => void;
-  onClose: () => void;
+  /** Closes the chat panel; missing while nothing else would be left on screen. */
+  onClose?: () => void;
+  sidebarOpen: boolean;
+  onSidebarOpenChange: (open: boolean) => void;
   cwd: string;
   chatCwd: string;
   projectChangesRevision: number;
@@ -142,16 +163,39 @@ interface ClaudeChatViewProps {
   initialPrompt?: string;
   onClearInitialPrompt?: () => void;
   onWorkspaceChange?: (newCwd: string) => void;
-  /** App tools (search, menu, window controls) for the end of the header row. */
-  chromeTools?: React.ReactNode;
+  /** App tools (search, window controls and more) for the end of the header row; missing while another header has them. */
+  chromeTools?: ChromeToolsProps;
   /** The terminal is open beside the chat: the chat keeps the left part, this much is left free on the right. */
   terminalInset?: string;
-  /** The header's menu of what opens beside the chat (terminal, files, changes, agent CLIs). */
-  besideMenu?: React.ReactNode;
+  /** The plus after the chat's title: a menu of what opens beside the chat (terminal, files, changes, agent CLIs). A terminal opened there belongs to the chat with that id. */
+  besideMenu?: (chatId: () => string) => React.ReactNode;
+  /** Set while a chat is on screen: gives that chat's id. */
+  openChatId?: React.MutableRefObject<(() => string) | null>;
+  /** Set here: adds files to the message being written, as pasting them would. */
+  attachToChat?: React.MutableRefObject<((files: File[]) => void) | null>;
+  /** Kept up to date with the folders of the chats an agent works in now. */
+  runningFolders?: React.MutableRefObject<string[]>;
+  /** Set here: moves the saved chats of a worktree that is gone back to its project. */
+  leaveWorktree?: React.MutableRefObject<((path: string) => void) | null>;
+  trail?: ViewTrail;
+  /** An agent's result waits in one of the project's worktrees. */
+  hasUnreadSandbox?: boolean;
+  onOpenRepository?: () => void;
+  repositoryOpen?: boolean;
+  /** Tells which chat is on screen: its id, or null for one nothing was said in yet. */
+  onChatShown?: (id: string | null) => void;
+  /** Set here: opens a saved chat, or a new one for null; false when that chat is gone. */
+  showChat?: React.MutableRefObject<((id: string | null) => boolean) | null>;
+  /** Shows the worktrees, the open chat's first: their changes, merging and throwing them out. */
+  onOpenWorktrees?: () => void;
+  onWorktreeCreated?: () => void;
   /** The terminals, for the sidebar's Terminals section. */
   terminals?: TerminalNav;
   onOpenSettings?: () => void;
-  automation?: { badge: number; active: boolean; onOpen: () => void; bot?: BotNav };
+  botNav?: BotNav;
+  /** How many approvals wait on the user, wherever they were asked for. */
+  waiting?: number;
+  onOpenWaiting?: () => void;
   onBranchSwitched?: () => void;
   onOpenPullRequest?: () => void;
   /** Discard changes in a folder (the chat's may differ from the app's); the app offers Undo. */
@@ -282,6 +326,8 @@ interface ChatSummary {
   createdAt: number;
   updatedAt: number;
   messageCount: number;
+  /** The chat this one was continued from. */
+  forkOf?: { id: string; title: string };
 }
 
 function timeAgo(at: number, isTr: boolean): string {
@@ -348,11 +394,10 @@ function thinkingSteps(text: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Reasoning shown inline (from the "AI Thinking Chat" design): the Vulgr mark turns
- * while the agent thinks and the latest steps scroll by underneath; once it settles
- * the mark folds into a check and the trace collapses to a summary.
- */
+/** How long each thought we watched took, by message; the block is built anew when it moves into the agent's work. */
+const thoughtSecs = new Map<string, number>();
+
+/** Reasoning shown inline: a live pill with the latest steps under it, which settles to "Thought for 8s". */
 const ThinkingBlock: React.FC<{ message: ChatMessage; isTr: boolean; openAll: boolean; openAllVersion: number }> = ({
   message,
   isTr,
@@ -362,57 +407,31 @@ const ThinkingBlock: React.FC<{ message: ChatMessage; isTr: boolean; openAll: bo
   const [open, setOpen] = useState(openAll);
   useEffect(() => setOpen(openAll), [openAll, openAllVersion]);
   const working = !!message.streaming;
-  // Only time thinking we watched happen; reloaded history has no duration.
-  const startedAtRef = useRef<number | null>(working ? Date.now() : null);
-  const [tookSecs, setTookSecs] = useState<number | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!working) {
-      if (startedAtRef.current != null) setTookSecs((Date.now() - startedAtRef.current) / 1000);
-      return undefined;
-    }
-    if (startedAtRef.current == null) startedAtRef.current = Date.now();
-    const id = setInterval(() => setElapsed((Date.now() - (startedAtRef.current ?? Date.now())) / 1000), 100);
-    return () => clearInterval(id);
-  }, [working]);
+  const secs = useSeconds(working);
+  // Only thinking we watched has a duration; reloaded history does not.
+  if (working) thoughtSecs.set(message.id, secs);
+  const watchedSecs = thoughtSecs.get(message.id);
 
   const steps = thinkingSteps(message.text || '');
   const recent = steps.slice(-3);
   const offset = steps.length - recent.length;
-  const fmtSecs = (v: number) => (v < 60 ? `${v.toFixed(1)}s` : `${Math.floor(v / 60)}m ${Math.round(v % 60)}s`);
-  const stepWord = (n: number) => (isTr ? `${n} adım` : `${n} step${n === 1 ? '' : 's'}`);
+  const took = <Took>{tookText(watchedSecs ?? 0, isTr)}</Took>;
 
   return (
-    <div className="px-0.5">
-      <div className="flex items-center gap-2 text-[12px] text-zinc-500">
-        <ThinkingMark working={working} size={15} accent={BRAND_RED} />
-        {working ? (
-          <>
-            <ShimmerLabel text={isTr ? 'Düşünüyor' : 'Thinking'} accent={BRAND_RED} />
-            <span className="font-mono text-[11px] tabular-nums text-zinc-600">{fmtSecs(elapsed)}</span>
-          </>
-        ) : tookSecs != null ? (
-          <span className="text-[#3fb36b]">
-            {isTr ? 'Düşündü' : 'Thought'}
-            <span className="text-zinc-500">
-              {' '}
-              · {fmtSecs(tookSecs)}
-              {steps.length > 0 && `, ${stepWord(steps.length)}`}
-            </span>
-          </span>
-        ) : (
-          <span>{isTr ? 'Düşünce süreci' : 'Thought process'}</span>
-        )}
-        {message.agent && <span className="text-zinc-600">· {agentLabel(message.agent)}</span>}
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="p-0.5 rounded text-zinc-600 hover:text-zinc-300 hover:bg-fg/[0.06] transition-colors"
+    <div>
+      {working ? (
+        <LivePill doing="think" label={isTr ? 'Düşünüyor' : 'Thinking'} secs={secs} isTr={isTr} />
+      ) : (
+        <FoldPill
+          open={open}
+          onToggle={() => setOpen((v) => !v)}
           title={open ? (isTr ? 'Düşünceyi gizle' : 'Hide thinking') : isTr ? 'Düşünceyi göster' : 'Show thinking'}
+          state="rest"
+          details={message.agent ? [agentLabel(message.agent)] : []}
         >
-          <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
-        </button>
-      </div>
+          {watchedSecs != null ? (isTr ? <>{took} düşündü</> : <>Thought for {took}</>) : isTr ? 'Düşünce süreci' : 'Thought process'}
+        </FoldPill>
+      )}
       {/* Live trace while thinking; folds away when it settles. */}
       <div
         className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${
@@ -420,71 +439,45 @@ const ThinkingBlock: React.FC<{ message: ChatMessage; isTr: boolean; openAll: bo
         }`}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="mt-2 ml-[7px] pl-3 border-l-2 border-zinc-800 flex flex-col gap-1">
-            {recent.map((step, i) => {
-              const current = i === recent.length - 1;
-              return (
-                <div
-                  key={offset + i}
-                  className="flex items-center gap-2 font-mono text-[11px] min-w-0 transition-colors duration-300 starting:opacity-0 starting:-translate-x-2 [transition-property:opacity,transform,color]"
-                  style={{ color: current ? 'var(--color-zinc-400)' : 'var(--color-zinc-500)' }}
-                >
-                  <span className="w-3 flex-none text-center" style={{ color: current ? 'var(--color-zinc-500)' : BRAND_RED }}>
-                    {current ? '›' : '✓'}
-                  </span>
-                  <span className="truncate">{step}</span>
-                </div>
-              );
-            })}
+          <div className="pt-2.5 pb-1">
+            <ThoughtRail steps={recent} first={offset} live />
           </div>
         </div>
       </div>
       {open && !working && (
-        <div className="mt-1 ml-[7px] pl-3 border-l-2 border-zinc-800 text-[13px] text-zinc-500 leading-relaxed whitespace-pre-wrap break-words">
-          {message.text}
+        <div className="pt-2.5 pb-1 transition-opacity duration-300 starting:opacity-0">
+          <ThoughtRail steps={(message.text || '').trim().split(/\n\s*\n/)} />
         </div>
       )}
     </div>
   );
 };
 
-/** Run status under the transcript, in the same language as ThinkingBlock: the mark turns while the agent works and folds into a check when the run ends. */
-const RunStatus: React.FC<{ running: boolean; outcome?: 'done' | 'error'; label: string; isTr: boolean }> = ({
+/** Run status under the transcript, in the same look as ThinkingBlock. */
+const RunStatus: React.FC<{ running: boolean; outcome?: 'done' | 'error'; doing: Doing; isTr: boolean }> = ({
   running,
   outcome,
-  label,
+  doing,
   isTr,
 }) => {
-  const startedAtRef = useRef(Date.now());
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!running) return undefined;
-    startedAtRef.current = Date.now();
-    setElapsed(0);
-    const id = setInterval(() => setElapsed((Date.now() - startedAtRef.current) / 1000), 100);
-    return () => clearInterval(id);
-  }, [running]);
-  const took = elapsed < 60 ? `${elapsed.toFixed(1)}s` : `${Math.floor(elapsed / 60)}m ${Math.round(elapsed % 60)}s`;
-  const failed = !running && outcome === 'error';
+  const secs = useSeconds(running);
+  if (running) {
+    const label = {
+      think: isTr ? 'Düşünüyor' : 'Thinking',
+      write: isTr ? 'Yazıyor' : 'Writing',
+      tools: isTr ? 'Araç kullanıyor' : 'Using tools',
+    }[doing];
+    return <LivePill doing={doing} label={label} secs={secs} isTr={isTr} />;
+  }
+  const failed = outcome === 'error';
   return (
-    <div className="flex items-center gap-2 text-[12px] text-zinc-500">
-      <ThinkingMark working={running} size={15} accent={BRAND_RED} morph={!failed} />
-      {running ? (
-        <>
-          <ShimmerLabel text={label} accent={BRAND_RED} />
-          <span className="font-mono text-[11px] tabular-nums text-zinc-600">{took}</span>
-        </>
-      ) : failed ? (
-        <span className="text-red-400">
-          {isTr ? 'Hata ile bitti' : 'Failed'}
-          <span className="text-zinc-500"> · {took}</span>
-        </span>
-      ) : (
-        <span className="text-zinc-400">
-          {isTr ? 'Tamamlandı' : 'Completed'}
-          <span className="text-zinc-500"> · {took}</span>
-        </span>
-      )}
+    <div className="flex items-center gap-2.5 h-9 pl-3 text-[13px] leading-5 tabular-nums text-zinc-500">
+      <DotMark state={failed ? 'error' : 'done'} />
+      <span className={failed ? 'text-red-400' : 'text-zinc-400'}>
+        {failed ? (isTr ? 'Hata ile bitti' : 'Failed') : isTr ? 'Tamamlandı' : 'Completed'}
+      </span>
+      {/* Zero when this line did not see the run, such as after coming back to the chat. */}
+      {secs > 0 && tookText(secs, isTr)}
     </div>
   );
 };
@@ -533,7 +526,7 @@ const AssistantBubble: React.FC<{ message: ChatMessage; isTr: boolean; hideActiv
   const steps = message.activity ?? [];
   const placeholder = message.streaming && !message.text;
   return (
-    <div className="text-[14px] leading-relaxed text-zinc-200 px-0.5">
+    <div data-message-id={message.id} className="text-[14px] leading-relaxed text-zinc-200 px-0.5">
       <div className="flex flex-wrap items-center gap-2 mb-1 text-[11px] text-zinc-500">
         <AgentLogo id={agent} name={agentLabel(agent)} size={16} />
         <span className="font-semibold text-zinc-300">{seatLabel(agent, message.member)}</span>
@@ -553,7 +546,7 @@ const AssistantBubble: React.FC<{ message: ChatMessage; isTr: boolean; hideActiv
       </div>
       {!hideActivity && steps.length > 0 && <ActivityList items={steps} streaming={message.streaming} isTr={isTr} />}
       {placeholder ? null /* the run status line under the transcript shows progress */ : message.streaming ? (
-        <div className="whitespace-pre-wrap break-words"><ChatText text={message.text} /></div>
+        <div className="whitespace-pre-wrap break-words leading-[1.65]"><ChatText text={message.text} /></div>
       ) : (
         <ChatText text={message.text} markdown />
       )}
@@ -602,7 +595,7 @@ const TaskPlanCard: React.FC<{ message: ChatMessage; isTr: boolean }> = ({ messa
 /** A teammate's message in a shared session: on the other side from your own, with their name. */
 const TeammateBubble: React.FC<{ message: ChatMessage }> = ({ message }) => (
   <div className="flex justify-start">
-    <div className="max-w-[80%] rounded-2xl rounded-bl-md bg-fg/[0.04] border border-fg/10 px-4 py-2 text-[13px] leading-relaxed text-zinc-200">
+    <div data-message-id={message.id} className="max-w-[80%] rounded-2xl rounded-bl-md bg-fg/[0.04] border border-fg/10 px-4 py-2 text-[13px] leading-relaxed text-zinc-200">
       <div className="text-[11px] font-medium text-zinc-400 mb-0.5">{message.author}</div>
       <ChatContent text={message.text} images={message.images} files={message.files} />
     </div>
@@ -612,7 +605,7 @@ const TeammateBubble: React.FC<{ message: ChatMessage }> = ({ message }) => (
 const UserBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[80%] rounded-2xl rounded-br-md bg-fg/[0.08] border border-fg/10 px-4 py-2 text-[13px] leading-relaxed text-zinc-100">
+      <div data-message-id={message.id} className="max-w-[80%] rounded-2xl rounded-br-md bg-fg/[0.08] border border-fg/10 px-4 py-2 text-[13px] leading-relaxed text-zinc-100">
         <ChatContent text={message.text} images={message.images} files={message.files} />
       </div>
     </div>
@@ -746,99 +739,27 @@ type RenderItem =
   | DiscussionItem
   | { kind: 'team_discussion'; group: TeamDiscussionGroup };
 
-/** One collapsible discussion turn within the team discussion drawer. */
-const DiscussionTurnRow: React.FC<{
-  message: ChatMessage;
-  isTr: boolean;
-  openAll: boolean;
-  openAllVersion: number;
-}> = ({ message, isTr, openAll, openAllVersion }) => {
-  const [open, setOpen] = useState(message.streaming ?? false);
-  const userToggledRef = useRef(false);
-
-  useEffect(() => {
-    if (!userToggledRef.current) {
-      setOpen(openAll);
-    }
-  }, [openAll, openAllVersion]);
-
-  useEffect(() => {
-    if (message.streaming && !userToggledRef.current) {
-      setOpen(true);
-    }
-  }, [message.streaming]);
-
-  const agent = message.agent || 'claude';
+/** One turn of a lone agent inside its opened work: the steps it took and what it said, without a card of its own. */
+const WorkTurn: React.FC<{ message: ChatMessage; isTr: boolean }> = ({ message, isTr }) => {
   const steps = message.activity ?? [];
-  const preview = message.text
-    ? message.text.replace(/\s+/g, ' ').slice(0, 90) + (message.text.length > 90 ? '…' : '')
-    : message.streaming
-    ? isTr
-      ? 'Yanıt yazılıyor…'
-      : 'Writing reply…'
-    : '';
-
+  const meta = [message.model, message.tokensUsed != null && `${message.tokensUsed.toLocaleString()} tok`].filter(Boolean);
   return (
-    <div className="rounded-lg border border-fg/[0.06] bg-fg/[0.02] overflow-hidden text-[13px]">
-      <button
-        type="button"
-        onClick={() => {
-          userToggledRef.current = true;
-          setOpen((v) => !v);
-        }}
-        className="w-full flex items-center justify-between px-3 py-2 hover:bg-fg/[0.04] transition-colors text-left"
-        aria-expanded={open}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <ChevronRight
-            size={12}
-            className={`text-zinc-500 transition-transform duration-150 flex-shrink-0 ${open ? 'rotate-90' : ''}`}
-          />
-          <AgentLogo id={agent} name={agentLabel(agent)} size={14} className="flex-shrink-0" />
-          <span className="font-semibold text-zinc-200 truncate">{seatLabel(agent, message.member)}</span>
-          {message.replyTo ? (
-            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 truncate">
-              <CornerDownRight size={10} />
-              {seatLabel(message.replyTo, message.replyToMember)}
-            </span>
-          ) : (
-            message.roleLabel && (
-              <span className="text-[11px] text-zinc-500 truncate">· {message.roleLabel}</span>
-            )
-          )}
-          {!open && preview && (
-            <span className="text-zinc-500 truncate text-[12px] max-w-[280px]">
-              {preview}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0 text-[11px] text-zinc-500">
-          {message.model && <span className="font-mono text-[10px] text-zinc-600">{message.model}</span>}
-          {message.tokensUsed != null && (
-            <span className="font-mono text-[10px] text-zinc-600">{message.tokensUsed.toLocaleString()} tok</span>
-          )}
-          {message.streaming && <ThinkingMark working size={11} accent={BRAND_RED} morph={false} />}
-        </div>
-      </button>
-
-      {open && (
-        <div className="px-3 pt-2 pb-3 border-t border-fg/[0.04] text-zinc-300 leading-relaxed">
-          {steps.length > 0 && <ActivityList items={steps} streaming={message.streaming} isTr={isTr} />}
-          {message.streaming ? (
-            <div className="whitespace-pre-wrap break-words"><ChatText text={message.text} /></div>
-          ) : (
-            <ChatText text={message.text} markdown />
-          )}
-          <ChatImageGrid images={message.images} alt={isTr ? 'Ajan görseli' : 'Agent image'} />
-        </div>
+    <div data-message-id={message.id} className="text-[13px] leading-relaxed text-zinc-400 break-words">
+      {steps.length > 0 && <ActivityList items={steps} streaming={message.streaming} isTr={isTr} />}
+      {message.streaming ? (
+        <div className="whitespace-pre-wrap"><ChatText text={message.text} /></div>
+      ) : (
+        <ChatText text={message.text} markdown />
       )}
+      <ChatImageGrid images={message.images} alt={isTr ? 'Ajan görseli' : 'Agent image'} />
+      {meta.length > 0 && <div className="mt-0.5 text-[11px] text-zinc-600">{meta.join(' · ')}</div>}
     </div>
   );
 };
 
 /**
- * Collapsible Antigravity-style drawer displaying the intermediate team discussion,
- * turns, tool executions, and thinking above the main answer.
+ * A lone agent's work above its answer: one pill ("Worked for 4s | 2 turns") that
+ * opens the turns, tool runs and thinking behind it.
  */
 const WorkDrawer: React.FC<{
   group: TeamDiscussionGroup;
@@ -863,84 +784,38 @@ const WorkDrawer: React.FC<{
     }
   }, [group.isRunning]);
 
+  const details = [
+    group.turnCount > 1 && (isTr ? `${group.turnCount} tur` : `${group.turnCount} turns`),
+    group.activities?.length &&
+      (isTr ? `${group.activities.length} adım` : `${group.activities.length} step${group.activities.length === 1 ? '' : 's'}`),
+  ].filter((d): d is string => !!d);
+  const took = group.durationSec ? <Took>{tookText(group.durationSec, isTr)}</Took> : null;
+  // The turns below show their own steps; the answer under this line leaves its steps to be shown here.
+  const inTurns = new Set(group.items.flatMap((it) => (it.kind === 'message' ? it.message.activity ?? [] : [])));
+  const answerSteps = (group.activities ?? []).filter((step) => !inTurns.has(step));
+
   return (
-    <div className="rounded-xl border border-fg/[0.08] bg-base-elevated overflow-hidden my-3 shadow-sm">
-      <button
-        type="button"
-        onClick={() => {
+    <div>
+      <FoldPill
+        open={isOpen}
+        onToggle={() => {
           userToggledRef.current = true;
           setIsOpen((v) => !v);
         }}
-        className="w-full flex items-center justify-between px-4 py-3 bg-fg/[0.02] hover:bg-fg/[0.05] transition-colors text-left"
-        aria-expanded={isOpen}
-        aria-label={
-          isOpen
-            ? isTr
-              ? 'Tartışma çekmecesini kapat'
-              : 'Collapse discussion drawer'
-            : isTr
-            ? 'Tartışma çekmecesini aç'
-            : 'Expand discussion drawer'
-        }
+        title={isOpen ? (isTr ? 'Ayrıntıları gizle' : 'Hide details') : isTr ? 'Ayrıntıları göster' : 'Show details'}
+        // The run status under the chat is the one that moves.
+        state={group.isRunning ? 'rest' : 'done'}
+        details={details}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <ChevronRight
-            size={13}
-            className={`text-zinc-500 transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-90' : ''}`}
-            aria-hidden="true"
-          />
-          {group.isRunning ? (
-            <ThinkingMark working size={13} accent={BRAND_RED} morph={false} />
-          ) : (
-            <Users size={13} className="text-zinc-400 flex-shrink-0" aria-hidden="true" />
-          )}
-          <div className="flex items-center gap-2 min-w-0 text-[13px]">
-            {group.isRunning ? (
-              <span className="text-zinc-200 font-medium truncate">
-                {isTr
-                  ? `Ekip çalışıyor… · ${group.turnCount}. tur${group.activeSpeaker ? ` (${group.activeSpeaker.toUpperCase()} yanıtlıyor)` : ''}`
-                  : `Team working… · Turn ${group.turnCount}${group.activeSpeaker ? ` (${group.activeSpeaker.toUpperCase()} replying)` : ''}`}
-              </span>
-            ) : (
-              <>
-                <span className="text-zinc-300 font-medium">
-                  {group.durationSec != null && group.durationSec > 0
-                    ? isTr
-                      ? `${group.durationSec} sn çalıştı`
-                      : `Worked for ${group.durationSec}s`
-                    : isTr
-                    ? 'İşlem tamamlandı'
-                    : 'Work completed'}
-                </span>
-                <span className="text-zinc-600">·</span>
-                <span className="text-zinc-400 truncate">
-                  {isTr
-                    ? `${group.agents.length > 1 ? `${group.agents.length} ajan · ` : ''}${group.turnCount > 1 ? `${group.turnCount} tur` : ''}${
-                        group.activities?.length ? `${group.turnCount > 1 ? ' · ' : ''}${group.activities.length} araç adımı` : group.turnCount <= 1 ? 'Tamamlandı' : ''
-                      }`
-                    : `${group.agents.length > 1 ? `${group.agents.length} agents · ` : ''}${group.turnCount > 1 ? `${group.turnCount} turns` : ''}${
-                        group.activities?.length ? `${group.turnCount > 1 ? ' · ' : ''}${group.activities.length} tool steps` : group.turnCount <= 1 ? 'Completed' : ''
-                      }`}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 flex-shrink-0 ml-3">
-          <div className="flex -space-x-2 items-center">
-            {group.agents.map((a) => (
-              <AgentLogo key={a} id={a} name={agentLabel(a)} size={16} className="ring-2 ring-base-elevated" />
-            ))}
-          </div>
-          <span className="text-[11px] text-zinc-500 font-medium">
-            {isOpen ? (isTr ? 'Gizle' : 'İncele') : (isTr ? 'İncele' : 'Details')}
-          </span>
-        </div>
-      </button>
+        {group.isRunning
+          ? isTr ? 'Çalışıyor' : 'Working'
+          : took
+          ? isTr ? <>{took} çalıştı</> : <>Worked for {took}</>
+          : isTr ? 'Tamamlandı' : 'Completed'}
+      </FoldPill>
 
       {isOpen && (
-        <div className="border-t border-fg/[0.06] p-3 space-y-3 bg-black/15">
+        <div className="mt-3 ml-[17px] pl-5 border-l border-zinc-800 space-y-3 transition-opacity duration-300 starting:opacity-0">
           {withToolRuns(group.items).map((it) => {
             if (it.kind === 'tool_run') {
               return <ToolTrace key={it.key} steps={it.steps} isTr={isTr} active={!!group.isRunning} />;
@@ -948,15 +823,7 @@ const WorkDrawer: React.FC<{
             if (it.kind === 'tool') return null; // folded into a tool_run above
             const m = it.message;
             if (m.kind === 'assistant') {
-              return (
-                <DiscussionTurnRow
-                  key={m.id}
-                  message={m}
-                  isTr={isTr}
-                  openAll={openAll}
-                  openAllVersion={openAllVersion}
-                />
-              );
+              return <WorkTurn key={m.id} message={m} isTr={isTr} />;
             }
             if (m.kind === 'thinking') {
               return <ThinkingBlock key={m.id} message={m} isTr={isTr} openAll={openAll} openAllVersion={openAllVersion} />;
@@ -970,19 +837,7 @@ const WorkDrawer: React.FC<{
             return null;
           })}
 
-          {group.activities && group.activities.length > 0 && (
-            <div className="rounded-lg border border-fg/[0.06] bg-fg/[0.02] p-3">
-              <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400 mb-2">
-                <TerminalIcon size={12} className="text-zinc-500" />
-                <span>
-                  {isTr
-                    ? `Çalıştırılan komutlar ve araçlar (${group.activities.length} adım)`
-                    : `Executed commands and tools (${group.activities.length} steps)`}
-                </span>
-              </div>
-              <ActivityList items={group.activities} isTr={isTr} />
-            </div>
-          )}
+          {answerSteps.length > 0 && <ActivityList items={answerSteps} streaming={group.isRunning} isTr={isTr} />}
         </div>
       )}
     </div>
@@ -1169,7 +1024,7 @@ const TeamTurn: React.FC<{ message: ChatMessage; isTr: boolean }> = ({ message, 
       )}
       {open && !toolsLive && <ActivityList items={steps} isTr={isTr} />}
       {(message.text || !message.streaming) && (
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex gap-3">
+        <motion.div data-message-id={message.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex gap-3">
           <AgentLogo id={agent} name={agentLabel(agent)} size={24} className="mt-0.5" />
           <div className="flex flex-col gap-1 min-w-0 flex-1">
             <div className="text-[14px] leading-relaxed text-zinc-100 break-words">
@@ -1578,7 +1433,8 @@ function buildRenderItems(messages: ChatMessage[], isRunning = false, liveTeam?:
 
       const hasSummary = assistantItems.some((it) => it.message.isSummary);
       const teamMarks = turnItems.some(
-        (it) => it.kind === 'message' && (it.message.kind === 'task_plan' || !!it.message.roleLabel)
+        // A thought always carries a label ("Thinking process"), also when one agent works alone.
+        (it) => it.kind === 'message' && it.message.kind !== 'thinking' && (it.message.kind === 'task_plan' || !!it.message.roleLabel)
       );
       const isTeamDiscussion =
         hasSummary ||
@@ -1810,8 +1666,9 @@ const AgentModelMenu: React.FC<AgentModelMenuProps> = ({
       on ? 'bg-fg/[0.12] text-white' : 'text-zinc-400 hover:bg-fg/[0.06]'
     }`;
 
-  // The picker opens toward whichever side has room, and never past the window's edges;
-  // when neither side fits it, the model list scrolls inside it.
+  // The picker opens upward with its right edge on the button's, like the other menus in the row, and never
+  // past the window's edges; with little room the model list scrolls inside it. Only a button near the top of
+  // a small window makes it open downward.
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [place, setPlace] = useState<React.CSSProperties | null>(null);
   useLayoutEffect(() => {
@@ -1821,13 +1678,13 @@ const AgentModelMenu: React.FC<AgentModelMenuProps> = ({
       if (!r) return;
       const GAP = 8;
       const WINDOW_EDGE = 8;
-      const left = Math.max(WINDOW_EDGE, Math.min(r.left, window.innerWidth - 460 - WINDOW_EDGE));
+      const right = Math.max(WINDOW_EDGE, Math.min(window.innerWidth - r.right, window.innerWidth - 460 - WINDOW_EDGE));
       const above = r.top - GAP - WINDOW_EDGE;
       const below = window.innerHeight - r.bottom - GAP - WINDOW_EDGE;
       setPlace(
-        below >= PICKER_FULL_HEIGHT || below > above
-          ? { left, top: r.bottom + GAP, maxHeight: below }
-          : { left, bottom: window.innerHeight - r.top + GAP, maxHeight: above }
+        above < PICKER_MIN_HEIGHT && below > above
+          ? { right, top: r.bottom + GAP, maxHeight: below }
+          : { right, bottom: window.innerHeight - r.top + GAP, maxHeight: above }
       );
     };
     measure();
@@ -1836,27 +1693,26 @@ const AgentModelMenu: React.FC<AgentModelMenuProps> = ({
   }, [open]);
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <button
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 text-zinc-300 hover:text-white transition-colors"
+        className="flex max-w-full items-center gap-2 text-zinc-300 hover:text-white transition-colors"
         title={isTr ? 'Ajan, model ve efor seç' : 'Choose agent, model and effort'}
       >
-        <AgentLogo id={agent} name={agentLabel(agent)} size={16} />
-        <span className="font-medium text-zinc-200">{family?.label ?? agentLabel(agent)}</span>
+        <AgentMark id={agent} name={agentLabel(agent)} size={15} />
+        <span className="min-w-0 truncate text-[var(--chat-ink)]">{family?.label ?? agentLabel(agent)}</span>
         {shownEffort &&
           (topEffort ? (
-            <span className="effort-hot-label font-mono text-[11px] font-semibold uppercase tracking-[0.1em]">
-              {shownEffort === 'max' ? 'ULTRA' : EFFORT_LABEL[shownEffort]}
+            <span className="effort-hot-label">
+              {shownEffort === 'max' ? 'Ultra' : EFFORT_LABEL[shownEffort]}
             </span>
           ) : (
-            <span className="text-zinc-500">{EFFORT_LABEL[shownEffort]}</span>
+            <span className="text-[var(--chat-muted)]">{EFFORT_LABEL[shownEffort]}</span>
           ))}
-        {thinkingOn && agent !== 'claude' && <span className="text-zinc-500">Thinking</span>}
-        {fastOn && <span className="text-zinc-500">Fast</span>}
-        <ChevronDown size={12} className="text-zinc-600" />
+        {thinkingOn && agent !== 'claude' && <span className="text-[var(--chat-muted)]">Thinking</span>}
+        {fastOn && <span className="text-[var(--chat-muted)]">Fast</span>}
       </button>
 
       {open && place && createPortal(
@@ -1870,7 +1726,8 @@ const AgentModelMenu: React.FC<AgentModelMenuProps> = ({
                 : 'border-fg/10 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)]'
             }`}
           >
-            <div className="flex min-h-[120px] flex-1 max-h-[320px]">
+            {/* One height for every agent, so the list doesn't move under the pointer when another is picked. */}
+            <div className="flex h-[320px] min-h-[120px] shrink">
               <div className="w-[172px] flex-shrink-0 border-r border-fg/[0.06] p-1.5 overflow-y-auto">
                 <div className="px-2 pt-1 pb-1.5 text-[12px] text-zinc-500">
                   {isTr ? 'Ajan' : 'Agent'}
@@ -1885,7 +1742,7 @@ const AgentModelMenu: React.FC<AgentModelMenuProps> = ({
                     }`}
                     title={available[a.id] === false ? (isTr ? 'Kurulu değil' : 'Not installed') : a.label}
                   >
-                    <AgentLogo id={a.id} name={a.label} size={16} dim={available[a.id] === false} />
+                    <AgentMark id={a.id} name={a.label} size={16} dim={available[a.id] === false} />
                     <span className={`truncate ${available[a.id] === false ? 'text-zinc-600' : ''}`}>{a.label}</span>
                   </button>
                 ))}
@@ -1965,20 +1822,15 @@ const AgentModelMenu: React.FC<AgentModelMenuProps> = ({
                   highHint={providerControlled ? (isTr ? 'Akıllı' : 'Smarter') : (isTr ? 'Canlı' : 'Vivid')}
                   accent={accent}
                 />
-                {!providerControlled && (
-                  <p className="px-3 pb-2 text-[11px] text-zinc-400">
-                    {isTr ? 'Bu model ayarlanabilir efor bildirmiyor. Bar yalnızca görsel efekti kontrol eder.' : 'This model does not report adjustable effort. The slider controls the visual effect only.'}
-                  </p>
-                )}
               </div>
             )}
             <div className="flex-shrink-0 border-t border-fg/[0.06] px-3 py-2 flex items-center gap-2">
-              {efforts.length === 0 && (
-                <span className="text-[11px] text-zinc-600">
-                  {isTr ? 'Efor seçeneği yok' : 'No effort levels'}
+              {!providerControlled && (
+                <span className="text-[11px] text-zinc-500">
+                  {isTr ? 'Efor ayarı yok, çubuk yalnızca efekti değiştirir' : 'No effort levels: the slider only changes the effect'}
                 </span>
               )}
-              {efforts.length === 0 && (family?.thinkingToggle || family?.fastToggle) && (
+              {!providerControlled && (family?.thinkingToggle || family?.fastToggle) && (
                 <div className="w-px h-4 bg-fg/[0.08]" />
               )}
               {family?.thinkingToggle && (
@@ -2091,6 +1943,8 @@ const TeamMenu: React.FC<{
   isTr,
 }) => {
   const [open, setOpen] = useState(false);
+  // The menu opens upward, so it gets the room above its button and scrolls past that.
+  const [maxHeight, setMaxHeight] = useState(560);
   const seats = teamSeats(team);
   const overLimit = team.length > maxSeats;
   const roles = new Map(resolveTeamRoles(seats, roleBySeat).map((role, index) => [seats[index].key, role]));
@@ -2100,25 +1954,27 @@ const TeamMenu: React.FC<{
     <div className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          setMaxHeight(Math.min(560, e.currentTarget.getBoundingClientRect().top - 16));
+          setOpen((v) => !v);
+        }}
         className="flex items-center gap-2 text-zinc-300 hover:text-white transition-colors"
         title={isTr ? 'Ortak çalışacak ajanlar' : 'Agents in the team'}
       >
-        <span className="flex -space-x-1">
+        <span className="flex gap-1">
           {team.map((a, i) => (
-            <AgentLogo key={`${a}-${i}`} id={a} name={agentLabel(a)} size={16} className="ring-1 ring-base-raised" />
+            <AgentMark key={`${a}-${i}`} id={a} name={agentLabel(a)} size={15} />
           ))}
         </span>
-        <span className="font-medium text-zinc-200">
+        <span className="text-[var(--chat-ink)]">
           {team.length} {isTr ? 'ajan' : team.length === 1 ? 'agent' : 'agents'}
         </span>
         {fast && <Zap size={11} className="text-zinc-400" aria-label={isTr ? 'Hızlı mod' : 'Fast mode'} />}
-        <ChevronDown size={12} className="text-zinc-600" />
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute z-50 left-0 bottom-full mb-2 w-[400px] max-w-[calc(100vw-48px)] max-h-[min(560px,calc(100vh-180px))] overflow-y-auto overscroll-contain rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-2">
+          <div style={{ maxHeight }} className="absolute z-50 right-0 bottom-full mb-2 w-[400px] max-w-[calc(100vw-48px)] overflow-y-auto overscroll-contain rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-2">
             <div className="flex items-baseline justify-between px-2 pt-1 pb-2">
               <span className="text-[12px] font-medium text-zinc-200">{isTr ? 'Takım' : 'Team'}</span>
               <span className="text-[11px] text-zinc-500 tabular-nums">
@@ -2133,7 +1989,7 @@ const TeamMenu: React.FC<{
               return (
                 <div key={a.id} className={`rounded-lg transition-colors ${on ? 'bg-fg/[0.03]' : 'hover:bg-fg/[0.03]'} mb-0.5`}>
                   <div className="flex items-center gap-2 pl-2 pr-2 h-9">
-                    <AgentLogo id={a.id} name={a.label} size={18} dim={missing} />
+                    <AgentMark id={a.id} name={a.label} size={16} dim={missing} />
                     <span className={`flex-1 min-w-0 truncate text-[13px] ${missing ? 'text-zinc-600' : on ? 'text-zinc-100' : 'text-zinc-300'}`}>
                       {a.label}
                       {missing && <span className="ml-2 text-[11px] text-zinc-600">{isTr ? 'kurulu değil' : 'not installed'}</span>}
@@ -2331,110 +2187,40 @@ const APPROVAL_OPTIONS: Array<{ id: ApprovalMode; tr: [string, string]; en: [str
 ];
 
 /** Header icon buttons share one look; "on" is shown by contrast, not by color. */
-const headerIconClass = (on: boolean, tone?: string) =>
-  `w-7 h-7 flex items-center justify-center rounded-md transition-colors ${
-    on ? 'text-zinc-100 bg-fg/[0.07]' : `${tone ?? 'text-zinc-500'} hover:text-zinc-200 hover:bg-fg/[0.05]`
-  }`;
-
 const ApprovalIcon: React.FC<{ mode: ApprovalMode; size?: number }> = ({ mode, size = 14 }) =>
   mode === 'auto' ? <ShieldAlert size={size} /> : mode === 'deny' ? <ShieldOff size={size} /> : <ShieldCheck size={size} />;
 
-/** Header setting: how commands an agent wants to run get approved. */
-/** Everything about how this chat runs, behind one button. Auto-approve marks the button, so it can't be missed. */
-const ChatOptionsMenu: React.FC<{
-  mode: ApprovalMode;
-  onChangeMode: (m: ApprovalMode) => void;
-  shared?: boolean;
-  thinkingOpen: boolean;
-  onToggleThinking: () => void;
-  teamActive: boolean;
-  teamLabel: string;
-  onToggleTeam: () => void;
-  newChatLabel: string;
-  onNewChat: () => void;
-  isTr: boolean;
-}> = ({ mode, onChangeMode, shared, thinkingOpen, onToggleThinking, teamActive, teamLabel, onToggleTeam, newChatLabel, onNewChat, isTr }) => {
+/** How commands get approved, as one icon in the row under the chat box; amber when nothing is asked. */
+const ApprovalMenu: React.FC<{ mode: ApprovalMode; onChange: (mode: ApprovalMode) => void; shared: boolean; isTr: boolean }> = ({ mode, onChange, shared, isTr }) => {
   const [open, setOpen] = useState(false);
-  const label = isTr ? 'Sohbet seçenekleri' : 'Chat options';
-  const row = 'w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-left text-[13px] text-zinc-200 hover:bg-fg/[0.06] transition-colors';
-  const toggle = (on: boolean, icon: React.ReactNode, text: string, hint: string, onClick: () => void) => (
-    <button type="button" role="menuitemcheckbox" aria-checked={on} onClick={onClick} title={hint} className={row}>
-      <span className="text-zinc-500">{icon}</span>
-      <span className="flex-1 min-w-0 truncate">{text}</span>
-      {on && <Check size={13} className="text-zinc-300" />}
-    </button>
-  );
+  const title = isTr ? 'Komut onayı' : 'Command approval';
+  const current = APPROVAL_OPTIONS.find((o) => o.id === mode)!;
+  const label = `${title}: ${(isTr ? current.tr : current.en)[0]}`;
   return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={`relative ${headerIconClass(open)}`}
-        title={mode === 'auto' ? `${label} · ${isTr ? 'Otomatik onay açık' : 'Auto-approve is on'}` : label}
-        aria-label={label}
-        aria-expanded={open}
-      >
-        <SlidersHorizontal size={14} />
-        {mode === 'auto' && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" aria-hidden />}
+    <div className="relative flex-shrink-0">
+      <button type="button" onClick={() => setOpen((v) => !v)} title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open}
+        className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-fg/[0.06] ${mode === 'auto' ? 'text-amber-300/90' : 'text-[var(--chat-ink)]'}`}>
+        <ApprovalIcon mode={mode} size={17} />
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div role="menu" className="absolute z-50 right-0 top-full mt-2 w-72 rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onNewChat();
-              }}
-              className={row}
-            >
-              <span className="text-zinc-500">
-                <SquarePen size={14} />
-              </span>
-              {newChatLabel}
-            </button>
-            {toggle(
-              teamActive,
-              <Users size={14} />,
-              teamLabel,
-              teamLabel,
-              () => {
-                setOpen(false);
-                onToggleTeam();
-              }
-            )}
-            <div className="my-1.5 border-t border-fg/[0.07]" />
-            {toggle(
-              thinkingOpen,
-              <Brain size={14} />,
-              isTr ? 'Düşünceleri göster' : 'Show thinking',
-              isTr ? 'Tüm düşünce süreçlerini açar veya kapatır' : 'Opens or folds all thinking',
-              onToggleThinking
-            )}
-            <div className="my-1.5 border-t border-fg/[0.07]" />
-            <div className="px-2 pt-0.5 pb-1 text-[11px] text-zinc-500">{isTr ? 'Komut onayı' : 'Command approval'}</div>
+          <div role="menu" className="absolute z-50 right-0 bottom-full mb-2 w-72 rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-1.5">
+            <div className="px-2 pt-0.5 pb-1 text-[11px] text-zinc-500">{title}</div>
             {APPROVAL_OPTIONS.map((o) => {
               const [text, baseHint] = isTr ? o.tr : o.en;
-              const locked = !!shared && o.id === 'auto';
-              const hint = locked
-                ? isTr
-                  ? 'Paylaşılan oturumda kapalı: agent ekibin yazdıklarını da okuyor.'
-                  : 'Off in a shared session: the agent also reads what the team wrote.'
-                : baseHint;
+              const locked = shared && o.id === 'auto';
+              const hint = !locked ? baseHint : isTr
+                ? 'Paylaşılan oturumda kapalı: agent ekibin yazdıklarını da okuyor.'
+                : 'Off in a shared session: the agent also reads what the team wrote.';
               return (
-                <button
-                  key={o.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={o.id === mode}
-                  disabled={locked}
-                  onClick={() => onChangeMode(o.id)}
-                  className="w-full flex items-start gap-2.5 px-2 py-1.5 rounded-md text-left disabled:opacity-50 enabled:hover:bg-fg/[0.06] transition-colors"
-                >
-                  <span className={`mt-0.5 ${o.id === 'auto' ? 'text-amber-300/90' : 'text-zinc-500'}`}>
-                    <ApprovalIcon mode={o.id} size={14} />
-                  </span>
+                <button key={o.id} type="button" role="menuitemradio" aria-checked={o.id === mode} disabled={locked}
+                  onClick={() => {
+                    onChange(o.id);
+                    setOpen(false);
+                  }}
+                  className="w-full flex items-start gap-2.5 px-2 py-1.5 rounded-md text-left disabled:opacity-50 enabled:hover:bg-fg/[0.06] transition-colors">
+                  <span className={`mt-0.5 ${o.id === 'auto' ? 'text-amber-300/90' : 'text-zinc-500'}`}><ApprovalIcon mode={o.id} size={14} /></span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-[13px] text-zinc-200">{text}</span>
                     <span className="block text-[11px] leading-snug text-zinc-500">{hint}</span>
@@ -2634,168 +2420,168 @@ function reduceTeamEvent(prev: ChatReducerState, event: any, _isTr: boolean, mod
   }
 }
 
-/** Past chats down the left side, grouped by project (folder), with hover actions and project options menu. */
+/** The chats' sidebar: links, then every project (folder) as a heading with its chats under it. */
 const ChatSidebar: React.FC<{
   chats: ChatSummary[];
+  /** The chat panel is on screen; without it no chat reads as open. */
+  chatShown: boolean;
   currentId: string | null;
   projects: string[];
   activeWorkspace: string;
   runningChatIds: Set<string>;
+  /** Chats whose reply came while something else was on screen. */
+  unseenChatIds: Set<string>;
   onNewProject: () => void;
   onNewChat: (projectCwd: string) => void;
   onClose: () => void;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
+  /** Goes on from a chat in a new one. */
+  onFork: (id: string) => void;
+  /** Opens a project's terminal; with the chat on screen in that project, it becomes that chat's. */
+  onOpenTerminal: (id: string, inOpenProject: boolean) => void;
   onRemoveProject: (projectCwd: string) => void;
   onSelectWorkspace: (projectCwd: string) => void;
   projectLocked: boolean;
-  /** The chat's folder and branch, in the workspace card at the bottom. */
-  workspace: string;
-  branch: string | null;
-  isDirty: boolean;
-  onBranchSwitched?: () => void;
-  onOpenPullRequest?: () => void;
+  trail?: ViewTrail;
+  hasUnreadSandbox?: boolean;
+  onOpenRepository?: () => void;
+  repositoryOpen?: boolean;
   onOpenSettings?: () => void;
-  automation?: { badge: number; active: boolean; onOpen: () => void; bot?: BotNav };
+  botNav?: BotNav;
+  /** How many approvals wait on the user, wherever they were asked for. */
+  waiting?: number;
+  onOpenWaiting?: () => void;
   /** The terminals, listed with the chats so both live in this one sidebar. */
   terminals?: TerminalNav;
   onOpenProfile?: () => void;
   isTr: boolean;
 }> = ({
-  automation,
+  botNav,
+  waiting = 0,
+  onOpenWaiting,
   terminals,
   chats,
+  chatShown,
   currentId,
   projects,
   activeWorkspace,
   runningChatIds,
+  unseenChatIds,
   onNewProject,
   onNewChat,
   onClose,
   onSelect,
   onDelete,
+  onFork,
+  onOpenTerminal,
   onRemoveProject,
   onSelectWorkspace,
   projectLocked,
-  workspace,
-  branch,
-  isDirty,
-  onBranchSwitched,
-  onOpenPullRequest,
+  trail,
+  hasUnreadSandbox,
+  onOpenRepository,
+  repositoryOpen,
   onOpenSettings,
   onOpenProfile,
   isTr,
 }) => {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
-  const [openMenuProject, setOpenMenuProject] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  /** Projects showing all of their chats. */
+  const [allShown, setAllShown] = useState<string[]>([]);
   const q = query.trim().toLowerCase();
-  // Folded projects, by path; remembered across restarts.
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+  // Folded sections; remembered across restarts.
+  const [folded, setFolded] = useState<string[]>(() => {
     try {
-      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_PROJECTS_KEY) || '[]'));
+      const saved = JSON.parse(localStorage.getItem(FOLDED_SECTIONS_KEY) || '[]');
+      return Array.isArray(saved) ? saved : [];
     } catch {
-      return new Set();
+      return [];
     }
   });
-  const setFolded = (path: string, folded: boolean) =>
-    setCollapsed((prev) => {
-      if (prev.has(path) === folded) return prev;
-      const next = new Set(prev);
-      if (folded) next.add(path);
-      else next.delete(path);
+  const toggleSection = (id: string) =>
+    setFolded((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       try {
-        localStorage.setItem(COLLAPSED_PROJECTS_KEY, JSON.stringify([...next]));
+        localStorage.setItem(FOLDED_SECTIONS_KEY, JSON.stringify(next));
       } catch {}
       return next;
     });
-
-  // Close project options dropdown on outside click
-  useEffect(() => {
-    if (!openMenuProject) return;
-    const handleClick = () => setOpenMenuProject(null);
-    window.addEventListener('click', handleClick);
-    return () => window.removeEventListener('click', handleClick);
-  }, [openMenuProject]);
+  // A search shows every match, folded or not.
+  const isOpen = (id: string) => !!q || !folded.includes(id);
 
   const terminalNames = useMemo(() => terminalTitles(terminals?.tabs ?? [], t.common.sessionType), [terminals?.tabs, t]);
-  const projectGroups = useMemo(() => {
-    const list: string[] = [];
-    if (activeWorkspace) list.push(activeWorkspace);
-    for (const p of projects) {
-      if (p && !list.some((existing) => existing.replace(/\\/g, '/').toLowerCase() === p.replace(/\\/g, '/').toLowerCase())) {
-        list.push(p);
-      }
-    }
-    for (const c of chats) {
-      if (c.cwd && !list.some((existing) => existing.replace(/\\/g, '/').toLowerCase() === c.cwd.replace(/\\/g, '/').toLowerCase())) {
-        list.push(c.cwd);
-      }
-    }
-
-    // Each terminal goes under the project whose folder holds it (the deepest one); a terminal
-    // in no project's folder brings its own.
+  const { projectGroups, foundTerminals } = useMemo(() => {
     const norm = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-    const terminalsByProject = new Map<string, WorkspaceTab[]>();
-    for (const tab of terminals?.tabs ?? []) {
+    const paths = new Map<string, string>();
+    // A worktree is a copy of its project, so what is in one is listed with the project.
+    const add = (folder?: string) => {
+      const path = folder && projectOf(folder);
+      if (path && !paths.has(norm(path))) paths.set(norm(path), path);
+    };
+    add(activeWorkspace);
+    projects.forEach(add);
+    chats.forEach((c) => add(c.cwd));
+
+    // A terminal opened from a listed chat shows on that chat's row. Any other goes to the project
+    // whose folder holds it (the deepest one); a terminal in no project's folder brings its own.
+    const free = (terminals?.tabs ?? []).filter((tab) => !tab.chatId || !chats.some((c) => c.id === tab.chatId));
+    const byProject = new Map<string, WorkspaceTab[]>();
+    for (const tab of free) {
       const dir = terminals!.cwdOf(tab);
       if (!dir) continue;
-      const nd = norm(dir);
-      let home = list
-        .filter((p) => nd === norm(p) || nd.startsWith(norm(p) + '/'))
-        .sort((a, b) => b.length - a.length)[0];
+      const nd = norm(projectOf(dir));
+      let home = [...paths.keys()].filter((p) => nd === p || nd.startsWith(p + '/')).sort((a, b) => b.length - a.length)[0];
       if (!home) {
-        home = dir;
-        list.push(dir);
+        add(dir);
+        home = nd;
       }
-      terminalsByProject.set(norm(home), [...(terminalsByProject.get(norm(home)) ?? []), tab]);
+      byProject.set(home, [...(byProject.get(home) ?? []), tab]);
     }
 
-    const groups: {
-      path: string;
-      name: string;
-      chats: ChatSummary[];
-      terminals: WorkspaceTab[];
-      isActive: boolean;
-    }[] = [];
-
-    for (const p of list) {
-      const name = baseName(p) || (isTr ? 'Çalışma Alanı' : 'Workspace');
-      const normP = p.replace(/\\/g, '/').toLowerCase();
-      const projectChats = chats
-        .filter((c) => (c.cwd || '').replace(/\\/g, '/').toLowerCase() === normP)
-        .sort((a, b) => b.updatedAt - a.updatedAt);
-
-      const matchesProject = name.toLowerCase().includes(q) || p.toLowerCase().includes(q);
-      const filteredChats = q
-        ? projectChats.filter((c) => matchesProject || (c.title || '').toLowerCase().includes(q))
-        : projectChats;
-
-      const projectTerminals = terminalsByProject.get(norm(p)) ?? [];
-      const filteredTerminals = q
-        ? projectTerminals.filter((tab) => matchesProject || (terminalNames.get(tab.id) ?? '').toLowerCase().includes(q))
-        : projectTerminals;
-
-      if (!q || matchesProject || filteredChats.length > 0 || filteredTerminals.length > 0) {
-        groups.push({
-          path: p,
-          name,
-          chats: filteredChats,
-          terminals: filteredTerminals,
-          isActive: (activeWorkspace || '').replace(/\\/g, '/').toLowerCase() === normP,
-        });
-      }
+    const byChat = new Map<string, ChatSummary[]>();
+    for (const chat of [...chats].sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const key = norm(projectOf(chat.cwd || ''));
+      byChat.set(key, [...(byChat.get(key) ?? []), chat]);
     }
-
-    return groups.sort((a, b) => {
-      if (a.isActive && !b.isActive) return -1;
-      if (!a.isActive && b.isActive) return 1;
-      const aLatest = a.chats[0]?.updatedAt ?? 0;
-      const bLatest = b.chats[0]?.updatedAt ?? 0;
-      return bLatest - aLatest;
-    });
+    const names = [...paths.values()].map((path) => baseName(path).toLowerCase());
+    // Two projects with the same folder name also say which folder they are in.
+    const nameOf = (path: string) => {
+      const name = baseName(path) || (isTr ? 'Çalışma Alanı' : 'Workspace');
+      const parent = baseName(path.replace(/[\\/]+[^\\/]+[\\/]*$/, ''));
+      return parent && names.filter((other) => other === name.toLowerCase()).length > 1 ? `${name} · ${parent}` : name;
+    };
+    const active = norm(projectOf(activeWorkspace || ''));
+    // By name, so a project keeps its place whatever is worked on.
+    const groups = [...paths]
+      .map(([key, path]) => ({ key, path, name: nameOf(path), chats: byChat.get(key) ?? [], terminals: byProject.get(key) ?? [], isActive: key === active }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const homeless = byChat.get('') ?? [];
+    if (homeless.length) groups.push({ key: '', path: '', name: isTr ? 'Klasörsüz' : 'No folder', chats: homeless, terminals: [], isActive: false });
+    return {
+      projectGroups: !q ? groups : groups
+        .map((g) => (g.name.toLowerCase().includes(q) || g.path.toLowerCase().includes(q)
+          ? { ...g, matches: true }
+          : { ...g, matches: false, chats: g.chats.filter((c) => (c.title || '').toLowerCase().includes(q)) }))
+        .filter((g) => g.matches || g.chats.length > 0),
+      foundTerminals: q ? free.filter((tab) => (terminalNames.get(tab.id) ?? '').toLowerCase().includes(q)) : [],
+    };
   }, [projects, chats, q, isTr, activeWorkspace, terminals, terminalNames]);
+
+  /** What a row shows of its terminals; its mark opens the one last on screen. */
+  const terminalMark = (own: WorkspaceTab[], open: (tabId: string) => void): RowTerminal | undefined => {
+    if (!terminals || own.length === 0) return undefined;
+    const tab = own.find((o) => o.id === terminals.activeTabId) ?? own[own.length - 1];
+    return {
+      count: own.length,
+      names: own.map((o) => terminalNames.get(o.id) ?? '').join(', '),
+      live: own.some(terminals.busy),
+      active: terminals.open && tab.id === terminals.activeTabId,
+      onOpen: () => open(tab.id),
+    };
+  };
+  const newChatOpen = chatShown && !botNav?.selected && !chats.some((c) => c.id === currentId);
 
   return (
     <div
@@ -2803,14 +2589,14 @@ const ChatSidebar: React.FC<{
       className="relative h-full flex-shrink-0 flex flex-col select-none overflow-hidden"
       style={{ width: SIDEBAR_WIDTH }}
     >
-      {/* The window's top edge: traffic lights, view switch, settings, hide */}
-      <SidebarChromeRow onClose={onClose} />
+      <SidebarChromeRow onClose={onClose} trail={trail} />
 
-      <div className="px-2 pt-1 flex-shrink-0">
+      <div className="px-2 pt-1 flex-shrink-0 space-y-px">
         {!projectLocked && <NavRow
-          icon={<Plus size={15} />}
+          icon={<Plus size={18} strokeWidth={1.75} />}
           label={isTr ? 'Yeni sohbet' : 'New chat'}
           title={isTr ? 'Bu projede yeni sohbet' : 'New chat in this project'}
+          selected={newChatOpen}
           onClick={() => onNewChat(activeWorkspace)}
         />}
         <SearchRow
@@ -2819,273 +2605,176 @@ const ChatSidebar: React.FC<{
           placeholder={t.sidebar.search.replace(/\.+$/, '')}
           label={isTr ? 'Proje veya sohbet ara' : 'Search projects or chats'}
         />
-        {automation && (
-          <NavRow
-            icon={<Zap size={14} />}
-            label={isTr ? 'Otomasyon' : 'Automation'}
-            title={isTr ? 'Seni bekleyenler, otomasyonlar, bot’lar ve telefon' : 'Needs you, automations, bots and phone'}
-            badge={automation.badge}
-            active={automation.active}
-            onClick={automation.onOpen}
-          />
-        )}
-        {automation?.bot && <BotsSection bot={automation.bot} isTr={isTr} />}
+        {botNav && <BotsSection bot={botNav} isTr={isTr} />}
+        {onOpenRepository && <NavRow
+          icon={<FolderGit2 size={17} strokeWidth={1.75} />}
+          label={isTr ? 'Depo' : 'Repository'}
+          title={hasUnreadSandbox
+            ? (isTr ? 'Bir worktree’de yeni ajan sonucu var' : 'A new agent result waits in a worktree')
+            : (isTr ? 'Pull request’ler, worktree’ler, CI/CD, issue’lar ve Linear' : 'Pull requests, worktrees, CI/CD, issues and Linear')}
+          mark={hasUnreadSandbox}
+          selected={repositoryOpen}
+          onClick={onOpenRepository}
+        />}
       </div>
 
-      {/* Projects List */}
-      <div className="relative flex-1 min-h-0 overflow-y-auto px-2 pb-2">
-        <div className="flex items-center justify-between pl-2.5 mt-3 mb-1 h-6">
-          <span className="text-[12px] text-zinc-500">{isTr ? 'Projeler' : 'Projects'}</span>
+      <div className="mt-4 flex h-[30px] flex-shrink-0 items-center justify-between pl-[18px] pr-3">
+        <h2 className="text-[13px] font-medium text-zinc-200">{isTr ? 'Projeler' : 'Projects'}</h2>
+        {!projectLocked && (
           <button
             type="button"
             onClick={onNewProject}
-            disabled={projectLocked}
-            className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 enabled:hover:text-zinc-100 enabled:hover:bg-fg/[0.06] disabled:opacity-50 transition-colors"
-            title={isTr ? 'Yeni proje ekle' : 'Add new project'}
-            aria-label={isTr ? 'Yeni proje ekle' : 'Add new project'}
+            className="flex size-6 items-center justify-center rounded-md text-zinc-200 transition-colors hover:bg-fg/[0.08] hover:text-zinc-100"
+            title={isTr ? 'Proje ekle: bilgisayarından bir klasör seç' : 'Add a project: pick a folder on your computer'}
+            aria-label={isTr ? 'Proje ekle' : 'Add project'}
           >
-            <FolderPlus size={13} />
+            <FolderPlus size={16} strokeWidth={1.75} />
           </button>
-        </div>
-        {projectGroups.length === 0 ? (
-          <div className="px-1 py-5 text-center text-[12px] text-zinc-600">
-            {q ? (isTr ? 'Eşleşen proje veya sohbet yok' : 'No matching projects or chats') : (isTr ? 'Kayıtlı proje yok' : 'No registered projects')}
-          </div>
-        ) : (
-          projectGroups.map((g) => {
-            // A search shows every match, folded or not.
-            const open = !!q || !collapsed.has(g.path);
-            return (
-            <div key={g.path} className="mb-2">
-              {/* Project Category Header */}
-              <div
-                className={`group relative flex items-center justify-between h-7 pl-2.5 pr-1 rounded-lg transition-colors ${
-                  g.isActive ? 'text-zinc-200' : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-                title={g.path}
-              >
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    disabled={projectLocked}
-                    className="min-w-0 truncate text-left text-[13px] enabled:cursor-pointer"
-                    onClick={() => {
-                      onSelectWorkspace(g.path);
-                      setFolded(g.path, false);
-                    }}
-                  >
-                    {g.name}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFolded(g.path, open)}
-                    aria-expanded={open}
-                    aria-label={open ? (isTr ? 'Klasörü kapat' : 'Collapse folder') : isTr ? 'Klasörü aç' : 'Expand folder'}
-                    className={`w-5 h-5 flex-shrink-0 flex items-center justify-center rounded-md text-zinc-600 hover:text-zinc-200 hover:bg-fg/[0.06] transition-opacity group-hover:opacity-100 focus-visible:opacity-100 ${open ? 'opacity-0' : 'opacity-100'}`}
-                  >
-                    <ChevronRight size={12} className={`transition-transform duration-150 motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} />
-                  </button>
-                </div>
+        )}
+      </div>
 
-                {/* Hover action buttons: + (New Chat) and ⋮ (Settings Menu) */}
-                <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 transition-opacity">
-                  <button
-                    type="button"
-                    disabled={projectLocked}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onNewChat(g.path);
-                    }}
-                    className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-400 enabled:hover:text-zinc-100 enabled:hover:bg-fg/[0.08] disabled:opacity-50"
-                    title={isTr ? 'Bu projede yeni sohbet' : 'New chat in this project'}
-                  >
-                    <Plus size={13} />
-                  </button>
-                  {terminals && (
+      <div className="relative flex-1 min-h-0 overflow-y-auto px-2 pb-3">
+        {!q && projectGroups.length === 0 && !projectLocked && (
+          <button
+            type="button"
+            onClick={onNewProject}
+            className="mt-1 flex w-full items-start gap-3 rounded-xl border border-dashed border-fg/[0.16] p-3 text-left transition-colors hover:border-fg/[0.3] hover:bg-fg/[0.04]"
+          >
+            <FolderPlus size={18} strokeWidth={1.75} className="mt-px flex-shrink-0 text-zinc-300" />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-zinc-100">{isTr ? 'İlk projeni ekle' : 'Add your first project'}</span>
+              <span className="mt-0.5 block text-[12px] text-zinc-500">{isTr ? 'Bir klasör seç, sohbetleri ve terminalleri burada toplansın.' : 'Pick a folder; its chats and terminals gather here.'}</span>
+            </span>
+          </button>
+        )}
+        {q && projectGroups.length + foundTerminals.length === 0 && (
+          <div className="mt-5 px-2.5 text-[13px] text-zinc-500">{isTr ? 'Eşleşen proje veya sohbet yok' : 'No matching projects or chats'}</div>
+        )}
+
+        {projectGroups.map((g) => {
+          const mark = terminalMark(g.terminals, (id) => onOpenTerminal(id, g.isActive));
+          // The list stays short, unless searching or the open chat is further down.
+          const opened = !!q || allShown.includes(g.key) || g.chats.length <= CHATS_SHOWN + 1 || g.chats.findIndex((c) => c.id === currentId) >= CHATS_SHOWN;
+          return (
+            <SideSection
+              key={g.key}
+              label={g.name}
+              title={g.path || undefined}
+              open={isOpen(g.key)}
+              onToggle={() => toggleSection(g.key)}
+              actions={g.path && (
+                <>
+                  <RowMenu
+                    label={isTr ? 'Proje seçenekleri' : 'Project options'}
+                    groups={[
+                      [
+                        { icon: <FolderOpen size={13} />, label: isTr ? 'Dosya Gezgininde Aç' : 'Show in File Explorer', run: () => (window as any).warpApi?.openPath?.(g.path) },
+                        { icon: <Copy size={13} />, label: isTr ? 'Klasör Yolunu Kopyala' : 'Copy Project Path', run: () => void navigator.clipboard.writeText(g.path) },
+                        { icon: <Check size={13} />, label: isTr ? 'Aktif Çalışma Alanı Yap' : 'Set as Active Workspace', disabled: projectLocked, run: () => onSelectWorkspace(g.path) },
+                      ],
+                      [{ icon: <X size={13} />, label: isTr ? 'Projeyi Listeden Kaldır' : 'Remove Project from List', danger: true, run: () => onRemoveProject(g.path) }],
+                    ]}
+                  />
+                  {!projectLocked && (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        terminals.onNew(g.path);
-                      }}
-                      className="w-6 h-6 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-fg/[0.08]"
-                      title={isTr ? 'Bu projede yeni terminal' : 'New terminal in this project'}
-                      aria-label={isTr ? 'Bu projede yeni terminal' : 'New terminal in this project'}
+                      onClick={() => onNewChat(g.path)}
+                      className={rowAction()}
+                      title={isTr ? 'Bu projede yeni sohbet' : 'New chat in this project'}
+                      aria-label={isTr ? `${g.name} projesinde yeni sohbet` : `New chat in ${g.name}`}
                     >
-                      <span className="scale-[0.85]"><TerminalGlyph /></span>
+                      <Plus size={15} />
                     </button>
                   )}
-
+                  {mark && <TerminalMark terminal={mark} isTr={isTr} />}
+                </>
+              )}
+            >
+              <div className="space-y-px">
+                {(opened ? g.chats : g.chats.slice(0, CHATS_SHOWN)).map((c) => (
+                  <ChatSidebarRow
+                    key={c.id}
+                    chat={c}
+                    active={c.id === currentId && !botNav?.selected}
+                    isRunning={runningChatIds.has(c.id)}
+                    unseen={unseenChatIds.has(c.id)}
+                    selectionLocked={projectLocked}
+                    onSelect={() => onSelect(c.id)}
+                    onDelete={() => onDelete(c.id)}
+                    onFork={() => onFork(c.id)}
+                    terminal={terminalMark(terminals?.tabs.filter((tab) => tab.chatId === c.id) ?? [], (id) => {
+                      onSelect(c.id);
+                      terminals?.onSelect(id);
+                    })}
+                    isTr={isTr}
+                  />
+                ))}
+                {!opened && (
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenMenuProject(openMenuProject === g.path ? null : g.path);
-                    }}
-                    className={`w-6 h-6 flex items-center justify-center rounded-md hover:bg-fg/[0.08] ${openMenuProject === g.path ? 'text-zinc-100 bg-fg/[0.08]' : 'text-zinc-400 hover:text-zinc-100'}`}
-                    title={isTr ? 'Proje seçenekleri' : 'Project options'}
+                    onClick={() => setAllShown((prev) => [...prev, g.key])}
+                    className={`w-full ${SIDE_ROW} pl-2.5 text-left text-zinc-500 hover:text-zinc-200`}
                   >
-                    <MoreVertical size={13} />
+                    {isTr ? `${g.chats.length - CHATS_SHOWN} tane daha` : `${g.chats.length - CHATS_SHOWN} more`}
                   </button>
-                </div>
-
-                {/* Popover Menu for this project */}
-                {openMenuProject === g.path && (
-                  <div
-                    className="absolute right-1 top-full mt-1 z-50 w-[212px] bg-base-elevated border border-fg/10 rounded-lg shadow-2xl p-1 text-[12.5px] text-zinc-300 font-sans"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuProject(null);
-                        (window as any).warpApi?.openPath?.(g.path);
-                      }}
-                      className="w-full flex items-center gap-2 h-7 px-2 rounded-md hover:bg-fg/[0.08] text-left text-zinc-300 hover:text-white"
-                    >
-                      <FolderOpen size={13} className="text-zinc-400" />
-                      <span>{isTr ? 'Dosya Gezgininde Aç' : 'Show in File Explorer'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuProject(null);
-                        navigator.clipboard.writeText(g.path);
-                      }}
-                      className="w-full flex items-center gap-2 h-7 px-2 rounded-md hover:bg-fg/[0.08] text-left text-zinc-300 hover:text-white"
-                    >
-                      <Copy size={13} className="text-zinc-400" />
-                      <span>{isTr ? 'Klasör Yolunu Kopyala' : 'Copy Project Path'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={projectLocked}
-                      onClick={() => {
-                        setOpenMenuProject(null);
-                        onSelectWorkspace(g.path);
-                      }}
-                      className="w-full flex items-center gap-2 h-7 px-2 rounded-md enabled:hover:bg-fg/[0.08] text-left text-zinc-300 enabled:hover:text-white disabled:opacity-50"
-                    >
-                      <Check size={13} className="text-zinc-400" />
-                      <span>{isTr ? 'Aktif Çalışma Alanı Yap' : 'Set as Active Workspace'}</span>
-                    </button>
-
-                    <div className="my-1 border-t border-fg/[0.06]" />
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuProject(null);
-                        onRemoveProject(g.path);
-                      }}
-                      className="w-full flex items-center gap-2 h-7 px-2 rounded-md hover:bg-red-500/10 text-left text-red-400 hover:text-red-300"
-                    >
-                      <X size={13} className="text-red-400" />
-                      <span>{isTr ? 'Projeyi Listeden Kaldır' : 'Remove Project from List'}</span>
-                    </button>
-                  </div>
                 )}
-              </div>
-
-              {/* Chats List in Project */}
-              <div
-                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
-                  open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                }`}
-                inert={!open}
-              >
-              <div className="min-h-0 overflow-hidden">
-              {terminals && g.terminals.length > 0 && (
-                <div className="mt-1 mb-1.5 space-y-1">
-                  {g.terminals.map((tab) => (
-                    <TerminalCard
-                      key={tab.id}
-                      tab={tab}
-                      title={terminalNames.get(tab.id) ?? ''}
-                      active={terminals.open && tab.id === terminals.activeTabId}
-                      live={terminals.busy(tab)}
-                      ago={shortAgo(Date.parse(tab.sessions[0]?.createdAt ?? '') || Date.now(), isTr)}
-                      onSelect={() => terminals.onSelect(tab.id)}
-                      onClose={terminals.tabs.length > 1 ? () => terminals.onClose(tab.id) : undefined}
-                      isTr={isTr}
-                    />
-                  ))}
-                </div>
-              )}
-              <div className="mt-0.5 space-y-px">
-                {g.chats.length === 0 ? (
+                {g.chats.length === 0 && (
                   <button
                     type="button"
                     disabled={projectLocked}
                     onClick={() => onNewChat(g.path)}
-                    className="w-full h-8 text-left pl-2.5 pr-2 text-[13px] text-zinc-600 hover:text-zinc-300 transition-colors rounded-lg hover:bg-fg/[0.04]"
+                    className={`w-full ${SIDE_ROW} pl-2.5 text-left text-zinc-600 enabled:hover:bg-fg/[0.06] enabled:hover:text-zinc-300`}
                   >
-                    {isTr ? 'Yeni sohbet' : 'New chat'}
+                    {isTr ? 'Henüz sohbet yok' : 'No chats yet'}
                   </button>
-                ) : (
-                  <>
-                    {(() => {
-                      // Long projects stay short, unless searching or the open chat is further down.
-                      const opened = !!q || expanded.has(g.path) || g.chats.findIndex((c) => c.id === currentId) >= CHATS_SHOWN;
-                      const shown = opened ? g.chats : g.chats.slice(0, CHATS_SHOWN);
-                      return (
-                        <>
-                          {shown.map((c) => (
-                            <ChatSidebarRow
-                              key={c.id}
-                              chat={c}
-                              active={c.id === currentId}
-                              isRunning={runningChatIds.has(c.id)}
-                              selectionLocked={projectLocked}
-                              onSelect={() => onSelect(c.id)}
-                              onDelete={() => onDelete(c.id)}
-                              isTr={isTr}
-                            />
-                          ))}
-                          {!opened && g.chats.length > CHATS_SHOWN && (
-                            <button
-                              type="button"
-                              onClick={() => setExpanded((prev) => new Set(prev).add(g.path))}
-                              className="w-full h-7 text-left pl-2.5 text-[12px] text-zinc-600 hover:text-zinc-300 transition-colors"
-                            >
-                              {isTr ? `${g.chats.length - CHATS_SHOWN} tane daha` : `${g.chats.length - CHATS_SHOWN} more`}
-                            </button>
-                          )}
-                        </>
-                      );
-                    })()}
-                  </>
                 )}
               </div>
-              </div>
-              </div>
+            </SideSection>
+          );
+        })}
+
+        {terminals && foundTerminals.length > 0 && (
+          <SideSection label={isTr ? 'Terminaller' : 'Terminals'} open onToggle={() => {}}>
+            <div className="space-y-px">
+              {foundTerminals.map((tab) => (
+                <TerminalRow
+                  key={tab.id}
+                  tab={tab}
+                  title={terminalNames.get(tab.id) ?? ''}
+                  active={terminals.open && tab.id === terminals.activeTabId}
+                  live={terminals.busy(tab)}
+                  onSelect={() => terminals.onSelect(tab.id)}
+                  onClose={terminals.tabs.length > 1 ? () => terminals.onClose(tab.id) : undefined}
+                  isTr={isTr}
+                />
+              ))}
             </div>
-            );
-          })
+          </SideSection>
         )}
       </div>
 
-      <WorkspaceCard
-        cwd={workspace}
-        branch={branch}
-        isDirty={isDirty}
-        sidebarWidth={SIDEBAR_WIDTH}
-        onBranchSwitched={onBranchSwitched}
-        onOpenPullRequest={onOpenPullRequest}
-      />
+      {waiting > 0 && onOpenWaiting && (
+        <div className="flex-shrink-0 px-2 pb-1">
+          <NavRow
+            icon={<Bell size={17} strokeWidth={1.75} />}
+            label={isTr ? 'Seni bekleyenler' : 'Needs you'}
+            title={isTr ? 'Ajanlar izin istiyor' : 'Agents are asking for permission'}
+            badge={waiting}
+            onClick={onOpenWaiting}
+          />
+        </div>
+      )}
       {onOpenProfile && <SidebarUser onOpenProfile={onOpenProfile} onOpenSettings={onOpenSettings} />}
     </div>
   );
 };
 
-const COLLAPSED_PROJECTS_KEY = 'vulgr.chatCollapsedProjects';
+const FOLDED_SECTIONS_KEY = 'vulgr.chatFoldedSections';
 
 
 
-/** The model picker's height when nothing has to scroll. */
-const PICKER_FULL_HEIGHT = 480;
+/** The least height the model picker is still comfortable at. */
+const PICKER_MIN_HEIGHT = 280;
 /** Room above the composer for embers to fly through. */
 const COMPOSER_EMBER_ROOM = 56;
 /** Kept below white-hot, so the controls over the fire stay readable. */
@@ -3095,60 +2784,87 @@ const composerFireCoolingBusy = () => 0.1;
 /** Strong along the bottom, gone by the height of the text being typed. */
 const composerFireFade = (_x: number, y: number) => Math.max(0, Math.min(1, (y - 0.3) / 0.38));
 
-/** How many chats a project lists before "n more". */
-const CHATS_SHOWN = 5;
+/** How many of a project's chats the sidebar lists before "n more". */
+const CHATS_SHOWN = 6;
 
-/** "3h", "2d": the sidebar's short form of timeAgo. */
-function shortAgo(at: number, isTr: boolean): string {
-  const min = Math.round((Date.now() - at) / 60_000);
-  if (min < 60) return isTr ? `${Math.max(min, 1)} dk` : `${Math.max(min, 1)}m`;
-  const h = Math.round(min / 60);
-  if (h < 24) return isTr ? `${h} sa` : `${h}h`;
-  const d = Math.round(h / 24);
-  if (d < 7) return isTr ? `${d} g` : `${d}d`;
-  const w = Math.round(d / 7);
-  return isTr ? `${w} hf` : `${w}w`;
+/** A chat's or a project's terminals, as its row shows them. */
+interface RowTerminal {
+  count: number;
+  names: string;
+  live: boolean;
+  active: boolean;
+  onOpen: () => void;
 }
 
-/** A chat in the sidebar: its title and how long ago, or a dot while it runs. Hover swaps the time for delete. */
+/** The terminal's mark at the end of a row; clicking it opens the terminal. */
+const TerminalMark: React.FC<{ terminal: RowTerminal; isTr: boolean }> = ({ terminal, isTr }) => (
+  <button
+    type="button"
+    onClick={terminal.onOpen}
+    className="min-w-6 h-6 flex-shrink-0 flex items-center justify-center gap-0.5 rounded-md hover:bg-fg/[0.08] transition-colors"
+    title={`${isTr ? 'Terminali aç' : 'Open the terminal'}: ${terminal.names}`}
+    aria-label={`${isTr ? 'Terminali aç' : 'Open the terminal'}: ${terminal.names}`}
+  >
+    {terminal.count > 1 && <span className="pl-1 text-[11px] tabular-nums text-zinc-500">{terminal.count}</span>}
+    <TerminalTabIcon type="shell" name="Terminal" active={terminal.active} live={terminal.live} />
+  </button>
+);
+
+/** A chat in the sidebar: its title, a dot (red while it runs, gray for a reply not seen yet) and the terminal's mark when it has one. Hover adds a menu. */
 const ChatSidebarRow: React.FC<{
   chat: ChatSummary;
   active: boolean;
   isRunning: boolean;
+  unseen: boolean;
   selectionLocked?: boolean;
   onSelect: () => void;
   onDelete: () => void;
+  onFork: () => void;
+  terminal?: RowTerminal;
   isTr: boolean;
-}> = ({ chat, active, isRunning, selectionLocked, onSelect, onDelete, isTr }) => (
-  <div
-    className={`group/chat relative h-8 flex items-center gap-2 pl-2.5 pr-2 rounded-lg text-[13px] transition-colors ${selectionLocked ? '' : 'cursor-pointer'} ${
-      active ? 'bg-fg/[0.07] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200 hover:bg-fg/[0.04]'
-    }`}
-    onClick={selectionLocked ? undefined : onSelect}
-    title={chat.title}
-  >
-    <span className="min-w-0 flex-1 truncate">{chat.title || (isTr ? 'Adsız sohbet' : 'Untitled chat')}</span>
-    <span className="flex-shrink-0 text-[11px] tabular-nums text-zinc-600 group-hover/chat:opacity-0 transition-opacity">
-      {isRunning ? (
-        <span className="block w-1.5 h-1.5 rounded-full bg-signal animate-pulse motion-reduce:animate-none" aria-label={isTr ? 'çalışıyor' : 'running'} />
-      ) : (
-        shortAgo(chat.updatedAt, isTr)
-      )}
-    </span>
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onDelete();
-      }}
-      className="absolute right-1 w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 opacity-0 group-hover/chat:opacity-100 focus-visible:opacity-100 hover:text-red-300 hover:bg-fg/[0.06] transition-opacity"
-      title={isTr ? 'Sohbeti sil' : 'Delete chat'}
-      aria-label={isTr ? 'Sohbeti sil' : 'Delete chat'}
+}> = ({ chat, active, isRunning, unseen, selectionLocked, onSelect, onDelete, onFork, terminal, isTr }) => {
+  const worktree = worktreeName(chat.cwd || '');
+  const title = chat.title || (isTr ? 'Adsız sohbet' : 'Untitled chat');
+  return (
+    <div
+      data-menu-row
+      className={`group/row ${SIDE_ROW} pr-1 text-zinc-100 ${active ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06] has-aria-expanded:bg-fg/[0.06]'}`}
     >
-      <Trash2 size={12} />
-    </button>
-  </div>
-);
+      <button
+        type="button"
+        disabled={selectionLocked}
+        onClick={onSelect}
+        aria-current={active || undefined}
+        title={[title, timeAgo(chat.updatedAt, isTr), chat.forkOf && (isTr ? `“${chat.forkOf.title}” sohbetinden ayrıldı` : `Continued from “${chat.forkOf.title}”`)].filter(Boolean).join('\n')}
+        className={`min-w-0 flex-1 h-full pl-2.5 pr-1 text-left ${FADE_END}`}
+      >
+        {title}
+      </button>
+      <RowMenu
+        label={isTr ? 'Sohbet seçenekleri' : 'Chat options'}
+        groups={[
+          selectionLocked ? [] : [
+            { icon: <GitFork size={13} />, label: isTr ? 'Ayrı sohbette sürdür' : 'Continue in a new chat', hint: isTr ? 'Konuşmayı bilen yeni bir sohbet; bu sohbet olduğu gibi kalır' : 'A new chat that knows this one; this one stays as it is', disabled: isRunning, run: onFork },
+          ],
+          [{ icon: <Trash2 size={13} />, label: isTr ? 'Sohbeti sil' : 'Delete chat', danger: true, run: onDelete }],
+        ]}
+      />
+      {worktree && (
+        <span className="w-6 flex-shrink-0 flex justify-center text-zinc-500" title={`Worktree: ${worktree}`}><GitBranch size={13} /></span>
+      )}
+      {terminal && <TerminalMark terminal={terminal} isTr={isTr} />}
+      {(isRunning || unseen) && (
+        <span className="w-6 flex-shrink-0 flex justify-center" title={isRunning ? (isTr ? 'Çalışıyor' : 'Running') : isTr ? 'Yeni yanıt var' : 'New reply'}>
+          <span
+            role="img"
+            aria-label={isRunning ? (isTr ? 'çalışıyor' : 'running') : isTr ? 'yeni yanıt' : 'new reply'}
+            className={`block w-1.5 h-1.5 rounded-full ${isRunning ? 'bg-signal animate-pulse motion-reduce:animate-none' : 'bg-zinc-400'}`}
+          />
+        </span>
+      )}
+    </div>
+  );
+};
 
 /** A past chat on the empty chat screen. */
 const ChatHistoryRow: React.FC<{
@@ -3182,7 +2898,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   onBotDelete,
   onBotOpenChange,
   isOpen,
+  covered,
+  onOpen,
   onClose,
+  sidebarOpen,
+  onSidebarOpenChange,
   cwd,
   chatCwd,
   projectChangesRevision,
@@ -3195,9 +2915,23 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   chromeTools,
   terminalInset,
   besideMenu,
+  openChatId,
+  attachToChat,
+  runningFolders,
+  leaveWorktree,
+  trail,
+  hasUnreadSandbox,
+  onOpenRepository,
+  repositoryOpen,
+  onChatShown,
+  showChat,
+  onOpenWorktrees,
+  onWorktreeCreated,
   terminals,
   onOpenSettings,
-  automation,
+  botNav,
+  waiting,
+  onOpenWaiting,
   onBranchSwitched,
   onOpenPullRequest,
   onRevertFile,
@@ -3265,6 +2999,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   const [thinkingOpen, setThinkingOpen] = useState<boolean>(() =>
     readLocal('vulgr.chatThinkingOpen', true, (r) => r !== '0')
   );
+  const { snow, octopus, octopusColor } = useAmbience();
   /** Bumped by the header toggle so every block follows it, even ones folded by hand. */
   const [thinkingVersion, setThinkingVersion] = useState(0);
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>(() =>
@@ -3278,9 +3013,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   // The file editor, same footprint as the review; filesPath is the file to open first.
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesPath, setFilesPath] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState<boolean>(() =>
-    readLocal('vulgr.chatHistoryOpen', true, (r) => r !== '0')
-  );
 
   const projectLocked = !!collab.sessionId;
   const projectLockedRef = useRef(projectLocked);
@@ -3480,13 +3212,20 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   const filteredCommands = useMemo<AgentCliCommand[]>(() => {
     if (commandQuery === null) return [];
     const q = commandQuery.toLowerCase();
-    return cliCommands.filter(
+    const own: AgentCliCommand[] = state.messages.length === 0 || collab.sessionId ? [] : [{
+      name: 'fork',
+      label: '/fork',
+      description: isTr ? 'Bu sohbeti ayrı bir sohbette sürdür' : 'Continue this chat in a new one',
+      category: 'builtin',
+      agent: 'all',
+    }];
+    return [...own, ...cliCommands.filter((c) => !own.length || c.name !== 'fork')].filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.label.toLowerCase().includes(q) ||
         c.description.toLowerCase().includes(q)
     );
-  }, [commandQuery, cliCommands]);
+  }, [commandQuery, cliCommands, state.messages.length === 0, collab.sessionId, isTr]);
 
   useEffect(() => {
     if (!chatCwd) {
@@ -3540,6 +3279,13 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
   const insertCommand = useCallback(
     (cmd: AgentCliCommand) => {
+      // Nothing to add to it, so picking it is enough.
+      if (cmd.name === 'fork' && cmd.agent === 'all' && /^\/\S*$/.test(input.trim())) {
+        setInput('');
+        setCommandQuery(null);
+        void forkChatRef.current(chatIdRef.current ?? '');
+        return;
+      }
       const textarea = textareaRef.current;
       const cursor = textarea?.selectionStart ?? input.length;
       const textBefore = input.slice(0, cursor);
@@ -3608,12 +3354,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       localStorage.setItem('vulgr.chatEffort', effort);
       localStorage.setItem('vulgr.chatModelFlags', JSON.stringify(flags));
       localStorage.setItem('vulgr.teamAgents', JSON.stringify(team));
-      localStorage.setItem('vulgr.chatHistoryOpen', historyOpen ? '1' : '0');
       localStorage.setItem('vulgr.chatThinkingOpen', thinkingOpen ? '1' : '0');
       localStorage.setItem('vulgr.chatApprovals', approvalMode);
       localStorage.setItem('vulgr.teamFast', teamFast ? '1' : '0');
     } catch {}
-  }, [mode, agent, modelByAgent, effort, flags, team, historyOpen, thinkingOpen, approvalMode, teamFast]);
+  }, [mode, agent, modelByAgent, effort, flags, team, thinkingOpen, approvalMode, teamFast]);
 
   const families = useMemo(() => {
     const out = {} as Record<ChatAgentId, ModelFamily[]>;
@@ -3625,19 +3370,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   }, [catalog]);
   const family = families[agent]?.find((f) => f.id === familyId);
   const claudeFamily = families.claude.find((f) => f.id === (modelByAgent.claude || 'default'));
-  const teamQuotaTargets = useMemo(() => {
-    if (mode !== 'team' || !team.length) return undefined;
-    return [...new Map(teamSeats(team).map((seat) => {
-      const family = families[seat.agent]?.find((item) => item.id === modelByAgent[seat.modelKey]);
-      const selectedModel = seat.agent === 'agy' ? resolveModel(seat.agent, family, effort, flags).model : undefined;
-      return [`${seat.agent}:${selectedModel ?? ''}`, {
-        agent: seat.agent,
-        model: selectedModel,
-        label: selectedModel ? `${agentLabel(seat.agent)} · ${family?.label ?? selectedModel}` : agentLabel(seat.agent),
-      }] as const;
-    })).values()];
-  }, [mode, team, families, modelByAgent, effort, flags]);
-
 
   const loadModels = useCallback(
     async (force = false) => {
@@ -3663,11 +3395,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   }, [api, chatCwd]);
 
   useEffect(() => {
-    if (!isOpen || !api) return;
+    if (!api) return;
     api.getAvailableAgents?.().then((avail: Record<string, boolean>) => avail && setAvailable(avail)).catch(() => {});
     api.getRecentProjects?.().then((list: string[]) => Array.isArray(list) && setRecentProjects(list)).catch(() => {});
     void loadModels(false);
-  }, [isOpen, api, loadModels]);
+  }, [api, loadModels]);
 
   useEffect(() => {
     if (isOpen) void refreshDiff();
@@ -3692,18 +3424,21 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       const agents = Array.from(new Set(filtered.map((m) => m.agent).filter((a): a is string => !!a)));
       const summary: ChatSummary = {
         id,
-        title: titleFromPrompt(firstUser.text || ''),
+        title: meta?.customTitle || titleFromPrompt(firstUser.text || ''),
         cwd: cwdPath,
         mode: chatMode,
         agents,
         createdAt: created || Date.now(),
         updatedAt: Date.now(),
         messageCount: filtered.length,
+        ...(meta?.forkOf ? { forkOf: meta.forkOf } : {}),
       };
       void api
         .saveChat({
           ...summary,
           claudeSessionId: meta?.claudeSessionId,
+          forkFrom: meta?.forkFrom,
+          customTitle: meta?.customTitle,
           claudeCwd: claudeProcCwd ?? meta?.cwd,
           messages: filtered,
         })
@@ -3714,8 +3449,9 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   );
 
   // Claude Code stream-json events (solo Claude) and coordinator events (other agents / team).
+  // Followed with the panel closed too: a chat goes on working there.
   useEffect(() => {
-    if (!isOpen || !api) return;
+    if (!api) return;
 
     const offEvent = api.onClaudeChatEvent?.(({ id, event }: { id: string; event: any }) => {
       const targetChatId = runIdToChatIdRef.current.get(id) || id;
@@ -3850,12 +3586,12 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       offExit?.();
       offTeam?.();
     };
-  }, [isOpen, api, refreshDiff, mode, isTr, cwd, saveChatSession, notifyRunEnd]);
+  }, [api, refreshDiff, mode, isTr, cwd, saveChatSession, notifyRunEnd]);
 
   useEffect(() => {
     if (!isAtBottomRef.current) return;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'auto' });
-  }, [state.messages]);
+  }, [state.messages, isOpen]);
 
   const stopClaude = useCallback(() => {
     const cur = claudeRef.current;
@@ -3898,7 +3634,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       // Model, effort or folder changed (or the process ended): start a new
       // process that resumes the same Claude conversation when it can.
       const sessionCwd = cur ? cur.cwd : stateRef.current.meta.cwd;
-      const resume = sessionCwd === chatCwd ? stateRef.current.meta.claudeSessionId : undefined;
+      // Claude finds a conversation again from the project's folder and from any of its worktrees.
+      const resume = sessionCwd && projectOf(sessionCwd) === projectOf(chatCwd) ? stateRef.current.meta.claudeSessionId : undefined;
       if (cur?.alive) api?.stopClaudeChat?.(cur.id);
       const id = `chat-${Date.now()}`;
       claudeRef.current = { id, alive: true, key, cwd: chatCwd };
@@ -3911,6 +3648,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         effort: eff,
         images: imgs,
         resumeSessionId: resume || undefined,
+        forkSession: !!resume && resume === stateRef.current.meta.forkFrom,
         approvals: approvalMode,
         teammateRequest,
         lang,
@@ -4014,6 +3752,10 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
   const isTeamViewer = collab.role === 'viewer';
 
+  // Set further down, where what they need exists.
+  const forkChatRef = useRef<(id: string) => Promise<void>>(async () => {});
+  const useWorktreeRef = useRef(false);
+  const startInWorktreeRef = useRef<(raw: string) => Promise<void>>(async () => {});
   const sendPrompt = useCallback(
     async (raw: string, options?: { forAgent?: boolean }) => {
       const text = raw.trim();
@@ -4073,6 +3815,16 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         return;
       }
       if ((!text && attachments.length === 0) || running) return;
+      if (!options?.forAgent && text === '/fork' && stateRef.current.messages.length > 0) {
+        setInput('');
+        setCommandQuery(null);
+        void forkChatRef.current(chatIdRef.current ?? '');
+        return;
+      }
+      if (useWorktreeRef.current && !collab.sessionId && !worktreeName(chatCwd) && stateRef.current.messages.length === 0) {
+        void startInWorktreeRef.current(raw);
+        return;
+      }
       if (api?.getChatFolderError) {
         if (folderCheckPending.current) return;
         const chatId = chatIdRef.current;
@@ -4226,8 +3978,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   }, [state.messages, state.meta.claudeSessionId]);
 
   useEffect(() => {
-    if (isOpen) void loadChats();
-  }, [isOpen, loadChats]);
+    void loadChats();
+  }, [loadChats]);
 
   // Approval requests from this chat's Claude process or team run.
   useEffect(() => {
@@ -4297,7 +4049,9 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
   }, [api]);
 
   const handleNewChatInProject = useCallback(
-    (projectPath: string, notifyWorkspace = true) => {
+    (path: string, notifyWorkspace = true) => {
+      // A new chat starts in the project itself, also after one that worked in a worktree.
+      const projectPath = projectOf(path);
       const currentChatId = chatIdRef.current;
       if (currentChatId) {
         sessionsRef.current.set(currentChatId, {
@@ -4334,6 +4088,26 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     },
     [cwd, onWorkspaceChange, loadChats, running, folder, mode, agent, setFolder]
   );
+
+  /** The open chat's id; a chat nothing was said in yet gets one now. */
+  const ensureChatId = () => {
+    if (!chatIdRef.current) {
+      if (!collab.sessionId) setFolder(chatCwd);
+      createdAtRef.current = Date.now();
+      chatIdRef.current = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+    return chatIdRef.current;
+  };
+  useEffect(() => {
+    if (!attachToChat) return;
+    attachToChat.current = addFiles;
+    return () => { attachToChat.current = null; };
+  }, [attachToChat, addFiles]);
+  useEffect(() => {
+    if (!openChatId) return;
+    openChatId.current = isOpen && !botOpen ? ensureChatId : null;
+    return () => { openChatId.current = null; };
+  });
 
   const handleNewChat = useCallback(() => {
     if (!projectLockedRef.current) handleNewChatInProject(chatCwd);
@@ -4374,6 +4148,8 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
           persistProjects([dir, ...registeredProjects]);
         }
         handleNewChatInProject(dir);
+        onBotOpenChange?.(false);
+        onOpen();
       }
     } catch (err) {
       console.warn('[ClaudeChatView] Failed to add new project:', err);
@@ -4395,6 +4171,10 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     },
     [onWorkspaceChange, setFolder]
   );
+
+  /** A chat's folder; for a chat whose worktree was merged or thrown out, its project. */
+  const livingFolder = async (path: string): Promise<string> =>
+    worktreeName(path) && (await api?.getChatFolderError?.(path).catch(() => null)) ? projectOf(path) : path;
 
   /** Opens a saved chat: restores from memory cache if active/running, or loads from disk. */
   const openChat = useCallback(
@@ -4432,14 +4212,17 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         setAgent(cached.agent);
         foreignTurnsRef.current = cached.foreignTurns;
         setState(cached.state);
-        const targetCwd = cached.folder || cwd;
+        const targetCwd = await livingFolder(cached.folder || cwd);
+        if (cached.folder && targetCwd !== cached.folder) setFolder(targetCwd);
         onWorkspaceChange?.(targetCwd);
         setTimeout(() => scrollToBottom(false), 50);
         return;
       }
 
       const rec = await api?.getChat?.(id);
-      if (!rec || !Array.isArray(rec.messages) || projectLockedRef.current) return;
+      if (!rec || !Array.isArray(rec.messages)) return;
+      const resolvedCwd = await livingFolder(rec.cwd || cwd);
+      if (projectLockedRef.current) return;
 
       const rawMessages: ChatMessage[] = rec.messages
         .filter((m: ChatMessage) => !(m.kind === 'assistant' && !m.text?.trim() && !m.images?.length && !m.activity?.length));
@@ -4460,19 +4243,148 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         .slice(-6)
         .map((m) => `${m.kind === 'user' ? (isTr ? 'Kullanıcı' : 'User') : agentLabel(m.agent)}: ${m.text.slice(0, 600)}`);
 
-      setFolder(rec.cwd || cwd);
+      setFolder(resolvedCwd);
       if (rec.mode === 'solo' || rec.mode === 'team') setMode(rec.mode);
       setState({
         messages,
-        meta: { claudeSessionId: rec.claudeSessionId, cwd: rec.claudeCwd },
+        meta: { claudeSessionId: rec.claudeSessionId, cwd: rec.claudeCwd, forkFrom: rec.forkFrom, forkOf: rec.forkOf, customTitle: rec.customTitle },
         streamingText: '',
       });
-      const resolvedCwd = rec.cwd || cwd;
       onWorkspaceChange?.(resolvedCwd);
       setTimeout(() => scrollToBottom(false), 50);
     },
     [api, cwd, isTr, scrollToBottom, running, folder, mode, agent, onWorkspaceChange, setFolder]
   );
+
+  const forking = useRef(false);
+  /** Goes on from a chat in a new one that knows all of it, leaving the first as it is. */
+  const forkChat = async (id: string) => {
+    if (projectLockedRef.current || forking.current) return;
+    if (runningChatIds.has(id) || (id === chatIdRef.current && running)) {
+      toast.info(isTr ? 'Yanıt bitince ayrı sohbette sürdürebilirsin.' : 'You can continue in a new chat once the reply is done.');
+      return;
+    }
+    forking.current = true;
+    try {
+      if (id === chatIdRef.current) saveRef.current();
+      const rec = await api?.getChat?.(id);
+      if (!rec || !Array.isArray(rec.messages) || rec.messages.length === 0) return;
+      const folder = await livingFolder(rec.cwd || chatCwd);
+      const now = Date.now();
+      const newId = `chat-${now}-${Math.random().toString(36).slice(2, 6)}`;
+      const name = continuedTitle(rec.title, chats.map((c) => c.title));
+      await api.saveChat({
+        ...rec,
+        id: newId,
+        title: name,
+        customTitle: name,
+        cwd: folder,
+        createdAt: now,
+        updatedAt: now,
+        forkFrom: rec.claudeSessionId,
+        forkOf: { id, title: rec.title },
+        messages: [
+          ...rec.messages,
+          {
+            id: `fork-${now}`,
+            kind: 'system',
+            text: isTr
+              ? `“${rec.title}” sohbetinden ayrıldı`
+              : `Continued from “${rec.title}”`,
+            timestamp: new Date(now).toISOString(),
+          },
+        ],
+      });
+      await loadChats();
+      onBotOpenChange?.(false);
+      await openChat(newId);
+    } catch (err) {
+      toast.error(`${isTr ? 'Ayrı sohbet açılamadı' : 'Could not continue in a new chat'}: ${ipcErrorText(err)}`);
+    } finally {
+      forking.current = false;
+    }
+  };
+
+  /** The next message starts its chat in a new worktree. */
+  const [useWorktree, setUseWorktree] = useState(false);
+  /** A first message waiting for the chat to move into the worktree made for it. */
+  const [worktreeSend, setWorktreeSend] = useState<{ raw: string; cwd: string } | null>(null);
+  const startInWorktree = async (raw: string) => {
+    if (folderCheckPending.current) return;
+    folderCheckPending.current = true;
+    const chatId = chatIdRef.current;
+    try {
+      const made = await createWorktree(chatCwd, raw, isTr);
+      if (chatId !== chatIdRef.current || promptLocation.current.cwd !== chatCwd || projectLockedRef.current) {
+        // Another chat was opened meanwhile: the message stays a draft and its empty copy goes again.
+        void api.destroySandbox?.({ cwd: chatCwd, worktreePath: made.worktreePath, branchName: made.branchName, force: false });
+        return;
+      }
+      onWorktreeCreated?.();
+      setUseWorktree(false);
+      setWorktreeSend({ raw, cwd: made.folder });
+      setFolder(made.folder);
+      onWorkspaceChange?.(made.folder);
+    } catch (err) {
+      toast.error(`${isTr ? 'Worktree oluşturulamadı' : 'Could not create the worktree'}: ${ipcErrorText(err)}`);
+    } finally {
+      folderCheckPending.current = false;
+    }
+  };
+  forkChatRef.current = forkChat;
+  useWorktreeRef.current = useWorktree;
+  startInWorktreeRef.current = startInWorktree;
+  useEffect(() => {
+    if (!worktreeSend || chatCwd !== worktreeSend.cwd) return;
+    setWorktreeSend(null);
+    void sendPrompt(worktreeSend.raw);
+  }, [worktreeSend, chatCwd, sendPrompt]);
+
+  // Back and forward: which chat is shown, and a way to bring one back.
+  const shownChat = state.messages.length > 0 ? chatIdRef.current : null;
+  useEffect(() => onChatShown?.(shownChat), [shownChat]);
+  useEffect(() => {
+    if (!showChat) return;
+    showChat.current = (id) => {
+      if (projectLockedRef.current || (id && !chats.some((c) => c.id === id))) return false;
+      if (id) void openChat(id);
+      else handleNewChatInProject(chatCwd);
+      return true;
+    };
+  }, [showChat, chats, openChat, handleNewChatInProject, chatCwd]);
+
+  // A reply that came while something else was on screen leaves a dot on its chat until it is opened.
+  const [unseenChatIds, setUnseenChatIds] = useState<Set<string>>(new Set());
+  const ranBefore = useRef(runningChatIds);
+  const watched = isOpen && !botOpen ? chatIdRef.current : null;
+  useEffect(() => {
+    const done = [...ranBefore.current].filter((id) => !runningChatIds.has(id));
+    ranBefore.current = runningChatIds;
+    setUnseenChatIds((prev) => {
+      const next = new Set([...prev, ...done]);
+      if (watched) next.delete(watched);
+      return next.size === prev.size && [...next].every((id) => prev.has(id)) ? prev : next;
+    });
+  }, [runningChatIds, watched]);
+
+  useEffect(() => {
+    if (!leaveWorktree) return;
+    leaveWorktree.current = async (path) => {
+      for (const chat of chats.filter((c) => isInside(c.cwd || '', path))) {
+        const rec = await api?.getChat?.(chat.id).catch(() => null);
+        if (rec) await api.saveChat({ ...rec, cwd: projectOf(rec.cwd) }).catch(() => {});
+      }
+      await loadChats();
+    };
+  }, [leaveWorktree, chats, loadChats]);
+
+  useEffect(() => {
+    if (!runningFolders) return;
+    runningFolders.current = [
+      ...chats.filter((c) => runningChatIds.has(c.id)).map((c) => c.cwd),
+      ...(running ? [chatCwd] : []),
+    ];
+  }, [runningFolders, chats, runningChatIds, running, chatCwd]);
 
   const deleteChat = useCallback(
     async (id: string) => {
@@ -4554,16 +4466,47 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
     });
   }, []);
 
+  /** The agents that get the next message: the whole team, or the one picked. */
+  const workingAgents = mode === 'team' ? team : [agent];
+  /** Two or more work as a team; one alone works as before. */
+  const putToWork = (next: ChatAgentId[]) => {
+    if (!next.length || next.length > MAX_SEATS) return;
+    if (next.length === 1) {
+      setAgent(next[0]);
+      setMode('solo');
+      return;
+    }
+    setTeam(next);
+    setMode('team');
+  };
+  const teamAgents = useMemo<TeamAgent[]>(() => AGENTS.map(({ id, label }) => ({ id, label, installed: available[id] !== false })), [available]);
+  const teamPlaces = useMemo<TeamSeat[]>(() => {
+    const seats = teamSeats(mode === 'team' ? team : [agent]);
+    const roles = resolveTeamRoles(seats, roleBySeat);
+    return seats.map((seat, i) => ({ key: seat.key, agent: seat.agent, label: agentLabel(seat.agent), role: roles[i] }));
+  }, [mode, team, agent, roleBySeat]);
+  const pickRole = (key: string, role: string) => {
+    setRoleBySeat((prev) => {
+      const next = { ...prev, [key]: role };
+      try {
+        localStorage.setItem('vulgr.chatRoleBySeat', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const liveTeam = useMemo(
     () => (running && mode === 'team' ? Array.from(new Set(team as string[])) : undefined),
     [running, mode, team]
   );
   const items = useMemo(() => buildRenderItems(state.messages, running, liveTeam), [state.messages, running, liveTeam]);
   const firstUser = state.messages.find((m) => m.kind === 'user');
-  const title = firstUser ? titleFromPrompt(firstUser.text) : isTr ? 'Yeni sohbet' : 'New chat';
+  const title = state.meta.customTitle ? state.meta.customTitle : firstUser ? titleFromPrompt(firstUser.text) : isTr ? 'Yeni sohbet' : 'New chat';
   const fileCount = useMemo(() => countDiffFiles(diff), [diff]);
   const canAttach = !isTeamViewer;
   const empty = state.messages.length === 0;
+  /** Something lies over the chat, so what moves behind it can rest. */
+  const chatCovered = !!covered || changesOpen || filesOpen || !!(botOpen && bot);
   // This folder's chats first, then the rest.
   const recentChats = useMemo(
     () => [...chats.filter((c) => c.cwd === chatCwd), ...chats.filter((c) => c.cwd !== chatCwd)].slice(0, 5),
@@ -4572,44 +4515,6 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
   openChatRef.current = (id) => void openChat(id);
 
-  // ---------------------------------------------------------------------------
-  // === CONCERN: DICTATION (useDictation + Mic) ===
-  // ---------------------------------------------------------------------------
-  const dictation = useDictation({
-    transcribe: api?.transcribeSpeech,
-    language: lang,
-    onText: (text) => {
-      const textarea = textareaRef.current;
-      if (textarea) {
-        const start = textarea.selectionStart ?? input.length;
-        const end = textarea.selectionEnd ?? input.length;
-        const before = input.slice(0, start);
-        const after = input.slice(end);
-        const leading = before.length > 0 && !before.endsWith(' ') && !before.endsWith('\n') ? ' ' : '';
-        const trailing = after.length > 0 && !after.startsWith(' ') && !after.startsWith('\n') ? ' ' : '';
-        const next = `${before}${leading}${text}${trailing}${after}`;
-        setInput(next);
-        const nextPos = before.length + leading.length + text.length;
-        setTimeout(() => {
-          if (textareaRef.current) {
-            textareaRef.current.focus();
-            textareaRef.current.setSelectionRange(nextPos, nextPos);
-          }
-        }, 0);
-      } else {
-        setInput((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text));
-      }
-    },
-    onError: (message) =>
-      pushToast({
-        title: isTr ? 'Sesli yazma çalışmadı' : 'Voice input failed',
-        description: message,
-        icon: <AlertTriangle className="text-amber-400" />,
-        tone: '#fbbf24',
-        duration: 7000,
-      }),
-  });
-  const listening = dictation.state === 'listening';
   // The composer follows the slider, including its visual-only fallback.
   const visualEffort = effortVisualState(agent, family, effort, flags);
   const ultra = mode === 'solo' && isTopEffort(visualEffort.levels, visualEffort.value);
@@ -4627,29 +4532,87 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
   // What the agent is doing right now, for the run status line.
   const lastMsg = state.messages[state.messages.length - 1];
-  const runLabel =
+  const doing: Doing =
     lastMsg?.kind === 'assistant' && lastMsg.streaming && lastMsg.text.trim()
-      ? isTr
-        ? 'Yazıyor'
-        : 'Writing'
+      ? 'write'
       : lastMsg?.kind === 'tool_use' || (lastMsg?.activity ?? []).some((a) => a.status === 'running')
-      ? isTr
-        ? 'Araç kullanıyor'
-        : 'Using tools'
-      : isTr
-      ? 'Düşünüyor'
-      : 'Thinking';
-
-  if (!isOpen) return null;
+      ? 'tools'
+      : 'think';
 
   const teamTalkTyped = !!collab.sessionId && isTeamTalk(input.trim(), attachments.length > 0);
+  /** Who works in this chat. It lives in the message box, whichever one is shown. */
+  const teamWork = (peopleOnly = false, className?: string) => (
+    <TeamWork
+      tr={isTr}
+      open={teamOpen}
+      onOpenChange={onTeamOpenChange}
+      collab={collab}
+      cwd={chatCwd}
+      agents={teamAgents}
+      seats={teamPlaces}
+      maxSeats={teamMaxSeats}
+      roles={ROLE_PRESETS}
+      running={running}
+      covered={mentionQuery !== null || commandQuery !== null}
+      peopleOnly={peopleOnly}
+      className={className}
+      onAdd={(id) => putToWork([...workingAgents, id])}
+      onRemove={(index) => putToWork(workingAgents.filter((_, i) => i !== index))}
+      onRole={pickRole}
+    />
+  );
+  const readOnlyNote = (
+    <div data-team-anchor className="flex items-center justify-center gap-2 py-2 text-[12px] text-zinc-500">
+      {teamWork(true)}
+      {c.readOnly}
+    </div>
+  );
   const placeholder = running
     ? isTr
       ? 'Ajan çalışıyor…'
       : 'Agent is working…'
+    : teamOpen && mode === 'team'
+    ? isTr
+      ? 'Ekip ne yapsın?'
+      : 'What should the team do?'
+    : empty
+    ? isTr
+      ? 'Bugün sana nasıl yardımcı olabilirim?'
+      : 'How can I help you today?'
     : isTr
     ? 'Mesaj yaz veya / ile komut, @ ile ajan/dosya etiketle (@claude, /vast-ai...)'
     : 'Type a message or use / for commands, @ for agents/files (@claude, /vast-ai...)';
+
+  const branch = chatCwd === cwd ? gitBranch : null;
+  const worktree = worktreeName(chatCwd);
+  const branchMenu = (name: string) => ({
+    cwd: chatCwd || undefined,
+    branch: name,
+    isDirty: fileCount > 0,
+    title: fileCount > 0 ? t.workspace.branchDirty(name) : t.workspace.branchClean(name),
+    onSwitched: () => onBranchSwitched?.(),
+    onOpenPullRequest,
+  });
+  const panelClose = onClose && { label: isTr ? 'Sohbet panelini kapat (çalışan sohbet devam eder)' : 'Close the chat panel (a running chat goes on)', run: onClose };
+  const snowLabel = snow ? (isTr ? 'Karı durdur' : 'Stop the snow') : isTr ? 'Kar yağdır' : 'Let it snow';
+  const snowSwitch = (
+    <button type="button" onClick={() => setAmbience({ snow: !snow })} className={iconBtn(snow)} title={snowLabel} aria-label={isTr ? 'Kar' : 'Snow'} aria-pressed={snow}>
+      <Snowflake size={15} strokeWidth={1.6} />
+    </button>
+  );
+  const folderMenu = collab.joined ? (
+    <span className="max-w-48 truncate text-[12px] text-zinc-400">{collab.projectName ?? (isTr ? 'Ortak proje' : 'Shared project')}</span>
+  ) : (
+    <ProjectMenu
+      repo={baseName(collab.repoRoot ?? projectOf(chatCwd)) || (isTr ? 'Klasör seç' : 'Pick folder')}
+      cwd={chatCwd}
+      inComposer={empty}
+      recentProjects={recentProjects}
+      lockedLabel={projectLocked ? (isTr ? 'Oturum açıkken proje klasörü kilitli' : 'Project folder locked during this session') : undefined}
+      onOpenFolder={() => void pickFolder()}
+      onSelectProject={changeFolder}
+    />
+  );
 
   // ---------------------------------------------------------------------------
   // === CONCERN: PROMPT BAR (Composer, Input Controls & Approvals) ===
@@ -4674,9 +4637,7 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
       ))}
       <div
         className={`chat-composer relative isolate rounded-2xl border bg-[var(--composer-bg)] shadow-[var(--composer-shadow)] transition-[border-color,box-shadow,background-color] duration-500 ${
-          listening
-            ? 'border-violet-400/40 shadow-[0_0_0_3px_rgba(167,139,250,0.12),var(--composer-shadow)]'
-            : ultra
+          ultra
             ? (running ? 'animate-[vulgr-ultra-pulse_2.2s_ease-in-out_infinite]' : '')
             : running
             ? 'border-[#D72323]/25'
@@ -4917,129 +4878,20 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
 
           }}
           rows={2}
-          placeholder={listening ? (isTr ? 'Dinleniyor… bitince mikrofona tekrar bas' : 'Listening… tap the mic again when done')
-            : collab.joined && collab.mode === 'shared-tree'
-              ? (isTr ? 'Ekibe yaz veya @claude ile görev ver…' : 'Write to the team or give @claude a task…')
-              : collab.joined ? c.chatPlaceholder : collab.sessionId ? c.hostPlaceholder : placeholder}
-          className="w-full resize-none bg-transparent outline-none px-4 pt-4 pb-1 text-[14px] leading-relaxed text-zinc-100 placeholder:text-zinc-500 max-h-56 min-h-[52px]"
+          placeholder={collab.joined && collab.mode === 'shared-tree'
+            ? (isTr ? 'Ekibe yaz veya @claude ile görev ver…' : 'Write to the team or give @claude a task…')
+            : collab.joined ? c.chatPlaceholder : collab.sessionId ? c.hostPlaceholder : placeholder}
+          className="w-full resize-none bg-transparent outline-none px-4 pt-3.5 pb-1 text-[15px] leading-relaxed text-[var(--chat-ink)] placeholder:text-[var(--chat-placeholder)] max-h-56 min-h-[52px]"
         />
-        <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-1">
-          <div className="flex items-center gap-3 text-[12px] select-none min-w-0">
-            {!collab.sessionId && <div className="inline-flex items-center rounded-lg bg-fg/[0.03] p-0.5">
-              {(['solo', 'team'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMode(m)}
-                  className={`px-3 py-0.5 rounded-md text-[12px] transition-colors ${
-                    mode === m ? 'bg-fg/[0.08] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                  title={
-                    m === 'solo'
-                      ? isTr
-                        ? 'Tek ajanla çalış'
-                        : 'Work with one agent'
-                      : isTr
-                      ? 'Seçili ajanlar işi birlikte yapar'
-                      : 'Selected agents work together'
-                  }
-                >
-                  {m === 'solo' ? (isTr ? 'Tekli' : 'Solo') : isTr ? 'Ortak' : 'Team'}
-                </button>
-              ))}
-            </div>}
-            {mode === 'solo' ? (
-              <AgentModelMenu
-                agent={agent}
-                familyId={familyId}
-                effort={effort}
-                flags={flags}
-                families={families}
-                available={available}
-                onSelectAgent={setAgent}
-                onSelectModel={(id) => setModelByAgent((prev) => ({ ...prev, [agent]: id }))}
-                onSelectEffort={setEffort}
-                onChangeFlags={setFlags}
-                onRefresh={() => void loadModels(true)}
-                refreshing={refreshingModels}
-                isTr={isTr}
-                onOpenEndpointsModal={() => setEndpointsModalOpen(true)}
-              />
-            ) : (
-              <TeamMenu
-                team={team}
-                available={available}
-                families={families}
-                modelByAgent={modelByAgent}
-                roleBySeat={roleBySeat}
-                fast={teamFast}
-                onToggle={toggleTeamAgent}
-                onAddSeat={addTeamSeat}
-                onRemoveSeat={removeTeamSeat}
-                onSelectModel={(key, id) => setModelByAgent((prev) => ({ ...prev, [key]: id }))}
-                onSelectRole={(key, role) => {
-                  setRoleBySeat((prev) => {
-                    const next = { ...prev, [key]: role };
-                    try {
-                      localStorage.setItem('vulgr.chatRoleBySeat', JSON.stringify(next));
-                    } catch {}
-                    return next;
-                  });
-                }}
-                onToggleFast={() => setTeamFast((v) => !v)}
-                maxSeats={teamMaxSeats}
-                isTr={isTr}
-              />
+        <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
+          <div className="flex items-center">
+            {canAttach && (
+              <ChatAttachmentPicker addFiles={addFiles} isTr={isTr} iconSize={17}
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--chat-ink)] hover:bg-fg/[0.06] focus-within:ring-1" />
             )}
+            {teamWork()}
           </div>
           <div className="flex items-center gap-0.5 flex-shrink-0">
-            <ContextUsageGauge
-              agent={mode === 'solo' ? agent : team[0] || agent}
-              model={modelByAgent[mode === 'solo' ? agent : team[0] || agent]}
-              messages={state.messages}
-              quotaTargets={teamQuotaTargets}
-              cwd={chatCwd}
-              isTr={isTr}
-              onRunCompact={() => void sendPrompt('/compact')}
-            />
-            {canAttach && (
-              <ChatAttachmentPicker addFiles={addFiles} isTr={isTr}
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-zinc-500 hover:bg-fg/[0.06] hover:text-zinc-200 focus-within:ring-1" />
-            )}
-            {api?.transcribeSpeech && (
-              <button
-                type="button"
-                onClick={dictation.toggle}
-                disabled={dictation.state === 'transcribing'}
-                aria-pressed={listening}
-                className={`w-8 h-8 flex-shrink-0 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
-                  listening
-                    ? 'bg-violet-500/20 text-violet-200'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-fg/[0.06] disabled:hover:bg-transparent'
-                }`}
-                title={
-                  listening
-                    ? isTr
-                      ? 'Dinlemeyi bitir ve yazıya dök'
-                      : 'Stop and transcribe'
-                    : dictation.state === 'transcribing'
-                    ? isTr
-                      ? 'Yazıya dökülüyor…'
-                      : 'Transcribing…'
-                    : isTr
-                    ? 'Sesle yaz'
-                    : 'Dictate'
-                }
-              >
-                {listening ? (
-                  <ListeningBars />
-                ) : dictation.state === 'transcribing' ? (
-                  <Loader2 size={15} className="animate-spin" />
-                ) : (
-                  <Mic size={15} />
-                )}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => (running && !teamTalkTyped ? handleStop() : sendPrompt(input))}
@@ -5052,63 +4904,190 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
           </div>
         </div>
       </div>
+      <div data-calm className="chat-composer-row mt-2 flex min-h-8 flex-wrap items-center justify-between gap-x-4 px-4 text-[13px] select-none">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          {empty && !collab.joined && folderMenu}
+          {empty && branch && (
+            <RunPlaceMenu
+              {...branchMenu(branch)}
+              isTr={isTr}
+              worktree={useWorktree}
+              onWorktreeChange={!collab.sessionId && !worktree ? setUseWorktree : undefined}
+            />
+          )}
+          {!collab.sessionId && (
+            <div className="inline-flex flex-shrink-0 items-center rounded-lg bg-fg/[0.05] p-0.5" role="group" aria-label={isTr ? 'Çalışma şekli' : 'How to work'}>
+              {(['solo', 'team'] as const).map((m) => (
+                <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
+                  title={m === 'solo' ? (isTr ? 'Tek ajanla çalış' : 'Work with one agent') : isTr ? 'Seçili ajanlar işi birlikte yapar' : 'Selected agents work together'}
+                  className={`h-6 rounded-md px-2.5 text-[12px] transition-colors ${mode === m ? 'bg-fg/[0.1] text-[var(--chat-ink)]' : 'text-[var(--chat-muted)] hover:text-[var(--chat-ink)]'}`}>
+                  {m === 'solo' ? (isTr ? 'Tekli' : 'Solo') : isTr ? 'Ortak' : 'Team'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="flex min-w-0 max-w-full items-center gap-4">
+          <ContextUsageGauge
+            agent={mode === 'solo' ? agent : team[0] || agent}
+            model={modelByAgent[mode === 'solo' ? agent : team[0] || agent]}
+            messages={state.messages}
+            cwd={chatCwd}
+            isTr={isTr}
+            onRunCompact={() => void sendPrompt('/compact')}
+          />
+          {mode === 'solo' ? (
+            <AgentModelMenu
+              agent={agent}
+              familyId={familyId}
+              effort={effort}
+              flags={flags}
+              families={families}
+              available={available}
+              onSelectAgent={setAgent}
+              onSelectModel={(id) => setModelByAgent((prev) => ({ ...prev, [agent]: id }))}
+              onSelectEffort={setEffort}
+              onChangeFlags={setFlags}
+              onRefresh={() => void loadModels(true)}
+              refreshing={refreshingModels}
+              isTr={isTr}
+              onOpenEndpointsModal={() => setEndpointsModalOpen(true)}
+            />
+          ) : (
+            <TeamMenu
+              team={team}
+              available={available}
+              families={families}
+              modelByAgent={modelByAgent}
+              roleBySeat={roleBySeat}
+              fast={teamFast}
+              onToggle={toggleTeamAgent}
+              onAddSeat={addTeamSeat}
+              onRemoveSeat={removeTeamSeat}
+              onSelectModel={(key, id) => setModelByAgent((prev) => ({ ...prev, [key]: id }))}
+              onSelectRole={pickRole}
+              onToggleFast={() => setTeamFast((v) => !v)}
+              maxSeats={teamMaxSeats}
+              isTr={isTr}
+            />
+          )}
+          <ApprovalMenu mode={collab.sessionId && approvalMode === 'auto' ? 'ask' : approvalMode} onChange={setApprovalMode} shared={!!collab.sessionId} isTr={isTr} />
+        </div>
+      </div>
     </div>
   );
 
-  const folderMenu = collab.joined ? (
-    <span className="max-w-48 truncate text-[12px] text-zinc-400">{collab.projectName ?? (isTr ? 'Ortak proje' : 'Shared project')}</span>
-  ) : (
-    <ProjectMenu
-      repo={baseName(collab.repoRoot ?? chatCwd) || (isTr ? 'Klasör seç' : 'Pick folder')}
-      cwd={chatCwd}
-      recentProjects={recentProjects}
-      lockedLabel={projectLocked ? (isTr ? 'Oturum açıkken proje klasörü kilitli' : 'Project folder locked during this session') : undefined}
-      onOpenFolder={() => void pickFolder()}
-      onSelectProject={changeFolder}
-    />
-  );
-  const branch = chatCwd === cwd ? gitBranch : null;
+  const contextMenu = useContextMenu();
+  /** A right click in the chat: what fits the text under it, then the message, then the chat. */
+  const onContextMenu = (e: React.MouseEvent) => {
+    if (e.defaultPrevented) return;
+    const target = e.target as Element;
+    const box = textareaRef.current;
+    const groups = textMenu(target, isTr);
+    const inTalk = !!scrollRef.current?.contains(target);
+    const id = target.closest('[data-message-id]')?.getAttribute('data-message-id');
+    const message = id ? stateRef.current.messages.find((m) => m.id === id) : undefined;
+    if (message?.text.trim()) {
+      // A right click selects the word under it on macOS; only more than that was selected on purpose.
+      const chosen = window.getSelection()?.toString().trim() ?? '';
+      const part = /\s/.test(chosen) ? chosen : '';
+      const put = (text: (draft: string) => string) => {
+        setInput(text);
+        window.setTimeout(() => box?.focus(), 0);
+      };
+      groups.push([
+        { icon: <Copy size={14} />, label: isTr ? 'Mesajı kopyala' : 'Copy message', run: () => copyText(message.text, isTr) },
+        ...(box ? [{
+          icon: <TextQuote size={14} />,
+          label: part ? (isTr ? 'Seçileni alıntıla' : 'Quote selection') : isTr ? 'Mesajı alıntıla' : 'Quote message',
+          run: () => put((draft) => `${(part || message.text).trim().split('\n').map((line) => `> ${line}`).join('\n')}\n\n${draft}`),
+        }] : []),
+        ...(box && message.kind === 'user' && !message.author ? [{ icon: <Pencil size={14} />, label: isTr ? 'Düzenleyip yeniden sor' : 'Edit and ask again', run: () => put(() => message.text) }] : []),
+      ]);
+    }
+    if (inTalk) {
+      groups.push([
+        ...(projectLocked ? [] : [{ icon: <GitFork size={14} />, label: isTr ? 'Ayrı sohbette sürdür' : 'Continue in a new chat', disabled: running, run: () => void forkChat(chatIdRef.current ?? '') }]),
+        {
+          icon: <MessagesSquare size={14} />,
+          label: isTr ? 'Tüm konuşmayı kopyala' : 'Copy the whole chat',
+          run: () => copyText(stateRef.current.messages
+            .filter((m) => (m.kind === 'user' || m.kind === 'assistant') && m.text.trim())
+            .map((m) => `${m.kind === 'user' ? m.author ?? (isTr ? 'Sen' : 'You') : agentLabel(m.agent || 'claude')}:\n${m.text.trim()}`)
+            .join('\n\n'), isTr),
+        },
+        {
+          icon: <Brain size={14} />,
+          label: isTr ? 'Düşünceleri göster' : 'Show thinking',
+          hint: isTr ? 'Tüm düşünce süreçlerini açar veya kapatır' : 'Opens or folds all thinking',
+          on: thinkingOpen,
+          run: () => {
+            setThinkingOpen((v) => !v);
+            setThinkingVersion((v) => v + 1);
+          },
+        },
+      ]);
+    } else if (box && target.closest('[data-backdrop="chat"]') && !groups.some((group) => group.length > 0)) {
+      groups.push([{ icon: <ClipboardPaste size={14} />, label: isTr ? 'Yapıştır' : 'Paste', keys: shortcut('V'), run: () => void pasteInto(box) }]);
+    }
+    contextMenu.open(e, groups);
+  };
 
+  const railWidth = botNav?.rail ? RAIL_WIDTH : 0;
   return (
-    <div className="absolute inset-y-0 left-0 z-30 flex bg-shell" style={{ right: terminalInset ?? 0 }} onPaste={canAttach ? onPaste : undefined}
-      onDragOver={canAttach ? onDragOver : undefined} onDrop={canAttach ? onDrop : undefined}>
-      {/* Kept mounted so it can slide closed, like the terminal sidebar: the wrapper's width animates and clips it. */}
+    // With the chat panel closed this is only as wide as the sidebar, and the terminal has the rest.
+    <div className="absolute inset-y-0 left-0 z-30 flex bg-shell" style={isOpen ? { right: terminalInset ?? 0 } : undefined} onPaste={canAttach && isOpen ? onPaste : undefined} onContextMenu={onContextMenu}
+      onDragOver={canAttach && isOpen ? onDragOver : undefined} onDrop={canAttach && isOpen ? onDrop : undefined}>
+      {contextMenu.popup}
+      {/* Kept mounted so it can slide closed: the wrapper's width animates and clips it. */}
       <div
         className="relative flex-shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-        style={{ width: historyOpen ? SIDEBAR_WIDTH : 0 }}
-        inert={!historyOpen}
-        aria-hidden={!historyOpen}
+        style={{ width: sidebarOpen ? railWidth + SIDEBAR_WIDTH : 0 }}
+        inert={!sidebarOpen}
+        aria-hidden={!sidebarOpen}
       >
         <div
-          className={`h-full transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-            historyOpen ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'
+          className={`flex h-full transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
+            sidebarOpen ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'
           }`}
-          style={{ width: SIDEBAR_WIDTH }}
+          style={{ width: railWidth + SIDEBAR_WIDTH, '--rail': `${railWidth}px` } as React.CSSProperties}
         >
+          {botNav && railWidth > 0 && (
+            <BotRail bots={botNav.bots} selected={isOpen && botOpen ? bot?.id : null} tr={isTr} onOpen={botNav.onOpen} onCreate={botNav.onCreate} onEdit={botNav.onEdit} />
+          )}
           <ChatSidebar
             chats={chats}
-            currentId={chatIdRef.current}
+            chatShown={isOpen}
+            currentId={isOpen ? chatIdRef.current : null}
             projects={allProjects}
             activeWorkspace={chatCwd}
             runningChatIds={runningChatIds}
+            unseenChatIds={unseenChatIds}
             onNewProject={handleNewProject}
             onNewChat={(project) => {
               onBotOpenChange?.(false);
+              onOpen();
               if (!projectLockedRef.current) handleNewChatInProject(project);
             }}
-            onClose={() => setHistoryOpen(false)}
-            onSelect={(id) => { onBotOpenChange?.(false); void openChat(id); }}
+            onClose={() => onSidebarOpenChange(false)}
+            onSelect={(id) => { onBotOpenChange?.(false); onOpen(); void openChat(id); }}
             onDelete={(id) => void deleteChat(id)}
+            onFork={(id) => { onOpen(); void forkChat(id); }}
+            onOpenTerminal={(id, inOpenProject) => {
+              if (inOpenProject && isOpen && !botOpen) terminals?.onAttach(id, ensureChatId());
+              terminals?.onSelect(id);
+            }}
             onRemoveProject={handleRemoveProject}
             onSelectWorkspace={handleSelectWorkspace}
             projectLocked={projectLocked}
-            workspace={chatCwd}
-            branch={chatCwd === cwd ? gitBranch : null}
-            isDirty={chatCwd === cwd && fileCount > 0}
-            onBranchSwitched={onBranchSwitched}
-            onOpenPullRequest={onOpenPullRequest}
+            trail={trail}
+            hasUnreadSandbox={hasUnreadSandbox}
+            onOpenRepository={onOpenRepository}
+            repositoryOpen={repositoryOpen}
             onOpenSettings={onOpenSettings}
-            automation={automation && { ...automation, bot: automation.bot && { ...automation.bot, selected: botOpen ? bot?.id : null } }}
+            botNav={botNav && { ...botNav, selected: isOpen && botOpen ? bot?.id : null }}
+            waiting={waiting}
+            onOpenWaiting={onOpenWaiting}
             onOpenProfile={onOpenProfile}
             terminals={terminals}
             isTr={isTr}
@@ -5116,53 +5095,47 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         </div>
       </div>
       {/* Beside the terminal the gap between them is the terminal's own, so the chat adds none on its right. */}
-      <div className={`relative flex-1 min-w-0 flex ${historyOpen ? (terminalInset ? 'py-2' : 'p-2 pl-0') : ''}`}>
+      {isOpen && <div className={`relative flex-1 min-w-0 flex ${sidebarOpen ? (terminalInset ? 'py-2' : 'p-2 pl-0') : ''}`}>
       {botOpen && bot && (
-        <div className="app-panel" data-flush={!historyOpen}>
-          <BotChat key={bot.id} bot={bot} tr={isTr} onDelete={onBotDelete ? () => onBotDelete(bot.id) : undefined} lead={!historyOpen ? <ChromeLead sidebarOpen={false} onToggleSidebar={() => setHistoryOpen(true)} /> : undefined} />
+        <div className="app-panel" data-flush={!sidebarOpen}>
+          <BotChat key={bot.id} bot={bot} tr={isTr} onDelete={onBotDelete ? () => onBotDelete(bot.id) : undefined} lead={!sidebarOpen ? <ChromeLead sidebarOpen={false} onToggleSidebar={() => onSidebarOpenChange(true)} /> : undefined} close={panelClose} />
         </div>
       )}
-      <div data-backdrop="chat" className="app-panel" data-flush={!historyOpen} style={botOpen && bot ? { display: 'none' } : undefined}>
+      <div data-backdrop="chat" className="app-panel" data-flush={!sidebarOpen} style={botOpen && bot ? { display: 'none' } : undefined}>
         {/* Header */}
-        <div className={`${CHROME_ROW} flex items-center justify-between gap-3 pr-3 border-b border-line`} style={DRAG}>
-          <div className={`flex items-center gap-3 min-w-0 ${historyOpen ? 'pl-3' : ''}`}>
-            {!historyOpen && (
-              <ChromeLead sidebarOpen={false} onToggleSidebar={() => setHistoryOpen(true)} />
+        <div className={`${CHROME_ROW} @container flex items-center justify-between gap-3 pr-3`} style={DRAG}>
+          <div className={`flex items-center gap-3 min-w-0 ${sidebarOpen ? 'pl-3' : ''}`}>
+            {!sidebarOpen && (
+              <ChromeLead sidebarOpen={false} onToggleSidebar={() => onSidebarOpenChange(true)} />
             )}
-            <span className="text-[13px] font-medium text-zinc-200 truncate">{title}</span>
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="text-[13px] font-medium text-zinc-200 truncate">{title}</span>
+              {besideMenu && <div className="flex-shrink-0" style={NO_DRAG}>{besideMenu(ensureChatId)}</div>}
+            </div>
           </div>
           <div className="flex items-center flex-shrink-0" style={NO_DRAG}>
             {(!empty || collab.joined) && (
-              <div className="flex items-center gap-2 text-[12px] text-zinc-500 min-w-0">
+              // Left out where the title would have no room beside it, as next to an open terminal in a small window.
+              <div className="hidden @[480px]:flex items-center gap-2 text-[12px] text-zinc-500 min-w-0">
                 {folderMenu}
-                {branch && (
+                {worktree && !collab.joined ? (
+                  <button
+                    type="button"
+                    onClick={onOpenWorktrees}
+                    className="flex min-w-0 items-center gap-1 h-6 px-1.5 rounded-md bg-fg/[0.06] font-mono text-[12px] text-zinc-300 hover:bg-fg/[0.1] hover:text-zinc-100 transition-colors"
+                    title={isTr ? 'Bu sohbet ayrı bir worktree’de çalışıyor. Değişikliklerini gör, birleştir ya da at.' : 'This chat works in its own worktree. See its changes, merge them or throw them out.'}
+                  >
+                    <GitBranch size={11} className="flex-shrink-0" /> <span className="truncate max-w-40">{worktree}</span>
+                  </button>
+                ) : branch && (
                   <>
                     <span className="text-zinc-700">/</span>
-                    <span className="flex items-center gap-1 font-mono text-[12px]">
-                      <GitBranch size={11} /> {branch}
-                    </span>
+                    <BranchMenu {...branchMenu(branch)} below className="h-6 px-1 font-mono text-[12px] hover:text-zinc-200" />
                   </>
                 )}
               </div>
             )}
-            {(!empty || collab.joined) && <div className="w-px h-4 bg-line mx-2" />}
-            <div className="flex items-center gap-1">
-              <ChatOptionsMenu
-                mode={collab.sessionId && approvalMode === 'auto' ? 'ask' : approvalMode}
-                onChangeMode={setApprovalMode}
-                shared={!!collab.sessionId}
-                thinkingOpen={thinkingOpen}
-                onToggleThinking={() => {
-                  setThinkingOpen((v) => !v);
-                  setThinkingVersion((v) => v + 1);
-                }}
-                teamActive={teamOpen || !!collab.sessionId}
-                teamLabel={c.open}
-                onToggleTeam={() => onTeamOpenChange(!teamOpen)}
-                newChatLabel={isTr ? 'Yeni sohbet' : 'New chat'}
-                onNewChat={handleNewChat}
-                isTr={isTr}
-              />
+            <div className={`flex items-center gap-1 ${!empty || collab.joined ? 'ml-3' : ''}`}>
               {!collab.joined && <>
               <button
                 type="button"
@@ -5170,23 +5143,26 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
                   setFilesOpen(false);
                   setChangesOpen((v) => !v);
                 }}
-                className={`h-7 flex items-center gap-2 px-2 rounded-md text-[12px] transition-colors ${
+                className={`h-7 min-w-7 flex items-center justify-center gap-1.5 px-1.5 rounded-md text-[12px] transition-colors ${
                   changesOpen ? 'text-zinc-100 bg-fg/[0.07]' : 'text-zinc-500 hover:text-zinc-200 hover:bg-fg/[0.05]'
                 }`}
                 title={isTr ? 'Değişiklikleri incele' : 'Review changes'}
                 aria-label={isTr ? 'Değişiklikleri incele' : 'Review changes'}
                 aria-pressed={changesOpen}
               >
-                <GitCompare size={14} />
-                {fileCount > 0 && <span className="font-mono text-[11px] tabular-nums">{fileCount}</span>}
+                <GitCompare size={15} strokeWidth={1.6} />
+                {fileCount > 0 && <span className="font-medium tabular-nums">{fileCount}</span>}
               </button></>}
-              {besideMenu}
+              {chromeTools ? <ChromeTools {...chromeTools}>{snowSwitch}</ChromeTools> : snowSwitch}
+              {panelClose && <PanelCloseButton {...panelClose} />}
             </div>
-            {chromeTools && <div className="ml-1">{chromeTools}</div>}
           </div>
         </div>
 
         <div className="flex flex-1 min-h-0">
+        <div className="relative flex flex-1 min-w-0 min-h-0">
+        {octopus && empty && <OctopusBackdrop color={octopusColor} paused={chatCovered} />}
+        {snow && <Snowfall quiet={!empty} paused={chatCovered} />}
         <div className="relative flex flex-1 min-w-0 min-h-0 flex-col">
         {!collab.joined && changesOpen && (
           <div className="absolute inset-0 z-20">
@@ -5232,34 +5208,17 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         )}
         <ChatFileScope cwd={chatCwd || cwd} isTr={isTr}>
         <ParallelSessionChat key={collab.sessionId ?? 'local'} sessionId={collab.mode === 'session-branch' ? collab.sessionId : null}
-          role={collab.role} login={collab.login} participants={collab.participants} cwd={chatCwd || cwd || ''} isTr={isTr}
+          role={collab.role} login={collab.login} participants={collab.participants} cwd={chatCwd || cwd || ''} isTr={isTr} teamWork={teamWork(true)}
           approvals={approvals.map((req) => (
             <ApprovalCard key={req.requestId} req={req} onAnswer={(allow) => answerApproval(req, allow)} isTr={isTr} noAlways />
           ))}>
         {empty ? (
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-6">
             <div className="w-full max-w-[680px] -mt-12">
-              <h2 className="sr-only">
-                {mode === 'team'
-                  ? isTr
-                    ? 'Ajanlar birlikte çalışsın'
-                    : 'Let the agents work together'
-                  : isTr
-                  ? 'Ne yapalım?'
-                  : 'What are we doing?'}
-              </h2>
-              <VulgrBrand className="mb-8 ml-1" />
-              <div className="chat-empty-chips w-fit flex items-center gap-4 mb-2.5 ml-1">
-                {!collab.joined && folderMenu}
-                {branch && (
-                  <span className="flex items-center gap-1.5 text-[12px] text-zinc-400">
-                    <GitBranch size={12} /> {branch}
-                  </span>
-                )}
-              </div>
-              {isTeamViewer ? <div className="text-center text-[12px] text-zinc-500 py-3">{c.readOnly}</div> : composer}
-              {!historyOpen && recentChats.length > 0 && (
-                <div className="mt-6">
+              <ChatGreeting isTr={isTr} />
+              {isTeamViewer ? readOnlyNote : composer}
+              {!sidebarOpen && recentChats.length > 0 && (
+                <div data-calm className="mt-6">
                   <div className="px-2 mb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
                     {isTr ? 'Son sohbetler' : 'Recent chats'}
                   </div>
@@ -5274,18 +5233,18 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
           /* === CONCERN: STREAM MESSAGE LIST (Scrollable Transcript Container) === */
           <div className="flex-1 min-h-0 flex flex-col relative">
             {/* The app turns text selection off by default; what was said in a chat can be selected and copied. */}
-            <div ref={scrollRef} onScroll={handleScroll} onWheel={handleWheel} className="flex-1 min-h-0 overflow-y-auto select-text">
+            <div ref={scrollRef} onScroll={handleScroll} onWheel={handleWheel} className="fade-top flex-1 min-h-0 overflow-y-auto select-text">
               <div className="max-w-[760px] mx-auto w-full px-5 py-5 space-y-3">
                 <TranscriptList transcript={transcript} isTr={isTr} openAll={thinkingOpen} openAllVersion={thinkingVersion}
                   running={running} lastUserIndex={lastUserIndex} />
                 {!liveTeam && (running || (runOutcome && runOutcome.chatId === chatIdRef.current)) && (
                   // Hidden (not unmounted, so its clock keeps going) while a thinking block shows the mark.
                   <div
-                    className={`px-0.5 pt-1 ${
+                    className={`pt-1 ${
                       state.messages.some((m) => m.kind === 'thinking' && m.streaming) ? 'hidden' : ''
                     }`}
                   >
-                    <RunStatus running={running} outcome={runOutcome?.status} label={runLabel} isTr={isTr} />
+                    <RunStatus running={running} outcome={runOutcome?.status} doing={doing} isTr={isTr} />
                   </div>
                 )}
                 {running && onOpenPractice && <PracticeOffer onOpen={onOpenPractice} />}
@@ -5295,16 +5254,16 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToBottom(true)}
-                className="absolute bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 text-[11px] font-medium shadow-xl border border-fg/10 backdrop-blur transition-all duration-150 animate-in fade-in"
+                className="absolute bottom-40 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 text-[11px] font-medium shadow-xl border border-fg/10 backdrop-blur transition-all duration-150 animate-in fade-in"
                 title={isTr ? 'En alta kaydır' : 'Scroll to bottom'}
               >
                 <ArrowDown size={12} className="text-zinc-400" />
                 <span>{isTr ? 'En alta in' : 'Scroll to bottom'}</span>
               </button>
             )}
-            <div className="px-5 pb-5 pt-1">
+            <div className="px-5 pb-2.5 pt-1">
               <div className="max-w-[760px] mx-auto w-full">
-                {isTeamViewer ? <div className="text-center text-[12px] text-zinc-500 py-3">{c.readOnly}</div> : composer}
+                {isTeamViewer ? readOnlyNote : composer}
               </div>
             </div>
           </div>
@@ -5312,24 +5271,11 @@ export const ClaudeChatView: React.FC<ClaudeChatViewProps> = ({
         </ParallelSessionChat>
         </ChatFileScope>
         </div>
+        </div>
 
-          {teamOpen && (
-            <aside aria-label={c.open} className="flex w-80 max-w-[65%] shrink-0 flex-col border-l border-line bg-shell" style={NO_DRAG}>
-              <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-                <h2 className="text-[13px] font-medium text-zinc-200">{c.panelTitle}</h2>
-                <button type="button" className={headerIconClass(false)} onClick={() => onTeamOpenChange(false)} aria-label={t.common.close} title={t.common.close}>
-                  <X size={14} />
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                <SessionCollabPanel collab={collab} cwd={chatCwd} showChat={false} />
-                <TeamArea collab={collab} />
-              </div>
-            </aside>
-          )}
         </div>
       </div>
-      </div>
+      </div>}
 
       <ToastStack toasts={toasts} onRemove={removeToast} />
 

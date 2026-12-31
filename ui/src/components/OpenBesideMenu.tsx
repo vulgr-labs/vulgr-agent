@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, FolderTree, GitCompare, Search, Settings2, X } from 'lucide-react';
+import { ChevronRight, Columns2, FolderTree, GitCompare, Plus, Search, Settings2, Smartphone, X } from 'lucide-react';
 import type { SessionType } from '../types/warp.js';
+import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
-import { TerminalGlyph } from './WindowChrome.js';
+import { iconBtn, TerminalGlyph } from './WindowChrome.js';
 
 /** The agent CLIs the menu offers, in the order they are listed. */
 const AGENTS: Array<{ id: Exclude<SessionType, 'shell'>; name: string }> = [
@@ -13,13 +14,23 @@ const AGENTS: Array<{ id: Exclude<SessionType, 'shell'>; name: string }> = [
   { id: 'cursor', name: 'Cursor Agent' },
 ];
 
+/** The menu's width where there is room for it, and what is kept free between it and the panel's edges. */
+const MENU_WIDTH = 320;
+const EDGE = 12;
+
 export interface OpenBesideMenuProps {
   /** The terminal side is open beside the chat. */
   open: boolean;
   isTr: boolean;
   onTerminal: () => void;
+  /** One more terminal, whatever is open already. */
+  onNewTerminal: () => void;
+  /** One more terminal inside the open one, beside its active pane. */
+  onNewPane: () => void;
   onFiles: () => void;
   onChanges: () => void;
+  /** The iOS and Android phones. */
+  onPhones: () => void;
   /** Starts the agent's CLI in a new terminal beside the chat. */
   onAgent: (type: Exclude<SessionType, 'shell'>) => void;
   onAgentSettings: () => void;
@@ -27,15 +38,18 @@ export interface OpenBesideMenuProps {
 }
 
 /**
- * The chat header's terminal button: a menu of what can open beside the chat, a terminal,
- * the files, the changes or an agent's CLI, with a search over all of it.
+ * The plus beside the chat's title: a menu of what can open beside the chat, a terminal,
+ * the files, the changes, the phones or an agent's CLI, with a search over all of it.
  */
-export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTerminal, onFiles, onChanges, onAgent, onAgentSettings, onCloseSide }) => {
+export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTerminal, onNewTerminal, onNewPane, onFiles, onChanges, onPhones, onAgent, onAgentSettings, onCloseSide }) => {
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [installed, setInstalled] = useState<Record<string, boolean>>({});
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Where the menu goes, from the button: the panel cuts off what reaches past its edges. */
+  const [place, setPlace] = useState({ left: 0, width: MENU_WIDTH });
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -49,6 +63,12 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
     { key: 'terminal', icon: <TerminalGlyph />, label: 'Terminal', hint: isTr ? 'Terminali sohbetin yanında aç' : 'Open the terminal beside the chat', run: onTerminal },
     { key: 'files', icon: <FolderTree size={15} />, label: isTr ? 'Dosyalar' : 'Files', hint: isTr ? 'Proje dosyalarını yanda aç' : 'Open the project files beside the chat', run: onFiles },
     { key: 'changes', icon: <GitCompare size={15} />, label: isTr ? 'Değişiklikler' : 'Changes', hint: isTr ? 'Değişiklikleri yanda incele' : 'Review the changes beside the chat', run: onChanges },
+    { key: 'phones', icon: <Smartphone size={15} />, label: t.phones.title, hint: t.phones.openHint, run: onPhones },
+  ];
+
+  const terminals = [
+    { key: 'new-terminal', icon: <TerminalGlyph />, label: isTr ? 'Yeni terminal' : 'New terminal', hint: isTr ? 'Açık olanların yanına bir terminal daha' : 'One more terminal, next to the open ones', run: onNewTerminal },
+    ...(open ? [{ key: 'new-pane', icon: <Columns2 size={15} />, label: isTr ? 'Açık terminalin içinde' : 'Inside the open terminal', hint: isTr ? 'Açık terminali böler, yenisi yanına gelir' : 'Splits the open terminal; the new one goes beside it', run: onNewPane }] : []),
   ];
 
   // Search covers the tools and the agents; Enter runs the highlighted row.
@@ -56,7 +76,7 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
   const rows = (() => {
     const all = [
       ...AGENTS.map((agent) => ({ key: agent.id, label: agent.name, agent, run: () => onAgent(agent.id) })),
-      ...(q ? tools.map((tool) => ({ key: tool.key, label: tool.label, agent: undefined, run: tool.run })) : []),
+      ...(q ? [...tools, ...terminals].map((tool) => ({ key: tool.key, label: tool.label, agent: undefined, run: tool.run })) : []),
     ];
     return q ? all.filter((row) => row.label.toLowerCase().includes(q)) : all;
   })();
@@ -89,16 +109,20 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
     <div className="relative">
       <button
         type="button"
-        onClick={() => setMenuOpen((v) => !v)}
-        className={`w-7 h-7 flex items-center justify-center rounded-md transition-colors ${
-          open || menuOpen ? 'text-zinc-100 bg-fg/[0.07]' : 'text-zinc-500 hover:text-zinc-200 hover:bg-fg/[0.05]'
-        }`}
+        onClick={(e) => {
+          const button = e.currentTarget.getBoundingClientRect();
+          const panel = (e.currentTarget.closest('.app-panel') ?? document.body).getBoundingClientRect();
+          const width = Math.min(MENU_WIDTH, panel.width - 2 * EDGE);
+          setPlace({ left: Math.min(0, panel.right - EDGE - width - button.left), width });
+          setMenuOpen((v) => !v);
+        }}
+        className={iconBtn(menuOpen)}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
       >
-        <TerminalGlyph />
+        <Plus size={15} strokeWidth={1.6} />
       </button>
       {menuOpen && (
         <>
@@ -106,7 +130,8 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
           <div
             role="menu"
             onKeyDown={onKeyDown}
-            className="absolute z-50 right-0 top-full mt-2 w-80 rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] overflow-hidden"
+            style={place}
+            className="absolute z-50 top-full mt-1.5 rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] overflow-hidden"
           >
             <div className="flex items-center gap-2 h-10 px-3 border-b border-fg/[0.07]">
               <Search size={13} className="text-zinc-500 flex-shrink-0" />
@@ -161,7 +186,7 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
                     {row.agent ? (
                       <AgentLogo id={row.agent.id} name={row.agent.name} size={20} dim={missing} />
                     ) : (
-                      <span className="w-5 flex justify-center text-zinc-400">{tools.find((tool) => tool.key === row.key)?.icon}</span>
+                      <span className="w-5 flex justify-center text-zinc-400">{[...tools, ...terminals].find((tool) => tool.key === row.key)?.icon}</span>
                     )}
                     <span className={`flex-1 min-w-0 truncate ${missing ? 'text-zinc-500' : ''}`}>{row.label}</span>
                     {missing && <span className="text-[11px] text-zinc-600">{isTr ? 'Kur' : 'Install'}</span>}
@@ -174,6 +199,19 @@ export const OpenBesideMenu: React.FC<OpenBesideMenuProps> = ({ open, isTr, onTe
             {!query.trim() && (
               <div className="p-1.5 pt-0">
                 <div className="mb-1.5 border-t border-fg/[0.07]" />
+                {terminals.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => pick(item.run)}
+                    title={item.hint}
+                    className="w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-left text-[13px] text-zinc-200 hover:bg-fg/[0.06] transition-colors"
+                  >
+                    <span className="w-5 flex justify-center text-zinc-400">{item.icon}</span>
+                    {item.label}
+                  </button>
+                ))}
+                <div className="my-1.5 border-t border-fg/[0.07]" />
                 <button
                   type="button"
                   onClick={() => pick(onAgentSettings)}

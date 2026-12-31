@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, writeFileSync, readdirSync, statSync, lstatSync, readFileSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, realpathSync, symlinkSync, unlinkSync, watch } from 'node:fs';
 import os from 'node:os';
 import { PtyManager } from './ptyManager.js';
+import { PhoneManager } from './phoneManager.js';
+import { readPhoneInput } from '../src/types/phones.js';
 import { ClaudeChatManager } from './claudeChatManager.js';
 import { ApprovalBroker } from './approvalBroker.js';
 import { approvalsInSession, parseApprovalMode } from '../src/engine/toolApproval.js';
@@ -20,12 +22,11 @@ import { SystemOneCompiler } from './systemOneCompiler.js';
 import { transcribeSpeech } from './speechTranscriber.js';
 import { GitHubAuth } from './githubAuth.js';
 import { LinearAuth } from './linearAuth.js';
-import { AutomationScheduler } from './automationScheduler.js';
-import { cleanAutomations } from '../src/engine/automations.js';
 import { BotInbox, type BotProvider } from '../src/engine/botInbox.js';
 import { MobileBridge } from '../src/engine/mobileBridge.js';
 import { SubchatRunner } from './subchatRunner.js';
 import { GitHubRepositoryClient, localGitHubRepository } from '../src/engine/githubRepository.js';
+import { repositoryActivity } from '../src/engine/repositoryActivity.js';
 import type { SubchatTurn } from '../src/types/subchat.js';
 import { chatFilePath } from '../src/types/chatReferences.js';
 import { GitUtils, excludeFromGit, parsePorcelainChanges } from '../src/git/gitUtils.js';
@@ -51,13 +52,14 @@ import { onAgentUsage } from '../src/adapters/usageEvents.js';
 import { AdapterFactory } from '../src/adapters/factory.js';
 import { generateShellCommand } from '../src/engine/commandGenerator.js';
 import { suggestCommitMessage } from '../src/engine/commitMessage.js';
-import { createPullRequest, pullRequestInfo, suggestPullRequest } from '../src/engine/pullRequest.js';
+import { createPullRequest, detectBase, pullRequestInfo, suggestPullRequest } from '../src/engine/pullRequest.js';
+import { mergePull, sendBackPull } from '../src/engine/pullActions.js';
 import { withVulgrCoAuthor } from '../src/git/coAuthor.js';
 import { SharedSkillsRegistry, interpolateSkillCommand } from '../src/engine/sharedSkills.js';
 import { getAgentCommands } from '../src/engine/agentCommands.js';
 import { MemoryStore } from '../src/engine/memoryStore.js';
 import { ContextOptimizer } from '../src/engine/contextOptimizer.js';
-import { WorktreeManager } from '../src/git/worktreeManager.js';
+import { projectOfWorktree, WorktreeManager } from '../src/git/worktreeManager.js';
 import { BOT_ID, BotFleet } from './botFleet.js';
 import { executeAgentTurn } from '../src/engine/threads/agentTurnWorker.js';
 import { AutoSuggestEngine } from '../src/engine/autoSuggest.js';
@@ -176,6 +178,10 @@ onAgentUsage((event) => {
 });
 const templates = new TemplateStore(join(os.homedir(), '.vulgr', 'templates.json'));
 const ptyManager = new PtyManager();
+const phones = new PhoneManager((frame) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('phones:frame', frame);
+});
+app.once('will-quit', () => phones.stopAll());
 ptyManager.setConfigManager(configManager);
 const claudeChatManager = new ClaudeChatManager();
 claudeChatManager.setConfigManager(configManager);
@@ -436,6 +442,9 @@ async function createWindow() {
   claudeChatManager.setWindow(mainWindow);
   approvalBroker.setWindow(mainWindow);
   githubAuth.setWindow(mainWindow);
+  // A page that reloads or goes away asks for its phones again.
+  mainWindow.webContents.on('did-start-loading', () => phones.unwatchAll());
+  mainWindow.once('closed', () => phones.unwatchAll());
 
   // Open external links (markdown link clicks) in the OS browser, never in-app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -515,31 +524,11 @@ function setupIpcHandlers() {
   githubAuth = new GitHubAuth(join(app.getPath('userData'), 'github-auth.json'));
   const githubRepository = () => new GitHubRepositoryClient(() => githubAuth.accessToken());
   const linearAuth = new LinearAuth(join(app.getPath('userData'), 'linear-auth.json'));
-  let automations: AutomationScheduler | undefined;
   let bots: BotFleet | undefined;
   const subchats = new SubchatRunner(configManager, approvalBroker, githubRepository, (event) => {
-    if (event.type === 'workspace') { automations?.workspace(event.id, event.path); bots?.workspace(event.id, event.path); }
+    if (event.type === 'workspace') bots?.workspace(event.id, event.path);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('subchat:event', event);
   }, () => linearAuth.client());
-  automations = new AutomationScheduler({
-    automations: () => configManager.getConfig().automations ?? [],
-    run: (request) => subchats.run(request),
-    stop: (id) => subchats.stop(id),
-    repositoryStatus: async (cwd) => githubRepository().status(await localGitHubRepository(cwd)),
-    lang: () => (app.getLocale().startsWith('tr') ? 'tr' : 'en'),
-    changed: (runs) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('automation:runs', runs); },
-    notify: (run) => {
-      if (run.status === 'done' || run.status === 'error') {
-        bots?.primary().note(run.name + ' · ' + run.subject + '\n' + ((run.status === 'done' ? run.text : run.error) || '').slice(0, 600));
-      }
-      if (!Notification.isSupported() || (mainWindow?.isFocused() ?? false)) return;
-      const tr = app.getLocale().startsWith('tr');
-      const body = run.status === 'done' ? (run.text || '').slice(0, 180) : run.status === 'error' ? (run.error || '') : (tr ? 'Durduruldu' : 'Stopped');
-      new Notification({ title: run.name + ' · ' + run.subject, body }).show();
-    },
-  }, join(app.getPath('userData'), 'automations-state.json'));
-  automations.start();
-  app.once('will-quit', () => automations?.stopAll());
   // Bots: each one a chat that turns requests into tasks across projects and follows their pull requests.
   const git = (cwd: string, args: string[]) => promisify(execFile)('git', args, {
     cwd, encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 10 * 1024 * 1024,
@@ -550,7 +539,8 @@ function setupIpcHandlers() {
     projects: () => getRecentProjects().slice(0, 20),
     lang: botLang,
     plan: async (prompt, signal, bot) => {
-      const cwd = getRecentProjects()[0] || os.homedir();
+      // It reads the code it plans for: its own first project, or the one last opened.
+      const cwd = bot.projects.find((path) => existsSync(path)) || getRecentProjects()[0] || os.homedir();
       // The bot's own CLI when it has one (the user's sign-in, run headless); otherwise its planner profile or the default.
       const profile = await subchats.profile(bot.agentProfileId || undefined, cwd, signal, bot.agent ? { agent: bot.agent, model: bot.model || 'default' } : undefined);
       const result = await executeAgentTurn({
@@ -565,7 +555,8 @@ function setupIpcHandlers() {
     git,
     openPull: (worktree, opts) => createPullRequest(worktree, opts),
     openExternal: (url) => { if (/^https:\/\/github\.com\//.test(url)) void shell.openExternal(url); },
-    pullState: async (cwd, number) => githubRepository().pullState(await localGitHubRepository(cwd), number),
+    pullState: async (cwd, number, before) => githubRepository().pullState(await localGitHubRepository(cwd), number, before),
+    pullFeedback: async (cwd, number, since) => githubRepository().pullFeedback(await localGitHubRepository(cwd), number, since, AbortSignal.timeout(30_000)),
     pullContext: async (cwd, number) => {
       const repo = await localGitHubRepository(cwd);
       return (await githubRepository().task(repo, { kind: 'pull', repository: repo.name, number }, AbortSignal.timeout(30_000))).context;
@@ -615,14 +606,13 @@ function setupIpcHandlers() {
   ipcMain.handle('bot:stop', (_, id: unknown, task: unknown) => botCall(() => one(id).stopTask(taskId(task))));
   ipcMain.handle('bot:pull', (_, id: unknown, task: unknown) => botCall(() => one(id).openPull(taskId(task))));
   ipcMain.handle('bot:merge', (_, id: unknown, task: unknown) => botCall(() => one(id).merge(taskId(task))));
+  ipcMain.handle('bot:review', (_, id: unknown, task: unknown) => botCall(() => one(id).answerReview(taskId(task))));
+  ipcMain.handle('bot:remember', (_, id: unknown, text: unknown) => botCall(() => one(id).remember(String(text ?? ''), 'user')));
+  ipcMain.handle('bot:forget', (_, id: unknown, note: unknown) => botCall(() => one(id).forget(String(note ?? ''), true)));
+  ipcMain.handle('bot:routine', (_, id: unknown, routine: unknown, enabled: unknown) => botCall(() => one(id).setRoutine(String(routine ?? ''), enabled === true)));
+  ipcMain.handle('bot:routine-run', (_, id: unknown, routine: unknown) => botCall(() => one(id).runRoutine(String(routine ?? ''))));
+  ipcMain.handle('bot:routine-end', (_, id: unknown, routine: unknown) => botCall(() => one(id).endRoutine(String(routine ?? ''), true)));
   ipcMain.handle('bot:discard', (_, id: unknown, task: unknown) => botCall(() => one(id).discard(taskId(task))));
-  ipcMain.handle('automations:get', () => ({ automations: configManager.getConfig().automations ?? [], runs: automations!.runs() }));
-  ipcMain.handle('automations:save', (_, list: unknown) => {
-    const cleaned = cleanAutomations(list);
-    configManager.updateConfig({ automations: cleaned });
-    automations!.prune();
-    return cleaned;
-  });
   // Bots: tasks sent from GitHub, Linear or Slack through the sync server, run here in the linked project.
   const botInbox = new BotInbox({
     baseUrl: () => {
@@ -633,7 +623,7 @@ function setupIpcHandlers() {
     projectFor: (hookId) => configManager.getConfig().botProjects?.[hookId] ?? null,
     run: async (task, cwd) => {
       const provider = task.provider === 'github' ? 'GitHub' : task.provider === 'linear' ? 'Linear' : 'Slack';
-      const result = await bots!.primary().runExternal({
+      const result = await bots!.forProject(cwd).runExternal({
         cwd, title: task.title.slice(0, 100),
         origin: provider + (task.repository ? ' · ' + task.repository : '') + (task.author ? ' · ' + task.author : ''),
         prompt: [
@@ -663,23 +653,20 @@ function setupIpcHandlers() {
           name: view.profile.name, subject: task.title, status: task.status === 'queued' ? 'running' as const : task.status === 'merged' || task.status === 'closed' ? 'done' as const : task.status,
           text: (task.text || '').slice(0, 1200), startedAt: task.createdAt,
         }))),
-        ...automations!.runs().slice(0, 10).map((run) => ({
-          name: run.name, subject: run.subject, status: run.status, text: (run.text || run.error || '').slice(0, 1200), startedAt: run.startedAt,
-        })),
       ].sort((a, b) => b.startedAt - a.startedAt).slice(0, 10),
       projects: getRecentProjects().slice(0, 12),
     }),
     approve: (requestId, allow) => approvalBroker.respondElsewhere(requestId, allow),
     task: (cwd, text) => {
-      void bots!.primary().runExternal({ cwd, title: text.split('\n')[0].slice(0, 80), prompt: text, origin: app.getLocale().startsWith('tr') ? 'Telefon' : 'Phone' });
+      void bots!.forProject(cwd).runExternal({ cwd, title: text.split('\n')[0].slice(0, 80), prompt: text, origin: app.getLocale().startsWith('tr') ? 'Telefon' : 'Phone' });
     },
     // A phone paired with this account can start runs and answer approvals here: say so when one appears.
     phoneAdded: () => {
       if (!Notification.isSupported()) return;
       const tr = app.getLocale().startsWith('tr');
       new Notification(tr
-        ? { title: 'Hesabına bir telefon eklendi', body: 'Bu telefon burada çalıştırma başlatıp onay verebilir. Sen eklemediysen Otomasyon → Telefon’dan kaldır.' }
-        : { title: 'A phone was added to your account', body: 'It can start runs and answer approvals here. If you didn’t add it, remove it in Automation → Phone.' }).show();
+        ? { title: 'Hesabına bir telefon eklendi', body: 'Bu telefon burada çalıştırma başlatıp onay verebilir. Sen eklemediysen Botlar → Telefon’dan kaldır.' }
+        : { title: 'A phone was added to your account', body: 'It can start runs and answer approvals here. If you didn’t add it, remove it in Bots → Phone.' }).show();
     },
   });
   approvalBroker.onChange = () => {
@@ -715,8 +702,6 @@ function setupIpcHandlers() {
     configManager.updateConfig({ botProjects: projects });
     return projects;
   });
-  ipcMain.handle('automations:run-now', (_, id: string) => automations!.runNow(id));
-  ipcMain.handle('automations:stop', (_, id: string) => automations!.stop(id));
   ipcMain.handle('linear:status', () => linearAuth.status());
   ipcMain.handle('linear:connect', (_, key: unknown) => linearAuth.connect(key));
   ipcMain.handle('linear:disconnect', () => linearAuth.disconnect());
@@ -727,6 +712,30 @@ function setupIpcHandlers() {
     if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
     const repo = await localGitHubRepository(lockCwd(cwd));
     return githubRepository().status(repo);
+  });
+  ipcMain.handle('repository:activity', async (_, cwd?: string) => {
+    if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
+    return repositoryActivity(lockCwd(cwd));
+  });
+  /** The repository the window shows; `cwd` may have moved to another project since. */
+  const shownRepository = async (cwd: unknown, repository: unknown) => {
+    if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
+    const repo = await localGitHubRepository(lockCwd(cwd));
+    if (repo.name !== repository) throw new Error('repository-changed');
+    return repo;
+  };
+  ipcMain.handle('repository:pull-checks', async (_, { cwd, repository, shas }) =>
+    githubRepository().pullChecks(await shownRepository(cwd, repository), Array.isArray(shas) ? shas.filter((sha) => typeof sha === 'string') : []));
+  ipcMain.handle('repository:pull', async (_, { cwd, repository, number }) =>
+    githubRepository().pullDetail(await shownRepository(cwd, repository), number));
+  ipcMain.handle('repository:merge-pull', async (_, { cwd, repository, number, sha }) => {
+    if (workSession && !canRunAgent(workSession.shared, workSession.actorUserId)) throw new Error('subchat-session-restricted');
+    const repo = await shownRepository(cwd, repository);
+    await mergePull(repo, number, String(sha), await detectBase(repo.root));
+  });
+  ipcMain.handle('repository:send-back-pull', async (_, { cwd, repository, number, note }) => {
+    if (workSession && !canRunAgent(workSession.shared, workSession.actorUserId)) throw new Error('subchat-session-restricted');
+    return sendBackPull(await shownRepository(cwd, repository), number, String(note ?? ''));
   });
   ipcMain.handle('repository:jobs', async (_, { cwd, repository, runId, attempt }) => {
     if (typeof cwd !== 'string' || !cwd) throw new Error('not-a-git-repository');
@@ -784,6 +793,17 @@ function setupIpcHandlers() {
 
   ipcMain.on('pty:kill', (_, { id }) => {
     ptyManager.kill(id);
+  });
+
+  // The phone preview: iOS simulators and Android devices
+  ipcMain.handle('phones:list', (_, platform: unknown) => phones.list(platform === 'ios' ? 'ios' : 'android'));
+  ipcMain.handle('phones:start', (_, id: unknown) => phones.start(String(id)));
+  ipcMain.handle('phones:stop', (_, id: unknown) => phones.stop(String(id)));
+  ipcMain.handle('phones:watch', (_, id: unknown) => phones.watch(String(id)));
+  ipcMain.on('phones:unwatch', (_, id: unknown) => phones.unwatch(String(id)));
+  ipcMain.on('phones:input', (_, id: unknown, value: unknown) => {
+    const input = readPhoneInput(value);
+    if (input) phones.input(String(id), input);
   });
 
   // Structured Claude Code Chat (stream-json headless session)
@@ -1271,23 +1291,23 @@ function setupIpcHandlers() {
   });
 
   // Git Worktree Sandbox IPC Handlers
-  ipcMain.handle('sandbox:create', async (_, { runId, baseBranch } = {}) => {
-    return worktreeManager.createSandbox(runId, baseBranch);
+  ipcMain.handle('sandbox:create', async (_, { runId, baseBranch, cwd } = {}) => {
+    if (!cwd) return worktreeManager.createSandbox(runId, baseBranch);
+    if (workSession) throw new Error('Not available during a shared session.');
+    return WorktreeManager.createFor(cwd, runId);
   });
   const sandboxManagerFor = (cwd?: string) => WorktreeManager.forDirectory(lockCwd(cwd) || currentCwd);
-  const scopedSandbox = async (cwd: string, path: string) => {
-    const manager = await sandboxManagerFor(cwd);
-    const sandbox = (await manager.listSandboxesAsync()).find((item) => resolve(item.worktreePath) === resolve(path));
-    if (!sandbox) throw new Error('Worktree not found in the selected repository.');
-    return { manager, sandbox };
-  };
+  const scopedSandbox = (cwd: string, path: string) => WorktreeManager.findSandbox(lockCwd(cwd) || currentCwd, path);
   ipcMain.handle('sandbox:list', async (_, cwd?: string) => {
     return (await sandboxManagerFor(cwd).catch(() => null))?.listSandboxesAsync() ?? [];
+  });
+  ipcMain.handle('sandbox:overview', async (_, cwd?: string) => {
+    return (await sandboxManagerFor(cwd).catch(() => null))?.overview() ?? [];
   });
   ipcMain.handle('sandbox:diff', async (_, { cwd, worktreePath, baseBranch }) => {
     if (cwd) {
       const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);
-      const base = sandbox.id.startsWith('subchat-') ? await manager.getSandboxBase(sandbox) : baseBranch;
+      const base = baseBranch ?? await manager.getSandboxBase(sandbox);
       return manager.getSandboxDiff(sandbox.worktreePath, base);
     }
     return worktreeManager.getSandboxDiff(worktreePath, baseBranch);
@@ -1300,16 +1320,18 @@ function setupIpcHandlers() {
   });
   ipcMain.handle('sandbox:merge', async (_, { cwd, worktreePath, branchName, targetBranch, commitMsg }) => {
     if (cwd) {
-      const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);
-      return manager.mergeSandbox(sandbox.worktreePath, sandbox.branchName, targetBranch, commitMsg);
+      const { home, sandbox, nested } = await scopedSandbox(cwd, worktreePath);
+      if (nested.length) return { success: false, error: 'nested-worktrees' };
+      return home.mergeSandbox(sandbox.worktreePath, sandbox.branchName, targetBranch, commitMsg);
     }
     return worktreeManager.mergeSandbox(worktreePath, branchName, targetBranch, commitMsg);
   });
   ipcMain.handle('sandbox:destroy', async (_, { cwd, worktreePath, branchName, force }) => {
     if (cwd) {
-      const { manager, sandbox } = await scopedSandbox(cwd, worktreePath);
+      const { home, sandbox, nested } = await scopedSandbox(cwd, worktreePath);
+      if (nested.length) throw new Error('nested-worktrees');
       if (subchats.isWorkspaceBusy(sandbox.worktreePath)) return false;
-      return manager.destroySandbox(sandbox.worktreePath, sandbox.branchName, force);
+      return home.destroySandbox(sandbox.worktreePath, sandbox.branchName, force);
     }
     return worktreeManager.destroySandbox(worktreePath, branchName, force);
   });
@@ -1518,7 +1540,8 @@ function setupIpcHandlers() {
       currentCwd = targetDir;
       memoryStore = new MemoryStore(targetDir);
       autoSuggestEngine = new AutoSuggestEngine(targetDir, memoryStore, skillsRegistry);
-      addRecentProject(targetDir);
+      // A chat's worktree is a copy of a project, not a project to list or start in.
+      if (projectOfWorktree(targetDir) === targetDir) addRecentProject(targetDir);
       return {
         path: targetDir,
         name: basename(targetDir),

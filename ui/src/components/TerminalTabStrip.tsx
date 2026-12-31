@@ -1,11 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PANE_DRAG_TYPE, TAB_DRAG_TYPE } from '../paneTree.js';
-import { Plus, X } from 'lucide-react';
+import { isTerminalDrag, NEW_DRAG_TYPE, PANE_DRAG_TYPE, TAB_DRAG_TYPE, type Side } from '../paneTree.js';
+import { GitBranchPlus, PanelBottom, PanelLeft, PanelRight, PanelTop, Plus, X } from 'lucide-react';
 import type { SessionType, WorkspaceTab } from '../types/warp.js';
 import { useI18n } from '../i18n/index.js';
 import { AgentLogo } from './AgentLogo.js';
-import { runningAgent, shortType } from './Sidebar.js';
+import { SIDE_ROW, useRowMenu } from './SidebarParts.js';
 import { NO_DRAG, TerminalGlyph } from './WindowChrome.js';
+
+/** "Antigravity (AGY)" becomes "Antigravity": the label without its parenthesised short form. */
+const shortType = (label: string) => label.replace(/\s*\(.*\)$/, '');
+
+/** The agent a plain terminal is running, from the last command typed in it (`claude`, `codex --resume`, ...). */
+const AGENT_COMMANDS: [RegExp, SessionType][] = [
+  [/^claude\b/, 'claude'],
+  [/^codex\b/, 'codex'],
+  [/^opencode\b/, 'opencode'],
+  [/^(cursor-agent|agent)\b/, 'cursor'],
+  [/^(agy|antigravity)\b/, 'agy'],
+];
+const runningAgent = (tab: WorkspaceTab): SessionType => {
+  const type = tab.sessions[0]?.type || 'shell';
+  if (type !== 'shell') return type;
+  const lastCommand = [...(tab.workLog ?? [])].reverse().find((w) => !w.prompt)?.text.trim() ?? '';
+  return AGENT_COMMANDS.find(([re]) => re.test(lastCommand))?.[1] ?? 'shell';
+};
 
 /** Untitled terminals are named after their agent, numbered when there are several of a kind. */
 export const terminalTitles = (tabs: WorkspaceTab[], typeLabel: Record<SessionType, string>) => {
@@ -51,28 +69,84 @@ interface TerminalTabStripProps {
   busy: (tab: WorkspaceTab) => boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  /** Names a terminal; an empty name brings back its automatic one. */
+  onRename: (id: string, name: string) => void;
   onNew: () => void;
+  /** A new terminal in a worktree of its own; absent outside a Git repository. */
+  onNewInWorktree?: () => void;
+  /** Opens a terminal inside the open one, on that side of its active pane. */
+  onNewPane: (side: Side) => void;
   /** A pane dragged onto the strip leaves its terminal and becomes one of its own. */
   onDetachPane?: (sessionId: string) => void;
 }
 
 /**
- * The terminals as tabs across the header, for when the sidebar that lists them is out of
- * sight (the terminal beside the chat): the agent's logo, the name, a live dot while
- * something runs, close on hover and a new terminal at the end.
+ * The terminals as tabs across the terminal panel's header: the agent's logo, the name
+ * (double-click to change it), a live dot while something runs, close on hover and a new
+ * terminal at the end. Any tab, the open one too, drags into another terminal's panes: while
+ * the open one is dragged the terminal used before it is shown, and holding a drag over a tab
+ * opens that one.
  */
-export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onNew, onDetachPane }) => {
+export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, activeTabId, busy, onSelect, onClose, onRename, onNew, onNewInWorktree, onNewPane, onDetachPane }) => {
   const { t, lang } = useI18n();
   const typeLabel = t.common.sessionType;
   const stripRef = useRef<HTMLDivElement>(null);
   const [paneOver, setPaneOver] = useState(false);
+  /** The terminal being renamed, and what is typed so far. */
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
 
-  // The open terminal scrolls into view when it changes.
+  // The open terminal stays in view when it changes, and when the strip gets narrower.
   useEffect(() => {
-    stripRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const strip = stripRef.current;
+    if (!strip) return;
+    const reveal = () => strip.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(strip);
+    return () => resize.disconnect();
   }, [activeTabId]);
 
+  // The terminals by when they were last open, newest first.
+  const recent = useRef<string[]>([]);
+  useEffect(() => {
+    recent.current = [activeTabId, ...recent.current.filter((id) => id !== activeTabId)];
+  }, [activeTabId]);
+  /** The terminal that was open when a tab's drag began; it comes back if the tab is dropped nowhere. */
+  const openBefore = useRef<string | null>(null);
+  const held = useRef<{ id: string; timer: number } | null>(null);
+  const letGo = () => {
+    if (held.current) window.clearTimeout(held.current.timer);
+    held.current = null;
+  };
+  useEffect(() => letGo, []);
+  /** A drag resting on a tab opens it, to drop into its panes. */
+  const holdOver = (e: React.DragEvent, id: string) => {
+    if (!isTerminalDrag(e.dataTransfer.types) || held.current?.id === id) return;
+    letGo();
+    held.current = { id, timer: window.setTimeout(() => onSelect(id), 400) };
+  };
+
+  const tr = lang === 'tr';
+  const menu = useRowMenu([
+    [
+      { icon: <Plus size={14} />, label: tr ? 'Yeni sekme' : 'New tab', hint: tr ? 'Ayrı bir terminal' : 'A terminal of its own', run: onNew },
+      ...(onNewInWorktree ? [{ icon: <GitBranchPlus size={14} />, label: tr ? 'Worktree’de yeni sekme' : 'New tab in a worktree', hint: tr ? 'Projenin son commit’inden ayrı bir kopyada, kendi dalında' : 'In a separate copy from the project’s last commit, on its own branch', run: onNewInWorktree }] : []),
+    ],
+    [
+      { icon: <PanelRight size={14} />, label: tr ? 'Bunun sağına' : 'Right of this one', run: () => onNewPane('right') },
+      { icon: <PanelBottom size={14} />, label: tr ? 'Bunun altına' : 'Below this one', run: () => onNewPane('bottom') },
+      { icon: <PanelLeft size={14} />, label: tr ? 'Bunun soluna' : 'Left of this one', run: () => onNewPane('left') },
+      { icon: <PanelTop size={14} />, label: tr ? 'Bunun üstüne' : 'Above this one', run: () => onNewPane('top') },
+    ],
+  ], 'start');
+
   const titles = terminalTitles(tabs, typeLabel);
+  const commitName = () => {
+    if (!editing) return;
+    const name = editing.name.trim();
+    if (name !== (tabs.find((tab) => tab.id === editing.id)?.title ?? '')) onRename(editing.id, name);
+    setEditing(null);
+  };
 
   return (
     <div
@@ -85,10 +159,13 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
         setPaneOver(true);
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaneOver(false);
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setPaneOver(false);
+        letGo();
       }}
       onDrop={(e) => {
         setPaneOver(false);
+        letGo();
         const pane = e.dataTransfer.getData(PANE_DRAG_TYPE);
         if (pane && onDetachPane) {
           e.preventDefault();
@@ -119,14 +196,25 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
               role="tab"
               tabIndex={active ? 0 : -1}
               aria-selected={active}
-              // Drag a terminal onto a pane to place it there, beside the open one.
-              draggable={!active}
+              // Drag a terminal onto a pane of another one to place it there.
+              draggable={closable && editing?.id !== tab.id}
               onDragStart={(e) => {
                 e.dataTransfer.setData(TAB_DRAG_TYPE, tab.id);
                 e.dataTransfer.effectAllowed = 'move';
+                openBefore.current = activeTabId;
+                // Its own panes are no place for it, so the terminal used before it is shown to drop on.
+                const other = active && (recent.current.find((id) => id !== tab.id && tabs.some((t) => t.id === id)) ?? tabs.find((t) => t.id !== tab.id)?.id);
+                if (other) window.setTimeout(() => onSelect(other), 0);
               }}
-              title={[typeLabel[type], tab.sessions.length > 1 ? t.sidebar.panes(tab.sessions.length) : ''].filter(Boolean).join(' · ')}
+              onDragOver={(e) => holdOver(e, tab.id)}
+              onDragEnd={(e) => {
+                letGo();
+                if (e.dataTransfer.dropEffect === 'none' && openBefore.current) onSelect(openBefore.current);
+                openBefore.current = null;
+              }}
+              title={[typeLabel[type], tab.sessions.length > 1 ? t.sidebar.panes(tab.sessions.length) : '', closable ? (tr ? 'Başka terminalin içine sürükle' : 'Drag into another terminal') : '', tr ? 'Adını değiştirmek için çift tıkla' : 'Double-click to rename'].filter(Boolean).join(' · ')}
               onClick={() => onSelect(tab.id)}
+              onDoubleClick={() => setEditing({ id: tab.id, name: tab.title })}
               onAuxClick={(e) => {
                 if (e.button === 1 && closable) onClose(tab.id);
               }}
@@ -141,7 +229,27 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
               }`}
             >
               <TerminalTabIcon type={type} name={name} active={active} live={live} />
-              <span className="min-w-0 truncate">{title}</span>
+              {editing?.id === tab.id ? (
+                <input
+                  autoFocus
+                  value={editing.name}
+                  placeholder={title}
+                  aria-label={lang === 'tr' ? 'Terminalin adı' : 'Terminal name'}
+                  onChange={(e) => setEditing({ id: tab.id, name: e.target.value })}
+                  onFocus={(e) => e.target.select()}
+                  onBlur={commitName}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') commitName();
+                    if (e.key === 'Escape') setEditing(null);
+                  }}
+                  className="w-28 min-w-0 bg-transparent text-zinc-100 outline-none placeholder:text-zinc-600"
+                />
+              ) : (
+                <span className="min-w-0 truncate">{title}</span>
+              )}
               {tab.sessions.length > 1 && <span className="flex-shrink-0 text-[10px] tabular-nums text-zinc-600">{tab.sessions.length}</span>}
               {closable && (
                 <button
@@ -164,13 +272,21 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
       </div>
       <button
         type="button"
-        onClick={onNew}
-        className="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06] transition-colors"
-        title={lang === 'tr' ? 'Yeni terminal' : 'New terminal'}
-        aria-label={lang === 'tr' ? 'Yeni terminal' : 'New terminal'}
+        onClick={menu.toggle}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData(NEW_DRAG_TYPE, '1');
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        className={`flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-md transition-colors ${menu.open ? 'text-zinc-100 bg-fg/[0.08]' : 'text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06]'}`}
+        title={tr ? 'Yeni terminal; istediğin yere sürükleyerek de açabilirsin' : 'New terminal; or drag it to where you want it'}
+        aria-label={tr ? 'Yeni terminal' : 'New terminal'}
       >
-        <Plus size={14} />
+        <Plus size={14} className="pointer-events-none" />
       </button>
+      {menu.popup}
     </div>
   );
 };
@@ -179,37 +295,34 @@ export const TerminalTabStrip: React.FC<TerminalTabStripProps> = ({ tabs, active
 export interface TerminalNav {
   tabs: WorkspaceTab[];
   activeTabId: string;
-  /** The terminal is on screen beside the chat; the open one is then marked. */
+  /** The terminal is on screen; the open one is then marked. */
   open: boolean;
   busy: (tab: WorkspaceTab) => boolean;
   /** The folder a terminal is in now, to file it under its project. */
   cwdOf: (tab: WorkspaceTab) => string;
   onSelect: (id: string) => void;
+  /** Makes a terminal part of a chat, whose row then shows it. */
+  onAttach: (id: string, chatId: string) => void;
   onClose: (id: string) => void;
-  /** A new terminal, in the given project's folder. */
-  onNew: (cwd?: string) => void;
 }
 
 /**
- * A terminal in the chat sidebar, under its project: the name and how long it has been
- * open on top, the agent and whether it is running below. Clicking opens it beside the chat.
+ * A terminal found by the chat sidebar's search: a row like a chat's, with the terminal's mark at
+ * its end. Clicking opens it beside the chat.
  */
-export const TerminalCard: React.FC<{
+export const TerminalRow: React.FC<{
   tab: WorkspaceTab;
   title: string;
   active: boolean;
   live: boolean;
-  ago: string;
   onSelect: () => void;
   onClose?: () => void;
   isTr: boolean;
-}> = ({ tab, title, active, live, ago, onSelect, onClose, isTr }) => {
+}> = ({ tab, title, active, live, onSelect, onClose, isTr }) => {
   const { t } = useI18n();
-  const type = runningAgent(tab);
-  const name = shortType(t.common.sessionType[type]);
   const panes = tab.sessions.length;
   return (
-    <div className="group/term relative">
+    <div className={`group/term ${SIDE_ROW} pr-1 text-zinc-100 ${active ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]'}`}>
       <button
         type="button"
         onClick={onSelect}
@@ -219,43 +332,24 @@ export const TerminalCard: React.FC<{
           e.dataTransfer.effectAllowed = 'move';
         }}
         aria-current={active || undefined}
-        title={isTr ? 'Sohbetin yanında aç; sürükleyip bir bölmeye bırak' : 'Open beside the chat; drag onto a pane to place it'}
-        className={`w-full flex flex-col gap-1.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
-          active ? 'bg-fg/[0.08]' : 'bg-fg/[0.025] hover:bg-fg/[0.05]'
-        }`}
+        title={[isTr ? 'Sohbetin yanında aç; sürükleyip bir bölmeye bırak' : 'Open beside the chat; drag onto a pane to place it', panes > 1 ? t.sidebar.panes(panes) : ''].filter(Boolean).join(' · ')}
+        className="min-w-0 flex-1 h-full pl-2.5 pr-1 truncate text-left"
       >
-        <span className="w-full flex items-center gap-2 min-w-0">
-          <span className={`flex-1 min-w-0 truncate text-[13px] ${active ? 'text-zinc-100' : 'text-zinc-300'}`}>{title}</span>
-          <span className={`flex-shrink-0 text-[11px] tabular-nums text-zinc-600 transition-opacity ${onClose ? 'group-hover/term:opacity-0' : ''}`}>{ago}</span>
-        </span>
-        <span className="w-full flex items-center gap-1.5 min-w-0 text-[11px] text-zinc-500">
-          <TerminalTabIcon type={type} name={name} active={active} live={false} />
-          <span className="min-w-0 truncate">{name}</span>
-          {panes > 1 && <span className="flex-shrink-0 text-zinc-600">· {t.sidebar.panes(panes)}</span>}
-          <span className="flex-1" />
-          {live ? (
-            <span className="flex-shrink-0 flex items-center gap-1.5 text-emerald-400/90">
-              <span className="relative flex h-1.5 w-1.5" aria-hidden>
-                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400/60 animate-ping motion-reduce:animate-none" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              </span>
-              {isTr ? 'çalışıyor' : 'running'}
-            </span>
-          ) : (
-            <span className="flex-shrink-0 text-zinc-600">{isTr ? 'boşta' : 'idle'}</span>
-          )}
-        </span>
+        {title}
       </button>
       {onClose && (
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-1.5 top-1.5 w-6 h-6 flex items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.08] opacity-0 group-hover/term:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="hidden group-hover/term:flex group-focus-within/term:flex w-6 h-6 flex-shrink-0 items-center justify-center rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.08]"
           aria-label={isTr ? `${title} kapat` : `Close ${title}`}
         >
           <X size={12} />
         </button>
       )}
+      <span className="w-6 h-6 flex-shrink-0 flex items-center justify-center" title={live ? (isTr ? 'Terminal çalışıyor' : 'Terminal running') : 'Terminal'}>
+        <TerminalTabIcon type="shell" name="Terminal" active={active} live={live} />
+      </span>
     </div>
   );
 };

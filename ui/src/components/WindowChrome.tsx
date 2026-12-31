@@ -1,24 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
-  CircleHelp,
+  ChevronLeft,
+  ChevronRight,
   Copy,
-  FileDown,
   FolderTree,
   GitCompare,
-  Columns2,
   Minus,
-  MoreHorizontal,
-  Package,
-  Puzzle,
-  Rows2,
   Search,
-  Sliders,
+  Smartphone,
   Square,
   X,
-  Megaphone,
-  Workflow,
-  Zap, Bot,
-  GitFork,
 } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import { displayCombo, useShortcuts } from '../shortcuts.js';
@@ -76,54 +67,66 @@ export const iconBtn = (on = false) =>
     on ? 'text-zinc-100 bg-fg/[0.08]' : 'text-zinc-500 hover:text-zinc-100 hover:bg-fg/[0.06]'
   }`;
 
-/** The start of the leftmost header: room for the macOS traffic lights, then the sidebar toggle. */
+/** The start of the leftmost header: room for the macOS traffic lights (less what the bots' column, `--rail` wide, takes of it), then the sidebar toggle. */
 export const ChromeLead: React.FC<{
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  /** The sidebar's own header puts its close button at the far end instead. */
-  hideSidebarToggle?: boolean;
-}> = ({ sidebarOpen, onToggleSidebar, hideSidebarToggle }) => {
+}> = ({ onToggleSidebar }) => {
   const { t } = useI18n();
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 ${isMacWindow() ? 'pl-[80px]' : 'pl-3'}`}>
-      {!hideSidebarToggle && (
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          style={NO_DRAG}
-          className={iconBtn()}
-          title={t.topbar.toggleSidebarHint}
-          aria-label={t.topbar.toggleSidebar}
-        >
-          <SidebarGlyph />
-        </button>
+    <div className={`flex items-center gap-2 flex-shrink-0 ${isMacWindow() ? 'pl-[calc(80px-var(--rail,0px))]' : 'pl-3'}`}>
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        style={NO_DRAG}
+        className={iconBtn()}
+        title={t.topbar.toggleSidebarHint}
+        aria-label={t.topbar.toggleSidebar}
+      >
+        <SidebarGlyph />
+      </button>
+    </div>
+  );
+};
+
+/** Back and forward through what was on screen; one that leads nowhere is missing. */
+export interface ViewTrail {
+  back?: () => void;
+  forward?: () => void;
+}
+
+/** The sidebar's header row: traffic lights, the hide button, back and forward. */
+export const SidebarChromeRow: React.FC<{
+  onClose: () => void;
+  trail?: ViewTrail;
+}> = ({ onClose, trail }) => {
+  const { lang } = useI18n();
+  const arrow = 'w-6 h-7 flex items-center justify-center rounded-md transition-colors text-zinc-400 enabled:hover:text-zinc-100 enabled:hover:bg-fg/[0.06] disabled:text-zinc-600';
+  const back = lang === 'tr' ? 'Geri' : 'Back';
+  const forward = lang === 'tr' ? 'İleri' : 'Forward';
+  return (
+    <div className={`${CHROME_ROW} flex items-center gap-1.5 pr-2`} style={DRAG}>
+      <ChromeLead sidebarOpen onToggleSidebar={onClose} />
+      {trail && (
+        <div className="flex items-center gap-0.5" style={NO_DRAG}>
+          <button type="button" disabled={!trail.back} onClick={trail.back} className={arrow} title={back} aria-label={back}><ChevronLeft size={17} strokeWidth={1.75} /></button>
+          <button type="button" disabled={!trail.forward} onClick={trail.forward} className={arrow} title={forward} aria-label={forward}><ChevronRight size={17} strokeWidth={1.75} /></button>
+        </div>
       )}
     </div>
   );
 };
 
-/** The sidebar's header row: traffic lights, settings and the hide button. */
-export const SidebarChromeRow: React.FC<{
-  onClose: () => void;
-  onOpenSettings?: () => void;
-}> = ({ onClose, onOpenSettings }) => {
-  const { t } = useI18n();
-  return (
-    <div className={`${CHROME_ROW} flex items-center justify-between pr-2`} style={DRAG}>
-      <ChromeLead sidebarOpen onToggleSidebar={onClose} hideSidebarToggle />
-      <div className="flex items-center" style={NO_DRAG}>
-        {onOpenSettings && (
-          <button type="button" onClick={onOpenSettings} className={iconBtn()} title={t.profile.settings} aria-label={t.profile.settings}>
-            <SettingsGlyph />
-          </button>
-        )}
-        <button type="button" onClick={onClose} className={iconBtn()} title={t.topbar.toggleSidebarHint} aria-label={t.topbar.toggleSidebar}>
-          <SidebarGlyph />
-        </button>
-      </div>
-    </div>
-  );
-};
+/** Closes the panel whose header it ends. */
+export interface PanelClose {
+  label: string;
+  run: () => void;
+}
+export const PanelCloseButton: React.FC<PanelClose> = ({ label, run }) => (
+  <button type="button" onClick={run} style={NO_DRAG} className={iconBtn()} title={label} aria-label={label}>
+    <X size={15} strokeWidth={1.6} />
+  </button>
+);
 
 /** Minimize, maximize and close, for the header at the window's top right. macOS has its traffic lights instead. */
 export const WindowControls: React.FC = () => {
@@ -171,106 +174,41 @@ export const WindowControls: React.FC = () => {
 
 export interface ChromeToolsProps {
   onOpenPalette: () => void;
-  /** Only in the terminal view: adds a pane to the right ('h') or below ('v'). */
-  onSplit?: (direction: 'h' | 'v') => void;
-  /** Only in the terminal view; the chat has its own changes panel. */
+  /** Only for the terminal; the chat has its own changes panel. */
   onToggleDiff?: () => void;
   diffOpen?: boolean;
   hasUncommittedDiff?: boolean;
   /** Opens the project's files in the editor. */
   onToggleFiles?: () => void;
   filesOpen?: boolean;
-  onOpenSkills: () => void;
-  onOpenPackages?: () => void;
-  onOpenRepository?: () => void;
-  onOpenAutomation?: () => void;
-  onOpenBot?: () => void;
-  onOpenWorktrees?: () => void;
-  hasUnreadSandbox?: boolean;
-  onOpenReport: () => void;
-  onOpenGuide: () => void;
-  /** Opens the release notes; `whatsNewUnseen` marks the menu while there are new ones. */
-  onOpenWhatsNew?: () => void;
-  whatsNewUnseen?: boolean;
-  onOpenPractice?: () => void;
+  /** Shows the iOS and Android phones. */
+  onTogglePhones?: () => void;
+  phonesOpen?: boolean;
+  /** The view's own buttons, before search. */
+  children?: React.ReactNode;
+  /** Set while the panel can be closed. */
+  close?: PanelClose;
   /** Set while a panel to the right of this header has the window's corner. */
   hideWindowControls?: boolean;
 }
 
-/** The end of the main header: search, changes, a menu for the rest, and the window controls off macOS. */
+/** The end of the main header: files and changes, the view's own buttons, search, and the window controls off macOS. */
 export const ChromeTools: React.FC<ChromeToolsProps> = ({
   onOpenPalette,
-  onSplit,
   onToggleDiff,
   diffOpen,
   hasUncommittedDiff,
   onToggleFiles,
   filesOpen,
-  onOpenSkills,
-  onOpenPackages,
-  onOpenRepository,
-  onOpenAutomation,
-  onOpenBot,
-  onOpenWorktrees,
-  hasUnreadSandbox,
-  onOpenReport,
-  onOpenGuide,
-  onOpenWhatsNew,
-  whatsNewUnseen,
-  onOpenPractice,
+  onTogglePhones,
+  phonesOpen,
+  children,
+  close,
   hideWindowControls,
 }) => {
   const { t, lang } = useI18n();
   const keymap = useShortcuts();
-  const [moreOpen, setMoreOpen] = useState(false);
-
-  // Search and the worktrees live in this menu too, so the header keeps only a few buttons.
-  const more: Array<{ icon: React.ReactNode; label: string; hint: string; combo?: string; run: () => void; fresh?: boolean; alert?: boolean }> = [
-    { icon: <Search size={13} />, label: lang === 'tr' ? 'Ara' : 'Search', hint: t.topbar.paletteHint, combo: displayCombo(keymap.palette), run: onOpenPalette },
-    ...(onOpenWorktrees
-      ? [{
-          icon: <GitFork size={13} />,
-          label: lang === 'tr' ? 'Worktree’ler' : 'Worktrees',
-          hint: hasUnreadSandbox ? (lang === 'tr' ? 'Yeni ajan sonucu var' : 'A new agent result is waiting') : (lang === 'tr' ? 'Ajanların ayrı çalışma kopyaları' : 'The agents’ separate working copies'),
-          run: onOpenWorktrees,
-          alert: hasUnreadSandbox,
-        }]
-      : []),
-    ...(onSplit
-      ? [
-          { icon: <Columns2 size={13} />, label: lang === 'tr' ? 'Sağa böl' : 'Split right', hint: t.workspace.splitRightHint, combo: displayCombo(keymap.splitH), run: () => onSplit('h') },
-          { icon: <Rows2 size={13} />, label: lang === 'tr' ? 'Alta böl' : 'Split down', hint: t.workspace.splitDownHint, combo: displayCombo(keymap.splitV), run: () => onSplit('v') },
-        ]
-      : []),
-    ...(onOpenWhatsNew
-      ? [
-          {
-            icon: <Megaphone size={13} />,
-            label: lang === 'tr' ? 'Yenilikler' : "What's new",
-            hint: lang === 'tr' ? 'Bu sürümde neler değişti' : 'What changed in this version',
-            run: onOpenWhatsNew,
-            fresh: whatsNewUnseen,
-          },
-        ]
-      : []),
-    { icon: <Sliders size={13} />, label: t.topbar.memory, hint: t.topbar.memoryHint, run: onOpenSkills },
-    ...(onOpenPackages
-      ? [{ icon: <Package size={13} />, label: lang === 'tr' ? 'Paketler' : 'Packages', hint: lang === 'tr' ? 'Proje paketlerini yönet' : 'Manage project packages', run: onOpenPackages }]
-      : []),
-    ...(onOpenBot
-      ? [{ icon: <Bot size={13} />, label: 'Bot', hint: lang === 'tr' ? 'İş ver, görevleri ve PR’ları takip etsin' : 'Hand off work; it tracks tasks and pull requests', run: onOpenBot }]
-      : []),
-    ...(onOpenAutomation
-      ? [{ icon: <Zap size={13} />, label: lang === 'tr' ? 'Otomasyon' : 'Automation', hint: lang === 'tr' ? 'Seni bekleyenler · otomasyon · bot · telefon' : 'Needs you · automations · bots · phone', run: onOpenAutomation }]
-      : []),
-    ...(onOpenRepository
-      ? [{ icon: <Workflow size={13} />, label: lang === 'tr' ? 'Depo' : 'Repository', hint: lang === 'tr' ? 'CI · Issue · PR · Linear' : 'CI · Issues · PRs · Linear', run: onOpenRepository }]
-      : []),
-    ...(onOpenPractice ? [{ icon: <Puzzle size={13} />, label: t.practice.title, hint: t.practice.openHint, run: onOpenPractice }] : []),
-    { icon: <FileDown size={13} />, label: t.topbar.report, hint: t.topbar.reportHint, run: onOpenReport },
-    { icon: <CircleHelp size={13} />, label: t.topbar.help, hint: t.topbar.helpHint, run: onOpenGuide },
-  ];
-
+  const search = lang === 'tr' ? 'Ara' : 'Search';
   return (
     <div className="flex items-center gap-1 flex-shrink-0" style={NO_DRAG}>
       {onToggleFiles && (
@@ -298,46 +236,16 @@ export const ChromeTools: React.FC<ChromeToolsProps> = ({
           {hasUncommittedDiff && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-signal" />}
         </button>
       )}
-      <div className="relative">
-        <button
-          type="button"
-          onClick={() => setMoreOpen((v) => !v)}
-          className={`relative ${iconBtn(moreOpen)}`}
-          title={lang === 'tr' ? 'Diğer' : 'More'}
-          aria-label={lang === 'tr' ? 'Diğer' : 'More'}
-          aria-expanded={moreOpen}
-        >
-          <MoreHorizontal size={14} />
-          {hasUnreadSandbox ? (
-            <span className="absolute top-1 right-1 size-2 rounded-full bg-red-500" aria-hidden />
-          ) : whatsNewUnseen && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
+      {onTogglePhones && (
+        <button type="button" onClick={onTogglePhones} className={iconBtn(phonesOpen)} title={t.phones.title} aria-label={t.phones.title} aria-pressed={phonesOpen}>
+          <Smartphone size={14} />
         </button>
-        {moreOpen && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
-            <div className="absolute right-0 top-full mt-2 z-50 w-56 rounded-lg border border-white/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-1">
-              {more.map((m) => (
-                <button
-                  key={m.label}
-                  type="button"
-                  title={m.hint}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    m.run();
-                  }}
-                  className="w-full flex items-center gap-2 px-2 h-7 rounded-md text-left text-[12px] text-zinc-300 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors"
-                >
-                  <span className="text-zinc-500">{m.icon}</span>
-                  <span className="min-w-0 truncate">{m.label}</span>
-                  {m.combo && <span className="ml-auto pl-3 flex-shrink-0 text-[11px] text-zinc-600">{m.combo}</span>}
-                  {m.fresh && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" aria-hidden />}
-                  {m.alert && <span className="ml-auto size-2 rounded-full bg-red-500" aria-hidden />}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
+      )}
+      {children}
+      <button type="button" onClick={onOpenPalette} className={iconBtn()} title={`${search} (${displayCombo(keymap.palette)})`} aria-label={search} aria-haspopup="dialog">
+        <Search size={15} strokeWidth={1.6} />
+      </button>
+      {close && <PanelCloseButton {...close} />}
       {!hideWindowControls && <WindowControls />}
     </div>
   );

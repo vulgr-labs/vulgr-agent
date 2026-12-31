@@ -8,11 +8,14 @@
 @import "@xterm/xterm/css/xterm.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant light (&:is(.light *));
 
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", "Geist", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "Fira Code Variable", "Cascadia Code", Consolas, monospace;
+  /* Code inside reading text: Geist's own mono, so it sits quietly beside the words. */
+  --font-code: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -259,12 +262,27 @@
   --ring: rgba(0, 0, 0, 0.25);
 }
 
+/* The chat's own text: main, secondary and hint. */
+:root {
+  --chat-ink: #efefef;
+  --chat-muted: #9c9c9c;
+  --chat-placeholder: #8e8e8e;
+}
+.light {
+  --chat-ink: #1f1f1f;
+  --chat-muted: #6b6b6b;
+  --chat-placeholder: #767676;
+}
+.light .agent-mark-white {
+  filter: invert(1);
+}
+
 /* Composer surfaces and effort glow follow the selected theme, including inline gradients. */
 .chat-composer {
-  --composer-bg: var(--base-raised);
+  --composer-bg: color-mix(in srgb, var(--base-raised) 93%, #ffffff);
   --composer-border: rgb(255 255 255 / 0.1);
   --composer-focus-border: rgb(255 255 255 / 0.2);
-  --composer-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.7);
+  --composer-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
   --composer-ultra-tint: var(--composer-ultra-dark);
 }
 
@@ -272,8 +290,20 @@
   --composer-bg: #ffffff;
   --composer-border: rgb(0 0 0 / 0.14);
   --composer-focus-border: rgb(0 0 0 / 0.28);
-  --composer-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.18);
+  --composer-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
   --composer-ultra-tint: color-mix(in srgb, var(--composer-accent) 9%, #ffffff);
+}
+
+/* A snowball in the hand (micro/Snowfall): dragging it selects no text and lights up no button. */
+[data-throwing],
+[data-throwing] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* An empty chat's greeting, set in the system's reading serif. */
+.chat-greeting {
+  font-family: ui-serif, "New York", Charter, Georgia, Cambria, serif;
 }
 
 /* Thin scrollbars that blend into either theme (xterm keeps its own). */
@@ -370,6 +400,56 @@
   }
 }
 
+/* The first launch: each screen's parts rise in one after the other, the first ones once the octopus is on
+   its way. At the end the words go first, and the rest fades while the octopus shoots off. */
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.welcome-step > * {
+  animation: welcome-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--welcome-delay, 0s);
+}
+.welcome-step > :nth-child(2) {
+  animation-delay: calc(var(--welcome-delay, 0s) + 0.08s);
+}
+.welcome-step > :nth-child(n + 3) {
+  animation-delay: calc(var(--welcome-delay, 0s) + 0.16s);
+}
+.welcome-step[data-first] {
+  --welcome-delay: 0.5s;
+}
+.welcome[data-leaving] {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease-in 0.55s;
+}
+.welcome-content {
+  transition: opacity 0.25s ease-out, transform 0.4s ease-in;
+}
+.welcome[data-leaving] .welcome-content {
+  opacity: 0;
+  transform: translateY(-14px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-step > * {
+    animation: none;
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes overlay-in {
   from {
     opacity: 0;
@@ -414,6 +494,42 @@
 
 .animate-modal-in {
   animation: modal-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-menu-in {
+  animation: menu-in 0.11s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-menu-in {
+    animation: none;
+  }
+}
+
+/* Small menus: right clicks, the three dots of a row, the terminal's plus. */
+.floating-menu {
+  padding: 5px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--base-elevated) 92%, transparent);
+  backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-overlay) 11%, transparent),
+    0 4px 10px -4px rgb(0 0 0 / 0.28),
+    0 18px 44px -12px rgb(0 0 0 / 0.55);
+}
+.light .floating-menu {
+  background: color-mix(in srgb, var(--base-overlay) 94%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-overlay) 10%, transparent),
+    0 4px 10px -4px rgb(0 0 0 / 0.1),
+    0 18px 40px -14px rgb(0 0 0 / 0.24);
+}
+/* A second panel beside its menu can't blur the page behind it, so it is solid. */
+.floating-menu .floating-menu {
+  background: var(--base-elevated);
+  backdrop-filter: none;
+}
+.light .floating-menu .floating-menu {
+  background: var(--base-overlay);
 }
 
 .animate-overlay-in {
@@ -635,6 +751,20 @@
 .app-panel[data-flush="true"]::after {
   display: none;
 }
+/* A split terminal: each pane is a panel of its own, so the one around them goes. */
+.app-panel[data-boxes="true"] {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-panel[data-boxes="true"]::after {
+  display: none;
+}
+
+/* A list right under a header without a line: what scrolls away fades out instead of being cut off. */
+.fade-top {
+  mask-image: linear-gradient(to bottom, transparent, #000 16px);
+}
 
 /* The gap between the chat and the terminal: a small grip shows on hover and brightens while dragged. */
 .split-grip {
@@ -673,19 +803,18 @@ body.split-dragging .app-panel {
   box-shadow: 0 0 8px -1px var(--dock-edge);
 }
 
-/* Over a wallpaper the quiet text has nothing to rest on: the logo lightens, the chips get a backing. */
+/* Over a wallpaper the quiet text has nothing to rest on: the logo lightens, the greeting gets a shadow, the row under the chat box a backing. */
 .has-chat-backdrop [data-backdrop="chat"] .vulgr-brand {
   color: #ffffff;
   opacity: 0.6;
 }
-.has-chat-backdrop .chat-empty-chips {
-  padding: 3px 10px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 0.5);
+.has-chat-backdrop [data-backdrop="chat"] .chat-greeting {
+  color: #ffffff;
+  text-shadow: 0 1px 14px rgb(0 0 0 / 0.65);
 }
-.has-chat-backdrop .chat-empty-chips,
-.has-chat-backdrop .chat-empty-chips * {
-  color: #e4e4e7;
+.has-chat-backdrop .chat-composer-row {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--base-raised) 88%, transparent);
 }
 
 /* The top effort's label and tag: heat moving through the letters. */
@@ -715,6 +844,74 @@ body.split-dragging .app-panel {
 }
 @media (prefers-reduced-motion: reduce) {
   [style*="activity-cell-in"] { animation: none !important; }
+}
+
+/* The branches beside the pull requests (PullRequestTimeline): faded out at the foot, where they go on; a line moves while its checks run. */
+.git-lanes {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+}
+.git-lane-flows { animation: git-lane-flow 900ms linear infinite; }
+@keyframes git-lane-flow {
+  to { stroke-dashoffset: 11; }
+}
+/* What moves there glides: the lines when a pull request goes, and the rows under them. */
+.git-line {
+  transition: d 480ms, cx 480ms, cy 480ms, left 480ms, padding-left 480ms, transform 480ms, stroke-width 300ms, stroke-opacity 300ms, fill 300ms, opacity 300ms;
+  transition-timing-function: cubic-bezier(0.3, 1, 0.4, 1);
+}
+.git-enter { animation: git-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+@keyframes git-enter {
+  from { opacity: 0; translate: 0 10px; }
+}
+/* A light that runs along a pull request's line: to its card when it opens, back to the base branch once merged. */
+.git-pulse {
+  stroke-dasharray: 0.16 2;
+  stroke-dashoffset: -1.1;
+  animation: git-pulse 620ms cubic-bezier(0.45, 0, 0.3, 1) backwards;
+}
+.git-pulse-home { animation-direction: reverse; animation-fill-mode: forwards; }
+@keyframes git-pulse {
+  from { stroke-dashoffset: 0.18; }
+  to { stroke-dashoffset: -1.1; }
+}
+.git-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: git-ripple 700ms 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes git-ripple {
+  from { transform: scale(1); opacity: 0.9; }
+  to { transform: scale(3.6); opacity: 0; }
+}
+/* A bar that is still growing: a light passes over it. */
+.ci-busy { position: relative; overflow: hidden; }
+.ci-busy::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 0.5) 50%, transparent 75%);
+  animation: ci-busy 1.5s ease-in-out infinite;
+}
+@keyframes ci-busy {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+/* What joins Linear to Vulgr: a light travels along it, faster while they connect. */
+.linear-link { overflow: hidden; background: color-mix(in srgb, var(--fg-overlay) 16%, transparent); }
+.linear-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #7467ee, transparent);
+  animation: ci-busy 2.6s ease-in-out infinite;
+}
+.linear-link-busy::after { animation-duration: 0.9s; }
+@media (prefers-reduced-motion: reduce) {
+  .linear-link::after { animation: none; }
+  .ci-busy::after { display: none; }
+  .git-lane-flows, .git-enter { animation: none; }
+  .git-pulse, .git-ripple { display: none; }
+  .git-line { transition: none; }
 }
 
 /* Backdrops (WallpaperLayer): marked surfaces and their base-colored children paint the same viewport-fixed picture under the theme's veil. */

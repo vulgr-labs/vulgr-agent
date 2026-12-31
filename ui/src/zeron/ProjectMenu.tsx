@@ -7,7 +7,8 @@ interface ProjectMenuProps {
   recentProjects: string[];
   onOpenFolder: () => void;
   onSelectProject: (path: string) => void;
-  dropUp?: boolean;
+  /** In the row under the chat box: plain text that opens upward. */
+  inComposer?: boolean;
   lockedLabel?: string;
 }
 
@@ -21,7 +22,7 @@ export const ProjectMenu: React.FC<ProjectMenuProps> = ({
   recentProjects,
   onOpenFolder,
   onSelectProject,
-  dropUp = false,
+  inComposer = false,
   lockedLabel,
 }) => {
   const [open, setOpen] = useState(false);
@@ -30,16 +31,17 @@ export const ProjectMenu: React.FC<ProjectMenuProps> = ({
   }, [lockedLabel]);
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <button
         type="button"
         disabled={!!lockedLabel}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 text-[12px] text-zinc-400 enabled:hover:text-zinc-200 disabled:cursor-default transition-colors"
+        className={`flex max-w-full items-center gap-1.5 disabled:cursor-default transition-colors ${
+          inComposer ? 'text-[13px] text-[var(--chat-ink)] enabled:hover:opacity-80' : 'text-[12px] text-zinc-400 enabled:hover:text-zinc-200'}`}
         title={lockedLabel || cwd}
       >
-        <Folder size={13} className="text-zinc-500" />
-        <span>{repo}</span>
+        {!inComposer && <Folder size={13} className="text-zinc-500" />}
+        <span className="truncate">{repo}</span>
         {lockedLabel ? <Lock size={11} className="text-zinc-500" aria-label={lockedLabel} /> : <ChevronDown size={12} className="text-zinc-600" />}
       </button>
 
@@ -47,8 +49,8 @@ export const ProjectMenu: React.FC<ProjectMenuProps> = ({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
-            className={`absolute z-50 right-0 w-72 rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-1.5 ${
-              dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
+            className={`absolute z-50 w-72 rounded-xl border border-fg/10 bg-base-elevated shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)] p-1.5 ${
+              inComposer ? 'left-0 bottom-full mb-2' : 'right-0 top-full mt-2'
             }`}
           >
             <button

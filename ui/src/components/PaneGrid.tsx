@@ -6,8 +6,12 @@ import type { PaneNode, WorkspaceTab, SessionType, TerminalSession } from '../ty
 import { useI18n } from '../i18n/index.js';
 import {
   MIN_PANE_PCT,
+  NEW_DRAG_TYPE,
   PANE_DRAG_TYPE,
   TAB_DRAG_TYPE,
+  edgeAt,
+  edgeRect,
+  isTerminalDrag,
   layoutTree,
   setSizesAt,
   treeOf,
@@ -16,6 +20,7 @@ import {
   type DividerRect,
   type DropZone,
   type Rect,
+  type Side,
 } from '../paneTree.js';
 
 /**
@@ -25,8 +30,9 @@ import {
  *   drawn in one flat list, placed by the box the tree gives it, so moving a pane never
  *   remounts its terminal.
  * - Dividers: one per boundary in the tree; dragging one changes that split's sizes (`onChangeTree`).
- * - Drag and drop: a pane's grip, or a terminal from the tab strip or a sidebar, can be dropped
- *   on any pane's side (it goes beside it) or middle (a pane trades places; a terminal goes right).
+ * - Drag and drop: a pane's grip, a terminal from the tab strip, or the "new terminal"
+ *   button can be dropped on any pane's side (it goes beside it) or at the terminal's own edge
+ *   (it goes along that whole side); a pane dropped on another's middle trades places with it.
  *   A preview shows where it will land.
  * - Each pane embeds its own `BottomCommandDock` via `renderDock(session)`.
  */
@@ -36,10 +42,12 @@ interface PaneGridProps {
   onCloseSession: (sessionId: string) => void;
   onPipeErrorToAgent: (targetType: SessionType, errorSnippet: string) => void;
   onChangeTree: (tree: PaneNode) => void;
-  /** A pane of this terminal dropped on another of its panes. */
-  onDropPane: (sessionId: string, targetId: string, zone: DropZone) => void;
-  /** Another terminal dropped on one of this terminal's panes. */
-  onDropTab: (tabId: string, targetId: string, zone: DropZone) => void;
+  /** A pane, of this terminal or another, dropped on one of this terminal's panes, or (no target) along a whole side. */
+  onDropPane: (sessionId: string, targetId: string | null, zone: DropZone) => void;
+  /** Another terminal dropped here. */
+  onDropTab: (tabId: string, targetId: string | null, side: Side) => void;
+  /** A "new terminal" button dropped here: it opens in that place. */
+  onDropNew: (targetId: string | null, side: Side) => void;
   onLaunchAgent?: (type: SessionType) => void;
   onRegisterCommandHandler?: (sessionId: string, handler: ((command: string) => void) | null) => void;
   onSessionState?: (sessionId: string, state: { busy: boolean; cwd: string; agent?: boolean }) => void;
@@ -50,7 +58,12 @@ interface PaneGridProps {
 
 const pct = (n: number) => `${n * 100}%`;
 const boxStyle = (r: Rect): React.CSSProperties => ({ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) });
-const isOurDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(PANE_DRAG_TYPE) || e.dataTransfer.types.includes(TAB_DRAG_TYPE);
+/** Half the gap between two panes, on the sides where a pane meets another; at the terminal's own sides there is none. */
+const paneRoom = (r: Rect): string => {
+  const near = 0.001;
+  return [r.y > near, r.x + r.w < 1 - near, r.y + r.h < 1 - near, r.x > near].map((meets) => (meets ? '4px' : '0')).join(' ');
+};
+const isOurDrag = (e: React.DragEvent) => isTerminalDrag(e.dataTransfer.types);
 
 export const PaneGrid: React.FC<PaneGridProps> = ({
   tab,
@@ -60,6 +73,7 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
   onChangeTree,
   onDropPane,
   onDropTab,
+  onDropNew,
   onLaunchAgent,
   onRegisterCommandHandler,
   onSessionState,
@@ -70,7 +84,9 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const endResize = useRef<(() => void) | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [drop, setDrop] = useState<{ id: string; zone: DropZone } | null>(null);
+  const [drop, setDrop] = useState<{ id: string | null; zone: DropZone } | null>(null);
+  /** The pane being dragged, by its grip. */
+  const gripped = useRef<string | null>(null);
   const [resizing, setResizing] = useState(false);
 
   const tree = useMemo(() => treeOf(tab), [tab]);
@@ -132,15 +148,21 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
     [tree, onChangeTree]
   );
 
-  /** The pane and zone under the pointer, as a drop would use them. */
-  const dropAt = (e: React.DragEvent) => {
+  /** The pane and zone under the pointer, as a drop would use them; no pane for a whole side. */
+  const dropAt = (e: React.DragEvent): { id: string | null; zone: DropZone } | null => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return null;
-    const fx = (e.clientX - box.left) / box.width;
-    const fy = (e.clientY - box.top) / box.height;
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    // With a single pane its sides are the terminal's own.
+    const edge = isSplit && edgeAt(x, y, box.width, box.height);
+    if (edge) return { id: null, zone: edge };
+    const fx = x / box.width;
+    const fy = y / box.height;
     const pane = panes.find((p) => fx >= p.x && fx <= p.x + p.w && fy >= p.y && fy <= p.y + p.h);
     if (!pane) return null;
-    return { id: pane.id, zone: zoneAt((fx - pane.x) / pane.w, (fy - pane.y) / pane.h) };
+    const swaps = e.dataTransfer.types.includes(PANE_DRAG_TYPE) && !!gripped.current && boxes.has(gripped.current);
+    return { id: pane.id, zone: zoneAt((fx - pane.x) / pane.w, (fy - pane.y) / pane.h, swaps) };
   };
 
   if (tab.sessions.length === 0) {
@@ -186,10 +208,17 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
     );
   }
 
-  const target = drop && boxes.get(drop.id);
+  // A pane held over itself goes nowhere, so nothing is previewed.
+  const landing = !drop ? null
+    : drop.id === null ? (tree && drop.zone !== 'center' ? edgeRect(tree, drop.zone) : null)
+    : drop.id === gripped.current ? null
+    : boxes.has(drop.id) ? zoneRect(boxes.get(drop.id)!, drop.zone) : null;
   const zoneLabel: Record<DropZone, string> = lang === 'tr'
     ? { left: 'Sola yerleştir', right: 'Sağa yerleştir', top: 'Üste yerleştir', bottom: 'Alta yerleştir', center: 'Yer değiştir' }
     : { left: 'Place left', right: 'Place right', top: 'Place above', bottom: 'Place below', center: 'Swap' };
+  const edgeLabel: Record<Side, string> = lang === 'tr'
+    ? { left: 'Sola, tam boy', right: 'Sağa, tam boy', top: 'Üste, tam genişlik', bottom: 'Alta, tam genişlik' }
+    : { left: 'Left, full height', right: 'Right, full height', top: 'Above, full width', bottom: 'Below, full width' };
 
   return (
     <div
@@ -206,10 +235,11 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
           <div
             key={session.id}
             data-pane-slot
-            className={`group/pane absolute flex flex-col min-h-0 min-w-0 ${isSplit ? 'p-[3px]' : ''}`}
-            style={boxStyle(box)}
+            className="group/pane absolute flex flex-col min-h-0 min-w-0"
+            style={{ ...boxStyle(box), padding: paneRoom(box) }}
           >
-            <div className="relative flex-1 min-h-0 min-w-0 flex flex-col rounded-md overflow-hidden">
+            {/* Split panes are boxes of their own, rounded and edged like the window's panels. */}
+            <div className={`relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden bg-base-app ${isSplit ? 'rounded-[12px] border border-[var(--panel-edge)]' : ''}`}>
               <div className="flex-1 min-h-0 min-w-0">
                 <XtermPane
                   session={session}
@@ -236,10 +266,12 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
                   onDragStart={(e) => {
                     e.dataTransfer.setData(PANE_DRAG_TYPE, session.id);
                     e.dataTransfer.effectAllowed = 'move';
+                    gripped.current = session.id;
                     onSetActiveSession(session.id);
                   }}
-                  title={lang === 'tr' ? 'Sürükle: başka bir yere yerleştir' : 'Drag to place it elsewhere'}
-                  className="absolute top-1 left-1/2 -translate-x-1/2 z-30 h-4 w-9 flex items-center justify-center rounded-full bg-fg/[0.08] text-zinc-500 hover:text-zinc-200 hover:bg-fg/[0.14] cursor-grab active:cursor-grabbing opacity-0 group-hover/pane:opacity-100 transition-opacity"
+                  onDragEnd={() => { gripped.current = null; }}
+                  title={lang === 'tr' ? 'Sürükle: başka yere koy; sekmelere bırakırsan ayrı terminal olur' : 'Drag to place it elsewhere; drop it on the tabs to make it its own terminal'}
+                  className="absolute top-1 left-1/2 -translate-x-1/2 z-30 h-4 w-9 flex items-center justify-center rounded-full bg-fg/[0.08] text-zinc-500 hover:text-zinc-200 hover:bg-fg/[0.14] cursor-grab active:cursor-grabbing opacity-50 group-hover/pane:opacity-100 transition-opacity"
                 >
                   <GripHorizontal size={12} />
                 </div>
@@ -297,18 +329,22 @@ export const PaneGrid: React.FC<PaneGridProps> = ({
             if (!at) return;
             const pane = e.dataTransfer.getData(PANE_DRAG_TYPE);
             const tabId = e.dataTransfer.getData(TAB_DRAG_TYPE);
+            gripped.current = null;
             if (pane) {
               if (pane !== at.id) onDropPane(pane, at.id, at.zone);
-            } else if (tabId && tabId !== tab.id) onDropTab(tabId, at.id, at.zone);
+            } else if (at.zone === 'center') return;
+            else if (tabId) {
+              if (tabId !== tab.id) onDropTab(tabId, at.id, at.zone);
+            } else if (e.dataTransfer.types.includes(NEW_DRAG_TYPE)) onDropNew(at.id, at.zone);
           }}
         >
-          {target && drop && (
+          {landing && drop && (
             <div
-              className="absolute p-[3px] transition-all duration-150 ease-out motion-reduce:transition-none pointer-events-none"
-              style={boxStyle(zoneRect(target, drop.zone))}
+              className="absolute p-1 transition-all duration-150 ease-out motion-reduce:transition-none pointer-events-none"
+              style={boxStyle(landing)}
             >
-              <div className="w-full h-full rounded-lg border border-primary/60 bg-primary/[0.12] flex items-center justify-center">
-                <span className="px-2 py-1 rounded-md bg-base-elevated/90 text-[11px] text-zinc-200 shadow">{zoneLabel[drop.zone]}</span>
+              <div className="w-full h-full rounded-[12px] border border-primary/60 bg-primary/[0.12] flex items-center justify-center">
+                <span className="px-2 py-1 rounded-md bg-base-elevated/90 text-[11px] text-zinc-200 shadow">{drop.id === null && drop.zone !== 'center' ? edgeLabel[drop.zone] : zoneLabel[drop.zone]}</span>
               </div>
             </div>
           )}

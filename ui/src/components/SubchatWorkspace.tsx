@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Bot, ChevronDown, ChevronUp, CircleAlert, FolderGit2, Maximize2, Plus, Square, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowUp, Bot, ChevronDown, ChevronUp, CircleAlert, Maximize2, Plus, Square, X } from 'lucide-react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { ChatAttachment } from '../../../src/types/parallelSession.js';
@@ -16,8 +17,9 @@ import { Dialog, DialogContent, DialogTitle } from './ui/dialog.js';
 import { Select, SelectContent, SelectGroup, SelectItem } from './ui/select.js';
 import { ThinkingMark } from './micro/ThinkingMark.js';
 import { TeamOrbit } from './micro/TeamStage.js';
-import { RepositoryPanel } from './RepositoryPanel.js';
+import { RepositoryPanel, type RepositoryTarget, type WorktreeWork } from './RepositoryPanel.js';
 import { subchatError } from './subchatCopy.js';
+import { projectOf } from '../utils/worktree.js';
 import { useI18n } from '../i18n/index.js';
 
 interface ChatApproval {
@@ -219,11 +221,16 @@ function SubchatBody({ chat, tr, roomy, patch, submit, stop }: {
   );
 }
 
-export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOpen, canDelegate, canStartManual }: {
+export function SubchatWorkspace({ cwd, profiles, repositoryHost, repositoryLead, repositoryTarget, worktrees, onRepositoryClose, onCreatePull, canDelegate, canStartManual }: {
   cwd: string;
   profiles: SubchatProfile[];
-  repositoryOpen: boolean;
-  onRepositoryOpen: (open: boolean) => void;
+  /** Where the Repository page goes while it is open. */
+  repositoryHost: HTMLElement | null;
+  repositoryLead?: React.ReactNode;
+  repositoryTarget?: RepositoryTarget;
+  worktrees: WorktreeWork;
+  onRepositoryClose: () => void;
+  onCreatePull: () => void;
   canDelegate: boolean;
   canStartManual: boolean;
 }) {
@@ -304,7 +311,6 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
       messages: [{ role: 'status', text: title + ' · ' + summary }],
     };
     setChats((before) => [...before, chat]);
-    onRepositoryOpen(false);
     void run(chat, '');
   };
   const add = () => {
@@ -327,6 +333,9 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
     profileId,
     profileName: profiles.find((profile) => profile.id === profileId)?.name,
   }));
+  const workers = useMemo(() => chats.flatMap(({ workspace, messages, title, agent, running }) => (workspace
+    ? [{ path: workspace, title: messages.find((message) => message.role === 'status' || message.role === 'user')?.text.slice(0, 80) || title, agent, running }]
+    : [])), [chats]);
   const expandedChat = chats.find((chat) => chat.id === expanded);
   if (!window.warpApi?.runSubchat) return null;
 
@@ -390,14 +399,12 @@ export function SubchatWorkspace({ cwd, profiles, repositoryOpen, onRepositoryOp
           </button>
         )}
       </div>
-      <Dialog open={repositoryOpen} onOpenChange={onRepositoryOpen}>
-        <DialogContent className="flex h-[min(38rem,83vh)] w-[calc(100%-2rem)] max-w-3xl flex-col gap-3 p-4 sm:max-w-3xl">
-          <DialogTitle className="flex items-center gap-2 pr-8"><FolderGit2 size={18} />
-            {tr ? 'Depo' : 'Repository'}
-          </DialogTitle>
-          {repositoryOpen && <RepositoryPanel key={cwd} cwd={cwd} profiles={profiles} tr={tr} canDelegate={canDelegate} onDelegate={delegate} />}
-        </DialogContent>
-      </Dialog>
+      {/* In the window's main panel, with the Subchats still in reach over its foot. */}
+      {repositoryHost && createPortal(
+        <RepositoryPanel key={projectOf(cwd)} cwd={cwd} subchats={workers} worktrees={worktrees} target={repositoryTarget} profiles={profiles} tr={tr} lead={repositoryLead} canDelegate={canDelegate} onDelegate={delegate} onClose={onRepositoryClose}
+          working={chats.filter((chat) => chat.running).length} onCreatePull={onCreatePull} />,
+        repositoryHost,
+      )}
       <Dialog open={!!expandedChat} onOpenChange={(open) => { if (!open) setExpanded(undefined); }}>
         {expandedChat && (
           <DialogContent className="flex h-[min(46rem,86vh)] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
