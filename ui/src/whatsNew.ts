@@ -48,6 +48,92 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '0.7.0-beta',
+    date: '2026-12-31',
+    title: { en: 'Bots, your repository and phones beside the chat', tr: 'Botlar, depon ve sohbetin yanında telefonlar' },
+    summary: {
+      en: 'Chat and terminals share one screen, and more of the work around the code happens in Vulgr.',
+      tr: 'Sohbet ve terminaller aynı ekranda. Kodun çevresindeki işlerin daha fazlası artık Vulgr içinde.',
+    },
+    highlights: [
+      {
+        kind: 'improved',
+        icon: 'terminal',
+        title: { en: 'Chat and terminals on one screen', tr: 'Sohbet ve terminaller tek ekranda' },
+        body: {
+          en: 'Open either beside the other instead of switching modes. Drag a terminal to any side of another to split, and give a chat a worktree of its own.',
+          tr: 'Mod değiştirmek yerine birini ötekinin yanında aç. Bölmek için bir terminali diğerinin istediğin kenarına sürükle, istersen sohbete kendi worktree’sini ver.',
+        },
+        action: { label: { en: 'Open the terminal', tr: 'Terminali aç' }, to: 'terminal' },
+      },
+      {
+        kind: 'new',
+        icon: 'sparkle',
+        title: { en: 'Bots', tr: 'Botlar' },
+        body: {
+          en: 'Teammates that split what you ask into tasks for agents, each in its own worktree. They keep notes, start routines on a schedule while the app is open, and take review comments on their pull requests back to the agent.',
+          tr: 'İstediğin işi görevlere bölüp her birini ayrı worktree’de ajanlara veren ekip arkadaşları. Not tutar, uygulama açıkken zamanlanmış rutinleri başlatır, pull request’lerine gelen inceleme yorumlarını ajana götürür.',
+        },
+        action: { label: { en: 'Open AI chat', tr: 'AI chat’i aç' }, to: 'chat' },
+      },
+      {
+        kind: 'new',
+        icon: 'diff',
+        title: { en: 'Repository page', tr: 'Depo sayfası' },
+        body: {
+          en: 'Read, merge or send back pull requests on a timeline. CI runs, GitHub issues, Linear issues and your worktrees are there too, and an issue, a failing run or review comments can go to an agent.',
+          tr: 'Pull request’leri zaman çizelgesinde incele, birleştir ya da notla geri gönder. CI koşuları, GitHub ve Linear issue’ları ile worktree’lerin de orada. Bir issue’yu, düşen bir CI koşusunu ya da inceleme yorumlarını ajana verebilirsin.',
+        },
+      },
+      {
+        kind: 'new',
+        icon: 'image',
+        title: { en: 'iOS and Android beside the chat', tr: 'Sohbetin yanında iOS ve Android' },
+        body: {
+          en: 'Run a simulator, an emulator or an Android phone on a cable next to the conversation, use it with the mouse and keyboard, and add its screen to your message. iOS needs a Mac with Xcode, and AXe for taps; Android needs the Android SDK.',
+          tr: 'Simülatörü, emülatörü ya da kabloyla bağlı bir Android telefonu sohbetin yanında çalıştır, fare ve klavyeyle kullan, ekranını mesajına ekle. iOS için Xcode kurulu bir Mac, dokunma için AXe; Android için Android SDK gerekir.',
+        },
+      },
+      {
+        kind: 'new',
+        icon: 'file',
+        title: { en: 'Practice while you wait', tr: 'Beklerken pratik yap' },
+        body: {
+          en: 'Solve a short problem while an agent works, or answer questions about your project’s architecture. What you miss comes back sooner. Search for Practice to open it.',
+          tr: 'Ajan çalışırken kısa bir problem çöz ya da projenin mimarisiyle ilgili soruları yanıtla. Yanlış yaptıkların daha erken geri gelir. Açmak için aramaya Pratik yaz.',
+        },
+      },
+      {
+        kind: 'new',
+        icon: 'profile',
+        title: { en: 'Your phone as a companion', tr: 'Telefonun yanında' },
+        body: {
+          en: 'Approve what agents ask for, follow runs and send tasks from your phone. Included in Pro.',
+          tr: 'Ajanların onay isteklerini telefonundan yanıtla, çalışmaları takip et ve görev gönder. Pro’ya dahil.',
+        },
+      },
+      {
+        kind: 'improved',
+        icon: 'palette',
+        title: { en: 'A calmer chat', tr: 'Daha sakin bir sohbet' },
+        body: {
+          en: 'What an agent thinks and does folds into one line, and answers are easier to read. Snow falls and octopuses swim behind the chat; turn either off in Settings > Themes.',
+          tr: 'Ajanın düşündükleri ve yaptıkları tek satırda toplanıyor, yanıtlar daha rahat okunuyor. Sohbetin arkasında kar yağıyor, ahtapotlar yüzüyor; ikisini de Ayarlar > Temalar’dan kapatabilirsin.',
+        },
+        action: { label: { en: 'Open themes', tr: 'Temaları aç' }, to: 'themes' },
+      },
+    ],
+    fixes: [
+      { en: 'Team mode is full size for everyone: up to 12 roles and 3 agents at once.', tr: 'Team modu herkes için tam boyutta: 12 role kadar ve aynı anda 3 ajan.' },
+      { en: 'Shared sessions on Free last 10 minutes with 2 people. Pro has no time limit and seats 5.', tr: 'Free planda ortak oturumlar 2 kişiyle 10 dakika sürüyor. Pro’da süre sınırı yok ve 5 kişi katılabiliyor.' },
+      { en: 'Models and their effort levels are listed live from the installed Claude Code and Codex.', tr: 'Modeller ve effort seviyeleri kurulu Claude Code ve Codex’ten canlı alınıyor.' },
+      { en: 'What is left of each agent’s plan is shown at the foot of the sidebar.', tr: 'Her ajanın planından kalan miktar kenar çubuğunun altında gösteriliyor.' },
+      { en: 'Long chats respond faster while you type.', tr: 'Uzun sohbetlerde yazarken arayüz daha hızlı yanıt veriyor.' },
+      { en: 'Worktrees can be created when no branch is checked out.', tr: 'Hiçbir dal seçili değilken de worktree oluşturulabiliyor.' },
+      { en: 'The Packages screen is gone.', tr: 'Paketler ekranı kaldırıldı.' },
+    ],
+  },
+  {
     version: '0.6.1-beta',
     date: '2026-11-17',
     title: { en: 'Antigravity CLI hotfix', tr: 'Antigravity CLI düzeltmesi' },
